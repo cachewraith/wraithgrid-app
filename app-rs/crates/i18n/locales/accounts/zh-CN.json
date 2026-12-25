@@ -1,0 +1,30 @@
+{
+  "Continues this chat": "继续此聊天",
+  "Starts a new chat with a handoff": "开始新聊天并移交对话",
+  "Opens in a terminal, without a handoff": "在终端中打开，不移交对话",
+  "Continue this chat as {account}?": "以 {account} 继续此聊天？",
+  "Start a new {provider} chat as {account}? The conversation is handed off.": "以 {account} 开始新的 {provider} 聊天？对话会一并移交。",
+  "Open {provider} in a terminal as {account}? The conversation is not handed off.": "以 {account} 在终端中打开 {provider}？对话不会移交。",
+  "Not checked yet": "尚未检查",
+  "Limit · resets {time}": "已达限额 · {time} 重置",
+  "Limit reached": "已达限额",
+  "Not signed in, choose to sign in": "未登录，选择即可登录",
+  "Limit reached, resets {time}": "已达限额，{time} 重置",
+  "{number} percent of 5-hour limit used": "已使用 5 小时限额的百分之 {number}",
+  "Search accounts": "搜索账号",
+  "Account: {name}. Continue as another account": "账号：{name}。以其他账号继续",
+  "5-hour use": "5 小时用量",
+  "No accounts here yet.": "这里还没有账号。",
+  "No accounts match “{query}”.": "没有匹配“{query}”的账号。",
+  "Wait for the answer to finish, or stop it first.": "请等待回答完成，或先停止回答。",
+  "Providers": "提供商",
+  "{n} account | {n} accounts": {
+    "other": "{n} 个账号"
+  },
+  "Clear the search": "清除搜索",
+  "move": "移动",
+  "choose": "选择",
+  "provider": "提供商",
+  "close": "关闭",
+  "Continue as": "以此账号继续"
+}

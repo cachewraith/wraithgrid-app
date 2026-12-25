@@ -16,7 +16,7 @@ const CHAT_COL: f32 = 760.;
 const TEXT_COL: f32 = CHAT_COL - 40.;
 
 use crate::a11y::A11y as _;
-use futures::StreamExt as _;
+pub use bots::Attached;
 use gpui_kit::component::input::{self, InputEvent, Textarea, TextareaState};
 use gpui_kit::component::text::{TextViewMotion, TextViewState};
 use gpui_kit::component::ActiveTheme as _;
@@ -25,9 +25,9 @@ use gpui_kit::*;
 use wraithgrid_chat::files::{rank_paths, system_git, FileLister};
 use wraithgrid_chat::slash::{
     build_slash_items, file_item, file_query, leading_command, mention_query, rank_slash,
-    slash_query, split_mentions, SlashGroup, SlashItem, SLASH_LIMIT,
+    rank_with_saved, slash_query, split_mentions, SlashGroup, SlashItem, SLASH_LIMIT,
 };
-use wraithgrid_chat::views::{load_view, save_view};
+use wraithgrid_chat::views::load_view;
 use wraithgrid_chat::{
     chat_adapter_for, now_ms, ApprovalDecision, ArgsOptions, ChatEvent, ChatItem, ChatLaunch,
     ChatSession, ChatStatus, ChatThread, ItemLevel,
@@ -48,8 +48,10 @@ fn image_type(f: ImageFormat) -> Option<ChatImageType> {
 mod accounts;
 mod announce;
 mod attachments;
+mod bots;
 mod box_fold;
-mod cards;
+pub(crate) mod cards;
+mod cli;
 pub(crate) use cards::step_verb;
 pub(crate) use ic::tool_icon;
 pub(crate) use steps::in_running_turn;
@@ -57,11 +59,14 @@ mod denied;
 mod drafts;
 mod export;
 mod extras;
+mod file_links;
+pub(crate) use file_links::{file_page, mention_of};
 mod files;
 mod find;
 mod first;
 mod fork;
 mod glide;
+mod hosted;
 mod ic;
 mod jump;
 mod memory;
@@ -71,12 +76,14 @@ mod plan;
 pub mod prefs;
 mod quotes;
 mod rewind;
+pub mod saved;
 mod script;
 mod sent;
 mod side;
 mod steps;
 mod stopping;
 mod stream;
+mod team;
 mod timeline;
 mod transcript;
 mod voice;
@@ -101,6 +108,8 @@ const SAVE_DELAY: Duration = Duration::from_millis(800);
 /// Everything needed to start the pane's CLI, resolved by the window.
 #[derive(Clone)]
 pub struct ChatSetup {
+    /// Where the chat's CLI runs (ADR 0006).
+    pub host: Arc<wraithgrid_core::host::client::PaneHost>,
     pub cli: String,
     pub cwd: PathBuf,
     pub env: std::collections::BTreeMap<String, String>,
@@ -179,12 +188,20 @@ pub enum ChatViewEvent {
     Rewound,
     /// "Race this prompt" with what is in the box.
     Race(String),
+    /// A saved prompt or command picked, or text to save as one (`saved.rs`, #279).
+    Saved(saved::SavedAsk),
     /// "Start fresh with memory": a new chat in this chat's folder and account (after what
     /// this one learned was saved).
     StartFresh,
     /// A finished turn's "View diff" or one of its files (`TurnFiles`): the Changes panel on
     /// this chat's Last turn (`openDiffSource(paneId, 'turn')`).
     ShowTurnChanges,
+    /// A file named in the chat (a link, a tool card, a turn's file): the Files tab, at its
+    /// line, else where `near` (what an edit wrote) is.
+    OpenFile {
+        target: wraithgrid_files::link::Target,
+        near: Option<String>,
+    },
 }
 
 /// The `/`, `$` or `@` menu over the composer (`SlashMenu`): its items, the sigil that opened
@@ -231,8 +248,8 @@ fn fallback_models(cli: &str) -> Vec<ChatModel> {
         .collect()
 }
 
-/// Files for the `@` menu, one lister for every chat (each folder's list is cached).
-fn file_lister() -> &'static FileLister {
+/// Files for the `@` menu and the Files tab's filter, one lister for every chat (each folder's list is cached).
+pub(crate) fn file_lister() -> &'static FileLister {
     static LISTER: std::sync::OnceLock<FileLister> = std::sync::OnceLock::new();
     LISTER.get_or_init(|| FileLister::new(system_git(4 * 1024 * 1024)))
 }
@@ -246,6 +263,10 @@ pub struct ChatView {
     /// Set while the CLI is not running because it failed to start or stopped.
     exit: Option<Stopped>,
     composer: Entity<TextareaState>,
+    /// The issue it was started from (#276).
+    task_line: Option<Entity<crate::task_line::TaskLine>>,
+    /// What the agent does in other apps (#289).
+    computer_line: Option<Entity<crate::computer::ComputerLine>>,
     markdown: HashMap<String, Entity<TextViewState>>,
     /// Sent messages' Markdown (#271).
     sent_md: sent::SentCache,
@@ -298,6 +319,8 @@ pub struct ChatView {
     error: Option<String>,
     menu: Option<Menu>,
     picker: Option<Picker>,
+    /// The box's Saved menu is open (`saved.rs`).
+    saved_menu: bool,
     /// The account chip's picker (#160), and what it offers.
     account_picker: Option<accounts::AccountPicker>,
     account_choices: Vec<AccountChoice>,
@@ -333,6 +356,8 @@ pub struct ChatView {
     access: denied::Access,
     /// Stop for a CLI whose process has to be ended (`stopping.rs`, #267).
     halt: stopping::Stopping,
+    /// The CLI in the background host (`hosted.rs`, #285).
+    hosted: hosted::Hosted,
     _events: Option<Task<()>>,
     _save: Option<Task<()>>,
     _files: Option<Task<()>>,
@@ -348,7 +373,10 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Self {
         let raw = load_view(&views_dir, &pane_id);
-        let thread = ChatThread::parse(raw.as_deref());
+        let mut thread = ChatThread::parse(raw.as_deref());
+        let back = wraithgrid_chat::live::restore(raw.as_deref(), &setup.cli, &mut thread);
+        let mut waiting = waiting::WaitQueue::default();
+        let hosted = hosted::Hosted::restored(back, &mut waiting);
         let seed = fork::seed_field(raw.as_deref());
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -387,6 +415,8 @@ impl ChatView {
             setup,
             session: None,
             exit: None,
+            task_line: None,
+            computer_line: None,
             composer,
             markdown: HashMap::new(),
             sent_md: Default::default(),
@@ -403,7 +433,7 @@ impl ChatView {
             geo: Default::default(),
             idle_pane: false,
             box_fold: Default::default(),
-            waiting: Default::default(),
+            waiting,
             model_tab: None,
             plan: steps::StepPlan::default(),
             folded_prev: Vec::new(),
@@ -415,6 +445,7 @@ impl ChatView {
             error: None,
             menu: None,
             picker: None,
+            saved_menu: false,
             account_picker: None,
             account_choices: Vec::new(),
             current_account: None,
@@ -433,6 +464,7 @@ impl ChatView {
             pacer: Default::default(),
             access: Default::default(),
             halt: Default::default(),
+            hosted,
             _events: None,
             _save: None,
             _files: None,
@@ -543,9 +575,7 @@ impl ChatView {
 
     /// The stopped bar's Restart: the CLI again, resuming the conversation.
     fn restart(&mut self, cx: &mut Context<Self>) {
-        if let Some(s) = self.session.take() {
-            s.stop();
-        }
+        self.end_cli();
         self.exit = None;
         self.error = None;
         self.start_or_report(cx);
@@ -561,6 +591,9 @@ impl ChatView {
                 self.setup.cli
             )
         })?;
+        if self.has_left() || self.attach(cx) {
+            return Ok(());
+        }
         // Looked up on every start, so "Try again" sees a path or an install made since.
         let cli = wraithgrid_core::agent_cli::AgentCli::parse(&self.setup.cli)
             .ok_or_else(|| format!("Unknown CLI: {}", self.setup.cli))?;
@@ -577,6 +610,7 @@ impl ChatView {
         }
         launch.env = s.env.clone();
         launch.config_dir = s.config_dir.clone();
+        crate::agent_tools::attach(&mut launch, cli);
         launch.options = ArgsOptions {
             session_id: self
                 .thread
@@ -598,29 +632,18 @@ impl ChatView {
             crate::project_memory::for_start(&s.memory_folder, prefs::get().project_memory);
         launch.options.memory = memory;
         launch.options.memory_file = memory_file;
-        let (session, rx) = ChatSession::start(launch, adapter).map_err(|e| e.to_string())?;
-        // The receiver is blocking: a thread hands events to the UI.
-        let (tx, mut events) = futures::channel::mpsc::unbounded::<ChatEvent>();
-        std::thread::spawn(move || {
-            for e in rx {
-                if tx.unbounded_send(e).is_err() {
-                    break;
-                }
-            }
-        });
-        self._events = Some(cx.spawn(async move |this, cx| {
-            while let Some(e) = events.next().await {
-                if this.update(cx, |this, cx| this.apply(&e, cx)).is_err() {
-                    break;
-                }
-            }
-        }));
-        self.session = Some(session);
+        self.open_session(launch, adapter, cx)?;
         cx.notify();
         Ok(())
     }
 
     fn apply(&mut self, e: &ChatEvent, cx: &mut Context<Self>) {
+        self.apply_at(e, now_ms(), cx);
+    }
+
+    /// `at`: when it came, which can be before this window was there.
+    fn apply_at(&mut self, e: &ChatEvent, at: i64, cx: &mut Context<Self>) {
+        let no_start = self.exit_is_no_start(e);
         match e {
             ChatEvent::Limits { limits } => cx.emit(ChatViewEvent::Usage(
                 wraithgrid_usage::store::UsageEvent::Limits(usage_limits(limits)),
@@ -639,9 +662,11 @@ impl ChatView {
                         }
                     })),
                 ));
-                cx.emit(ChatViewEvent::TurnEnded {
-                    error: error.clone(),
-                });
+                if !self.hold_ended(error) {
+                    cx.emit(ChatViewEvent::TurnEnded {
+                        error: error.clone(),
+                    });
+                }
             }
             // A new turn: the last one's error line has had its say.
             ChatEvent::Busy { busy: true } => self.error = None,
@@ -658,27 +683,37 @@ impl ChatView {
                         (_, Some(s)) => Some(format!("Signal {s}.")),
                         _ => None,
                     }),
-                    spawn_error: false,
+                    spawn_error: no_start,
                 });
             }
             _ => {}
         }
         let before = (self.thread.session_id.clone(), self.thread.status());
         let was_busy = self.thread.busy;
-        self.thread.update(e, now_ms());
+        if no_start {
+            // The bar over the box says why; the conversation has nothing of it.
+            self.take_back();
+            self.thread.update(&ChatEvent::Busy { busy: false }, at);
+        } else {
+            self.thread.update(e, at);
+        }
         if self.thread.session_id != before.0 {
             if let Some(id) = self.thread.session_id.clone() {
                 cx.emit(ChatViewEvent::SessionId(id));
             }
         }
-        if self.thread.status() != before.1 {
+        if self.thread.status() != before.1 && !self.catching_up() {
             cx.emit(ChatViewEvent::Status(self.thread.status()));
         }
+        self.end_heard_late(e, was_busy, cx);
         if let ChatEvent::TurnEnd { error, .. } = e {
             self.learned(error.as_deref(), cx);
+            // Told on (usage, a bot, a job's run): folded again after a crash, it would be told
+            // twice.
+            self.save();
         }
         // After the turn's own end, which comes before the chat is idle.
-        if waiting::became_idle(was_busy, &self.thread) {
+        if waiting::became_idle(was_busy, &self.thread) && !self.catching_up() {
             self.went_idle(cx);
         }
         if matches!(e, ChatEvent::Denied { .. }) {
@@ -745,6 +780,15 @@ impl ChatView {
         }));
     }
 
+    pub fn set_computer_line(
+        &mut self,
+        line: Entity<crate::computer::ComputerLine>,
+        cx: &mut Context<Self>,
+    ) {
+        self.computer_line = Some(line);
+        cx.notify();
+    }
+
     /// Debug builds only: types `text` into the composer and sends it, for tests.
     pub fn send_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if cfg!(debug_assertions) {
@@ -808,6 +852,7 @@ impl ChatView {
                 group: wraithgrid_chat::slash::SlashGroup::App,
                 source: None,
                 sigil: '/',
+                saved: None,
             },
         );
         all.insert(
@@ -820,6 +865,7 @@ impl ChatView {
                 group: wraithgrid_chat::slash::SlashGroup::App,
                 source: None,
                 sigil: '/',
+                saved: None,
             },
         );
         let mentions: Vec<SlashItem> = all.iter().filter(|c| c.sigil == '$').cloned().collect();
@@ -829,7 +875,11 @@ impl ChatView {
         }
         let next = if let Some(q) = slash_query(&text, caret) {
             // Shown even when nothing matches: "No command matches".
-            Some(('/', q.to_string(), 0, rank_slash(&all, q, SLASH_LIMIT)))
+            let (known, term) = (!self.thread.commands.is_empty(), &self.thread.terminal_only);
+            let items = rank_with_saved(&all, self.saved_slash(), q, |n| {
+                !known || term.iter().any(|t| t.eq_ignore_ascii_case(n))
+            });
+            Some(('/', q.to_string(), 0, items))
         } else if let Some(w) = (!mentions.is_empty())
             .then(|| mention_query(&text, caret))
             .flatten()
@@ -896,6 +946,9 @@ impl ChatView {
             return;
         };
         let (text, caret) = self.box_state(cx);
+        if let Some(id) = item.saved {
+            return self.pick_saved(id, &text[caret..], window, cx);
+        }
         // Only a command that takes nothing runs at once; `/side <question>` goes in the box.
         if item.group == SlashGroup::App && item.argument_hint.is_empty() {
             self.set_box(String::new(), None, window, cx);
@@ -945,6 +998,7 @@ impl ChatView {
     /// Any of the chips' lists is open.
     fn popover_open(&self) -> bool {
         self.picker.is_some()
+            || self.saved_menu
             || self.account_picker.is_some()
             || self.x.later_open()
             || self.drafts.stash.is_some()
@@ -953,6 +1007,7 @@ impl ChatView {
     /// Closes the chips' lists (a click outside, Esc).
     fn close_popovers(&mut self, cx: &mut Context<Self>) {
         self.picker = None;
+        self.saved_menu = false;
         self.model_tab = None;
         self.account_picker = None;
         self.x.close_later();
@@ -1141,11 +1196,13 @@ impl ChatView {
     /// The CLI couldn't switch over its pipe (agy, #41): an idle chat restarts with the new
     /// choice and resumes its conversation, a busy one when its turn ends.
     fn restart_if_idle(&mut self, cx: &mut Context<Self>) {
+        if self.catching_up() {
+            self.halt.restart = true;
+            return;
+        }
         match stopping::apply_choice(self.session.as_ref()) {
             stopping::Apply::Now => {
-                if let Some(s) = self.session.take() {
-                    s.stop();
-                }
+                self.end_cli();
                 self.start_or_report(cx);
             }
             stopping::Apply::AtTurnEnd => self.halt.restart = true,
@@ -1166,6 +1223,7 @@ impl ChatView {
             self.restart_if_idle(cx);
         }
         self.emit_choices(cx);
+        self.save();
         cx.notify();
     }
 
@@ -1201,7 +1259,22 @@ impl ChatView {
             }
         }
         self.emit_choices(cx);
+        self.save();
         cx.notify();
+    }
+
+    /// A job that waits for events continues this chat (#284): in the job's mode, whatever the
+    /// chat was in, as other people's text starts the run.
+    pub fn set_mode_for_run(
+        &mut self,
+        mode: wraithgrid_core::types::ChatMode,
+        cx: &mut Context<Self>,
+    ) {
+        // While it catches up, what the chat may do now isn't known yet.
+        let set = |m: &ChatMode| *m != self.current_mode() || self.catching_up();
+        if let Some(m) = ChatMode::parse(mode.as_str()).filter(set) {
+            self.choose_mode(m, cx);
+        }
     }
 
     /// `/new`, `/model`, `/effort`, `/mode`, `/usage`: Wraithgrid's own commands.
@@ -1211,9 +1284,7 @@ impl ChatView {
         match name {
             "new" | "clear" => {
                 self.halt.cancel();
-                if let Some(s) = self.session.take() {
-                    s.stop();
-                }
+                self.end_cli();
                 self.thread = ChatThread::new();
                 self.setup.session_id = None;
                 self.access = Default::default();
@@ -1272,6 +1343,7 @@ impl ChatView {
             self.thread.turn_started_at = Some(now_ms());
             if let Some(session) = &self.session {
                 session.send(text, &[], &[]);
+                self.save();
             } else {
                 // agy is asked what it supports first (#267).
                 let (text, stops) = (text.to_string(), self.halt.sending());
@@ -1281,6 +1353,7 @@ impl ChatView {
                             if let Some(session) = &this.session {
                                 session.send(&text, &[], &[]);
                             }
+                            this.save();
                         });
                     }
                 })
@@ -1339,6 +1412,15 @@ impl ChatView {
     pub fn append_to_box(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self.composer.read(cx).value().to_string();
         self.put_in_box(&crate::shell::hand_over::joined(&typed, text), window, cx);
+    }
+
+    pub fn set_task_line(
+        &mut self,
+        line: Option<Entity<crate::task_line::TaskLine>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.task_line = line;
+        cx.notify();
     }
 
     /// Debug builds only: types `text` without sending, so the menus can be looked at.
@@ -1409,10 +1491,10 @@ impl ChatView {
         }
         // While a turn runs, a CLI that can't take it into the turn (or Settings' "Waits for
         // the turn to end") keeps it until the turn ends (`whileWorking`).
-        if self.waits_its_turn() {
+        if self.waits_its_turn() || self.catching_up() {
             let images = std::mem::take(&mut self.images);
             let files = std::mem::take(&mut self.x.files);
-            self.waiting.push(text, images, files);
+            self.keep_waiting(text, images, files, cx);
             self.att.left_out = 0;
             self.set_box(String::new(), None, window, cx);
             self.clear_draft();
@@ -1440,10 +1522,14 @@ impl ChatView {
         attached: Vec<String>,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.has_left() {
+            // Neither sent nor saved any more: it stays with who wrote it.
+            self.images = images;
+            self.x.files = attached;
+            return false;
+        }
         if !self.ready() && !self.halt.waits() {
-            if let Some(s) = self.session.take() {
-                s.stop();
-            }
+            self.end_cli();
             if !self.start_or_report(cx) {
                 self.images = images;
                 self.x.files = attached;
@@ -1463,6 +1549,7 @@ impl ChatView {
         }
         files.truncate(wraithgrid_chat::CHAT_FILES_MAX);
         let id = self.thread.add_user_message(&text, images.len(), now_ms());
+        self.hosted.on_way(&id, &text, &files);
         let checkpoint = self.checkpoint(&id);
         let msg_id = id.clone();
         if !shown.is_empty() {
@@ -1502,6 +1589,8 @@ impl ChatView {
             let up = Self::up(&this, stops, cx).await;
             let _ = this.update(cx, |this, cx| {
                 let paths: Vec<String> = images.iter().filter_map(|i| i.path.clone()).collect();
+                this.hosted.stored(&msg_id, &paths);
+                this.hosted.arrived(&msg_id);
                 if paths.len() == images.len()
                     && !paths.is_empty()
                     && this.thread.set_image_paths(&msg_id, paths)
@@ -1509,7 +1598,11 @@ impl ChatView {
                     this.schedule_save(cx);
                 }
                 if !up {
-                    return;
+                    if this.exit.as_ref().is_some_and(|x| x.spawn_error) {
+                        this.take_back();
+                    }
+                    this.save();
+                    return cx.notify();
                 }
                 if let Some(session) = &this.session {
                     if !session.send(&wire, &images, &files) {
@@ -1517,13 +1610,14 @@ impl ChatView {
                         cx.notify();
                     }
                 }
+                this.save();
             });
             let _ = done.send(());
         })
         .detach();
         self.follow_end();
         self.ensure_tick(cx);
-        self.schedule_save(cx);
+        self.save();
         true
     }
 
@@ -1557,8 +1651,9 @@ impl ChatView {
         self.send(window, cx);
     }
 
+    /// Mid-turn, or not known yet to be done (`hosted.rs`).
     pub fn is_busy(&self) -> bool {
-        self.thread.busy
+        self.thread.busy || self.catching_up()
     }
 
     /// Its CLI runs now (the Running page lists it; Stop there ends it).
@@ -1597,9 +1692,9 @@ impl ChatView {
             self.seed = self.halt.seed.take().or(self.seed.take());
         }
         self.halt.closed();
-        if let Some(s) = self.session.take() {
-            s.stop();
-        }
+        self.end_cli();
+        // The view on disk must not say that the CLI goes on.
+        self.save();
     }
 
     /// Its CLI couldn't start or ended with an error; the next start clears it.
@@ -1615,7 +1710,6 @@ impl ChatView {
                 self.thread.update(&e, now_ms());
             }
         }
-        self.save();
         self.stop_session();
     }
 
@@ -1631,19 +1725,6 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The app quits: ends the CLIs whose tools would outlive it (agy, #267), and gives what to
-    /// wait for, off the UI thread.
-    pub fn stop_for_quit(&mut self, cx: &mut App) -> Vec<Box<dyn FnOnce() + Send>> {
-        let mut waits: Vec<Box<dyn FnOnce() + Send>> = Vec::new();
-        if let Some(w) = self.session.as_ref().and_then(|s| s.stop_for_quit()) {
-            waits.push(Box::new(w));
-        }
-        if let Some((side, _)) = &self.side {
-            waits.extend(side.read(cx).stop_for_quit());
-        }
-        waits
-    }
-
     /// A line across the chat ("Continued as home · 14:32") or a notice, saved with the view.
     pub fn add_notice(&mut self, level: ItemLevel, text: &str, cx: &mut Context<Self>) {
         self.thread.add_notice(level, text);
@@ -1655,6 +1736,7 @@ impl ChatView {
         if let Some(session) = &self.session {
             session.approve(&req_id, decision, None);
         }
+        self.save();
         cx.notify();
     }
 
@@ -1662,26 +1744,26 @@ impl ChatView {
         if self.thread.busy && (self.session.is_some() || self.halt.has_unsent()) {
             self.waiting.hold();
         }
+        if self.stop_later() {
+            return cx.notify();
+        }
         match &self.session {
             Some(s) if s.interrupts_live() => s.interrupt(),
             _ => self.stop_by_ending(cx),
         }
+        self.save();
         cx.notify();
     }
 
     /// The view is saved shortly after it changes, as the Electron app does.
     fn schedule_save(&mut self, cx: &mut Context<Self>) {
+        if self.save_due() {
+            self.save();
+        }
         self._save = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE_DELAY).await;
             let _ = this.update(cx, |this, _| this.save());
         }));
-    }
-
-    pub fn save(&self) {
-        let view = fork::with_seed_field(&self.thread.serialize(), self.seed.as_deref());
-        if let Err(e) = save_view(&self.views_dir, &self.pane_id, &view) {
-            eprintln!("[wraithgrid] could not save chat {}: {e}", self.pane_id);
-        }
     }
 
     fn markdown(&mut self, id: &str, text: &str, cx: &mut Context<Self>) -> Entity<TextViewState> {
@@ -1974,6 +2056,8 @@ impl Render for ChatView {
                     .children(denied::cant_ask_line(self, cx))
                     .children(self.stopped_bar(cx))
                     .children(self.memory_line(cx))
+                    .children(self.task_line.clone())
+                    .children(self.computer_line.clone())
                     .child(self.composer_box(window, cx)),
             );
         let find = self.find_bar(window, cx);
@@ -2025,6 +2109,12 @@ impl Render for ChatView {
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 this.attach_paths(paths.paths(), cx)
             }))
+            // A file of the Files tab is mentioned (#277).
+            .on_drop(
+                cx.listener(|this, f: &crate::files_view::DraggedFile, window, cx| {
+                    this.mention_path(&f.path, window, cx)
+                }),
+            )
             .child(self.drop_veil(cx))
             .children(self.rewind_dialog(cx))
             .children(self.popover_scrim(window, cx))
@@ -2327,6 +2417,9 @@ impl ChatView {
                     // Files dragged over the box: its ring in `--fa` (`.cc.drop .cc-box`); the
                     // whole chat takes the drop.
                     .drag_over::<ExternalPaths>(move |d, _, _, _| d.border_color(fa))
+                    .drag_over::<crate::files_view::DraggedFile>(move |d, _, _, _| {
+                        d.border_color(fa)
+                    })
                     .children(self.quote_cards(cx))
                     .children(self.note_chips(cx))
                     .children(self.file_chips(cx))
@@ -2387,6 +2480,7 @@ impl ChatView {
                             .when(collapsed, |d| d.flex_none())
                             .when(!collapsed, |d| {
                                 let extras = [
+                                    Some(self.saved_button(cx)),
                                     Some(self.later_button(cx)),
                                     self.race_button(cx),
                                     Some(self.mic_button(cx)),
@@ -2504,7 +2598,11 @@ impl ChatView {
         for (i, item) in menu.items.iter().enumerate() {
             let head = (menu.query.is_empty() && (i == 0 || menu.items[i - 1].group != item.group))
                 .then(|| item.group.label());
-            want += if item.source.is_some() { 50. } else { 32. };
+            want += if item.source.is_some() || item.saved.is_some() {
+                50.
+            } else {
+                32.
+            };
             if let Some(head) = head {
                 want += 26.;
                 // `.slash-hd`: 8px 10px 4px, 11.5px `--fa` at 500.
@@ -2528,7 +2626,7 @@ impl ChatView {
                 div()
                     .id(SharedString::from(format!("menu-{i}")))
                     .role(Role::ListItem)
-                    .aria_label(format!("{}{}", item.sigil, item.name))
+                    .aria_label(item.shown())
                     .aria_selected(on)
                     .when(on, |d| d.aria_active_descendant())
                     // `.slash-it`: 7px 10px, radius 9, 13px; the current one on `--sel` with
@@ -2549,7 +2647,7 @@ impl ChatView {
                             .whitespace_nowrap()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(if on { theme.link } else { theme.foreground })
-                            .child(format!("{}{}", item.sigil, item.name))
+                            .child(item.shown())
                             .when(!item.argument_hint.is_empty(), |d| {
                                 d.child(
                                     div()

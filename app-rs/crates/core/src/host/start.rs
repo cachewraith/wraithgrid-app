@@ -143,6 +143,7 @@ fn highest_open_fd() -> i32 {
 
 pub fn start_host_process(
     paths: &HostPaths,
+    chat_logs: &Path,
     app_version: &str,
     bin: Option<&Path>,
     cwd: &Path,
@@ -162,7 +163,9 @@ pub fn start_host_process(
         opts.mode(0o600);
     }
     let log = opts.open(&paths.log).map_err(|e| e.to_string())?;
-    let settings = serde_json::json!({ "paths": paths, "appVersion": app_version, "maskedFds": 0 });
+    let settings = serde_json::json!({
+        "paths": paths, "appVersion": app_version, "maskedFds": 0, "chatLogs": chat_logs,
+    });
     let mut cmd = Command::new(bin);
     cmd.env("WRAITHGRID_HOST", settings.to_string())
         .current_dir(cwd)

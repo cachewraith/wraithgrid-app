@@ -20,13 +20,16 @@ pub enum SlashGroup {
     App,
     Skill,
     Builtin,
+    /// The user's saved prompts and commands (#279).
+    Saved,
     File,
 }
 
-const GROUP_ORDER: [SlashGroup; 4] = [
+const GROUP_ORDER: [SlashGroup; 5] = [
     SlashGroup::App,
     SlashGroup::Skill,
     SlashGroup::Builtin,
+    SlashGroup::Saved,
     SlashGroup::File,
 ];
 
@@ -37,6 +40,7 @@ impl SlashGroup {
             SlashGroup::App => "Wraithgrid",
             SlashGroup::Skill => "Skills and commands",
             SlashGroup::Builtin => "Built in",
+            SlashGroup::Saved => "Saved",
             SlashGroup::File => "Files",
         }
     }
@@ -57,6 +61,32 @@ pub struct SlashItem {
     pub source: Option<String>,
     /// What goes before the name in the text: `$` for a codex skill, `@` for a file.
     pub sigil: char,
+    /// A saved item's id: what picks it, as its name may be another's too.
+    pub saved: Option<String>,
+}
+
+impl SlashItem {
+    /// Its name as the menu shows it: a saved item is no `/command`, so it has no `/`.
+    pub fn shown(&self) -> String {
+        match self.saved {
+            Some(_) => self.name.clone(),
+            None => format!("{}{}", self.sigil, self.name),
+        }
+    }
+}
+
+/// A saved prompt or command as a menu item; `what` says which it is, after the name.
+pub fn saved_item(id: &str, name: &str, line: &str, what: &str) -> SlashItem {
+    SlashItem {
+        name: name.into(),
+        description: line.into(),
+        argument_hint: what.into(),
+        aliases: Vec::new(),
+        group: SlashGroup::Saved,
+        source: None,
+        sigil: '/',
+        saved: Some(id.into()),
+    }
 }
 
 fn app(name: &str, description: &str, aliases: &[&str]) -> SlashItem {
@@ -68,6 +98,7 @@ fn app(name: &str, description: &str, aliases: &[&str]) -> SlashItem {
         group: SlashGroup::App,
         source: None,
         sigil: '/',
+        saved: None,
     }
 }
 
@@ -129,6 +160,7 @@ pub fn build_slash_items(commands: &[ChatCommand], terminal_only: &[String]) -> 
                 },
                 source,
                 sigil: if c.mention { '$' } else { '/' },
+                saved: None,
             }
         })
         .collect();
@@ -193,6 +225,7 @@ pub fn file_item(path: &str) -> SlashItem {
         group: SlashGroup::File,
         source: None,
         sigil: '@',
+        saved: None,
     }
 }
 
@@ -283,6 +316,36 @@ pub fn rank_slash(items: &[SlashItem], query: &str, limit: usize) -> Vec<SlashIt
         .take(limit)
         .map(|(_, i)| i.clone())
         .collect()
+}
+
+/// The `/` menu with the user's saved items in it (#279), under their own heading after
+/// Wraithgrid's for a bare `/`. They only add to it: a name some command has too ranks after that
+/// command, and none is pushed off the end. A CLI that hasn't said what it has (qwen and agy
+/// never do) may know the name typed: `unlisted` says so, and `/name` itself then comes first.
+pub fn rank_with_saved(
+    items: &[SlashItem],
+    saved: Vec<SlashItem>,
+    query: &str,
+    unlisted: impl Fn(&str) -> bool,
+) -> Vec<SlashItem> {
+    let same = |i: &SlashItem| i.name.to_lowercase() == query.to_lowercase();
+    let hides = saved.iter().any(same) && !items.iter().any(same) && unlisted(query);
+    let limit = SLASH_LIMIT + saved.len();
+    let mut all = items.to_vec();
+    let at = all
+        .iter()
+        .rposition(|i| i.group == SlashGroup::App)
+        .map_or(0, |i| i + 1);
+    all.splice(at..at, saved);
+    let mut out = rank_slash(&all, query, limit);
+    if hides {
+        let own = SlashItem {
+            group: SlashGroup::Builtin,
+            ..app(query, "The CLI's own command, if it has one", &[])
+        };
+        out.insert(0, own);
+    }
+    out
 }
 
 /// A sent message's leading `/command` and what follows it.

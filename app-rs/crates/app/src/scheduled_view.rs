@@ -2,6 +2,10 @@
 //! their next and last run, and the dialog that makes or edits one. When a job runs, and what a
 //! run does, is the `wraithgrid-schedule` crate's; the window runs them.
 
+mod events;
+
+use std::sync::Arc;
+
 use gpui_kit::component::input::{InputState, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -13,10 +17,13 @@ use wraithgrid_core::config::{
 };
 use wraithgrid_core::ids::new_id;
 use wraithgrid_core::types::{ChatEffort, ChatMode};
+use wraithgrid_schedule::events::Engine;
 use wraithgrid_schedule::{
     default_once_at, describe_when, fmt_when, is_time, parse_local, upcoming,
 };
 use wraithgrid_usage::format::fmt_until;
+
+use events::EventForm;
 
 pub enum ScheduledEvent {
     /// Save a job; `folder`: also give its project this folder (it had none).
@@ -92,6 +99,8 @@ fn first_line(s: &str) -> String {
 pub struct ScheduledView {
     focus: FocusHandle,
     config: Config,
+    /// What the jobs that wait for events (#284) say of themselves.
+    engine: Arc<Engine>,
     /// The job whose menu is open, and where; the item the arrow keys are on.
     menu: Option<(String, Point<Pixels>)>,
     menu_at: usize,
@@ -106,7 +115,7 @@ pub struct ScheduledView {
 }
 
 impl ScheduledView {
-    pub fn new(config: Config, cx: &mut Context<Self>) -> Self {
+    pub fn new(config: Config, engine: Arc<Engine>, cx: &mut Context<Self>) -> Self {
         // Next/last times move on their own: draw again every 30s.
         cx.spawn(async move |this, cx| loop {
             cx.background_executor()
@@ -120,6 +129,7 @@ impl ScheduledView {
         ScheduledView {
             focus: cx.focus_handle(),
             config,
+            engine,
             menu: None,
             menu_at: 0,
             menu_focus: cx.focus_handle(),
@@ -140,11 +150,17 @@ impl ScheduledView {
         self.menu = None;
         self.dialog = None;
         let existing = id.and_then(|id| self.config.schedules.iter().find(|j| j.id == id).cloned());
-        let config = self.config.clone();
-        let dialog = cx.new(|cx| JobDialog::new(&config, existing, window, cx));
+        let (config, engine) = (self.config.clone(), self.engine.clone());
+        let dialog = cx.new(|cx| JobDialog::new(&config, engine, existing, window, cx));
         cx.subscribe_in(&dialog, window, |this, _, event: &JobEvent, window, cx| {
-            if let JobEvent::Save(job, folder) = event {
-                cx.emit(ScheduledEvent::Save(job.clone(), folder.clone()));
+            match event {
+                JobEvent::Save(job, folder) => {
+                    cx.emit(ScheduledEvent::Save(job.clone(), folder.clone()));
+                }
+                JobEvent::OpenChat(ws, pane) => {
+                    cx.emit(ScheduledEvent::OpenChat(ws.clone(), pane.clone()));
+                }
+                JobEvent::Cancel => {}
             }
             this.dialog = None;
             window.focus(&this.focus, cx);
@@ -383,6 +399,9 @@ impl Render for ScheduledView {
         let now = wraithgrid_usage::now_ms();
         let menu = self.job_menu(window, cx);
         let next_text = |j: &ScheduledJob| match j.next_at {
+            _ if matches!(j.when, ScheduleWhen::Event(_)) => {
+                events::next_text(&self.engine.status(j, now), &tz, now)
+            }
             Some(n) => format!(
                 "{} · {}",
                 fmt_when(&tz, n, now),
@@ -631,6 +650,8 @@ impl Render for ScheduledView {
                         .child(div().truncate().child(
                             if !r.note.is_empty() && r.result != "done" {
                                 r.note.clone()
+                            } else if matches!(j.when, ScheduleWhen::Event(_)) {
+                                format!("{} · {}", ago(r.at, now), r.started_by)
                             } else {
                                 ago(r.at, now)
                             },
@@ -795,7 +816,7 @@ impl Render for ScheduledView {
             .child(if jobs.is_empty() {
                 page::empty(
                     "No scheduled chats",
-                    "Start chats on a schedule, or when a limit resets.",
+                    "Start chats on a schedule, when a limit resets, or when something happens on GitHub.",
                     cx,
                 )
             } else {
@@ -836,10 +857,14 @@ enum Kind {
     Weekly,
     Hours,
     Reset,
+    /// When something happens: which, is the [`EventForm`]'s.
+    Event,
 }
 
 pub enum JobEvent {
     Save(Box<ScheduledJob>, Option<String>),
+    /// Show a chat the job ran in: (project, pane).
+    OpenChat(String, String),
     Cancel,
 }
 
@@ -857,6 +882,8 @@ pub struct JobDialog {
     every: Entity<InputState>,
     from: Entity<InputState>,
     model: Entity<InputState>,
+    event: EventForm,
+    engine: Arc<Engine>,
     /// The select whose list is open.
     open_pick: Option<&'static str>,
     focus: FocusHandle,
@@ -865,6 +892,7 @@ pub struct JobDialog {
 impl JobDialog {
     fn new(
         config: &Config,
+        engine: Arc<Engine>,
         existing: Option<ScheduledJob>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -905,6 +933,7 @@ impl JobDialog {
             ScheduleWhen::Weekly { .. } => Kind::Weekly,
             ScheduleWhen::Hours { .. } => Kind::Hours,
             ScheduleWhen::Reset { .. } => Kind::Reset,
+            ScheduleWhen::Event(_) => Kind::Event,
         };
         let once = default_once_at(&chrono::Local, now);
         let (at, time, every, from) = match &job.when {
@@ -913,7 +942,9 @@ impl JobDialog {
             ScheduleWhen::Hours { every, from } => {
                 (once, "09:00".into(), every.to_string(), from.clone())
             }
-            ScheduleWhen::Reset { .. } => (once, "09:00".into(), "6".into(), "09:00".into()),
+            ScheduleWhen::Reset { .. } | ScheduleWhen::Event(_) => {
+                (once, "09:00".into(), "6".into(), "09:00".into())
+            }
         };
         let input = |value: String,
                      placeholder: &'static str,
@@ -943,7 +974,8 @@ impl JobDialog {
             cx.observe(i, |_, _, cx| cx.notify()).detach();
         }
         cx.observe(&prompt, |_, _, cx| cx.notify()).detach();
-        JobDialog {
+        let event = EventForm::new(&job.when, window, cx);
+        let mut dialog = JobDialog {
             config: config.clone(),
             job,
             editing,
@@ -956,9 +988,13 @@ impl JobDialog {
             every,
             from,
             model,
+            event,
+            engine,
             open_pick: None,
             focus: cx.focus_handle(),
-        }
+        };
+        dialog.load_hook(cx);
+        dialog
     }
 
     fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1006,6 +1042,7 @@ impl JobDialog {
                 }
             }
             Kind::Reset => {}
+            Kind::Event => out.extend(self.event_problems(cx)),
         }
         out
     }
@@ -1078,6 +1115,7 @@ impl JobDialog {
                     _ => "fiveHour".into(),
                 },
             },
+            Kind::Event => ScheduleWhen::Event(Box::new(self.event.trigger(cx))),
         }
     }
 
@@ -1151,6 +1189,8 @@ impl JobDialog {
                 }
             }
             Kind::Daily => {}
+            // Other people start these runs: they look before they touch anything.
+            Kind::Event => self.job.chat_mode = Some(ChatMode::Plan),
         }
         cx.notify();
     }
@@ -1509,7 +1549,13 @@ impl Render for JobDialog {
             .role(Role::RadioGroup)
             .aria_label("When")
             .children(kinds);
-        cells.push(Cell::Wide(team_f("When", seg, cx).into_any_element()));
+        let happens = self.event_kinds(cx);
+        cells.push(Cell::Wide(
+            team_f("When", seg, cx).child(happens).into_any_element(),
+        ));
+        if self.kind == Kind::Event {
+            cells.extend(self.event_cells(window, cx));
+        }
 
         match self.kind {
             Kind::Once => cells.push(Cell::One(
@@ -1705,6 +1751,9 @@ impl Render for JobDialog {
                 job_note("Runs every tool without asking, unattended.", p.warn).into_any_element(),
             ));
         }
+        if self.kind == Kind::Event {
+            cells.extend(self.mode_note(cx).map(Cell::Wide));
+        }
 
         // `.team-folder`: the limit choice as two radios.
         let limit = |value: &'static str, text: &'static str, note: Option<&'static str>| {
@@ -1774,6 +1823,7 @@ impl Render for JobDialog {
                 job_note(format!("Next runs: {}", next.join(" · ")), p.fa).into_any_element(),
             ));
         }
+        cells.extend(self.run_list(cx).map(Cell::Wide));
 
         let save = btn("job-save", "Save job", None, Btn::Primary, false, ready, cx)
             .when(ready, |d| {

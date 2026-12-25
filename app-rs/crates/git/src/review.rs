@@ -83,7 +83,7 @@ pub fn branch_diff(
 pub const GH_TITLE_MAX: usize = 300;
 pub const GH_BODY_MAX: usize = 65_536;
 pub const GH_COMMENT_MAX: usize = 20_000;
-const GH_NAME_MAX: usize = 200;
+pub(crate) const GH_NAME_MAX: usize = 200;
 /// Rows kept of each list (the newest when there are more).
 pub const GH_ROWS_MAX: usize = 100;
 /// Issues listed at once (`gh issue list --limit`).
@@ -92,7 +92,7 @@ const URL_MAX: usize = 2000;
 
 const PR_FIELDS: &str = "--json=number,title,body,state,isDraft,url,headRefName,baseRefName,reviewDecision,statusCheckRollup,reviews,comments,mergeable";
 const ISSUE_LIST_FIELDS: &str = "--json=number,title,labels,author,updatedAt,url";
-const ISSUE_FIELDS: &str = "--json=number,title,body,author,labels,comments,url";
+const ISSUE_FIELDS: &str = "--json=number,title,body,author,labels,comments,url,state";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -198,10 +198,11 @@ pub struct IssueView {
     pub labels: Vec<String>,
     pub comments: Vec<GhComment>,
     pub url: String,
+    pub closed: bool,
 }
 
 /// At most `max` characters of `s`, control characters other than newlines and tabs dropped.
-fn clean(s: &str, max: usize) -> String {
+pub(crate) fn clean(s: &str, max: usize) -> String {
     s.chars()
         .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
         .take(max)
@@ -209,7 +210,7 @@ fn clean(s: &str, max: usize) -> String {
 }
 
 /// One line: newlines and tabs become spaces too.
-fn line(s: &str, max: usize) -> String {
+pub(crate) fn line(s: &str, max: usize) -> String {
     clean(s, max)
         .chars()
         .map(|c| if c.is_whitespace() { ' ' } else { c })
@@ -218,7 +219,7 @@ fn line(s: &str, max: usize) -> String {
         .to_string()
 }
 
-fn text<'a>(v: &'a Value, key: &str) -> &'a str {
+pub(crate) fn text<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
@@ -235,12 +236,12 @@ pub fn safe_url(s: &str, github: bool) -> Option<String> {
     ok.then(|| s.to_string())
 }
 
-fn login(v: &Value) -> String {
+pub(crate) fn login(v: &Value) -> String {
     line(text(&v["author"], "login"), GH_NAME_MAX)
 }
 
 /// An ISO time as gh prints it (`2026-12-01T10:00:00Z`), or empty for anything else.
-fn time(v: &Value, key: &str) -> String {
+pub(crate) fn time(v: &Value, key: &str) -> String {
     let t = text(v, key);
     let ok = t.len() <= 40
         && t.bytes()
@@ -313,6 +314,18 @@ pub fn parse_check(v: &Value) -> PrCheck {
     }
 }
 
+/// A run GitHub cancelled because a later one of the same workflow took over: not a failure.
+fn was_replaced(c: &Value, all: &Value) -> bool {
+    text(c, "conclusion") == "CANCELLED"
+        && all.as_array().is_some_and(|all| {
+            all.iter().any(|d| {
+                text(d, "name") == text(c, "name")
+                    && text(d, "workflowName") == text(c, "workflowName")
+                    && text(d, "startedAt") > text(c, "startedAt")
+            })
+        })
+}
+
 /// `gh pr view --json …` output.
 pub fn parse_pr_view(json: &str) -> Result<PrView, String> {
     let v: Value = serde_json::from_str(json).map_err(|_| "gh's answer could not be read.")?;
@@ -340,6 +353,7 @@ pub fn parse_pr_view(json: &str) -> Result<PrView, String> {
         mergeable,
         checks: last_rows(&v["statusCheckRollup"], GH_ROWS_MAX)
             .iter()
+            .filter(|c| !was_replaced(c, &v["statusCheckRollup"]))
             .map(parse_check)
             .collect(),
         reviews: last_rows(&v["reviews"], GH_ROWS_MAX)
@@ -386,6 +400,7 @@ pub fn parse_issue_view(json: &str) -> Result<IssueView, String> {
         labels: labels(&v),
         comments: comments(&v),
         url: safe_url(text(&v, "url"), true).unwrap_or_default(),
+        closed: text(&v, "state") == "CLOSED",
     })
 }
 
@@ -400,7 +415,7 @@ pub fn github_repo(remote_url: &str) -> Option<String> {
 }
 
 /// gh's error as one line: its last line says what failed (earlier ones are warnings).
-fn gh_error(e: &GitError) -> String {
+pub(crate) fn gh_error(e: &GitError) -> String {
     if e.spawn_failed() {
         return "gh is not installed.".into();
     }
@@ -418,7 +433,7 @@ fn gh_error(e: &GitError) -> String {
 }
 
 /// The `--repo` gh is pointed at (our remote's, on github.com), or why gh can't be asked.
-fn gh_repo(
+pub(crate) fn gh_repo(
     run: &dyn GitRunner,
     gh: &dyn GitRunner,
     cwd: &Path,
@@ -469,12 +484,14 @@ pub fn pr_view(run: &dyn GitRunner, gh: &dyn GitRunner, cwd: &Path) -> Result<Pr
     }
 }
 
-/// The repository's open (or closed) issues, newest activity first, at most [`ISSUES_LIMIT`].
+/// The repository's open (or closed) issues, newest activity first, at most [`ISSUES_LIMIT`];
+/// `mine`: only those assigned to the signed-in user.
 pub fn issue_list(
     run: &dyn GitRunner,
     gh: &dyn GitRunner,
     cwd: &Path,
     closed: bool,
+    mine: bool,
 ) -> Result<IssueList, String> {
     let repo = match gh_repo(run, gh, cwd)? {
         Ok(repo) => repo,
@@ -492,7 +509,10 @@ pub fn issue_list(
         "--state=open"
     };
     let limit = format!("--limit={ISSUES_LIMIT}");
-    let args = ["issue", "list", &repo, state, &limit, ISSUE_LIST_FIELDS];
+    let mut args = vec!["issue", "list", &repo, state, &limit, ISSUE_LIST_FIELDS];
+    if mine {
+        args.push("--assignee=@me");
+    }
     match gh.run(&args, cwd, true) {
         Ok(out) => Ok(IssueList {
             gh: GhState::Ready,
@@ -518,12 +538,38 @@ pub fn issue_view(
         Err(GhState::SignedOut) => return Err("gh is not signed in.".into()),
         Err(_) => return Err("Issues are read from GitHub remotes only.".into()),
     };
+    issue_view_in(gh, cwd, &repo, number)
+}
+
+/// Issue `number` of `repo` (`owner/repo`), as a chat's linked issue names it (#276).
+pub fn issue_view_in(
+    gh: &dyn GitRunner,
+    cwd: &Path,
+    repo: &str,
+    number: u64,
+) -> Result<IssueView, String> {
     let repo = format!("--repo={repo}");
     let n = number.to_string();
     match gh.run(&["issue", "view", &n, &repo, ISSUE_FIELDS], cwd, true) {
         Ok(out) => parse_issue_view(&out),
         Err(e) => Err(gh_error(&e)),
     }
+}
+
+/// Closes or reopens issue `number` of `repo`: only ever after a click.
+pub fn issue_set_closed(
+    gh: &dyn GitRunner,
+    cwd: &Path,
+    repo: &str,
+    number: u64,
+    closed: bool,
+) -> Result<(), String> {
+    let repo = format!("--repo={repo}");
+    let n = number.to_string();
+    let verb = if closed { "close" } else { "reopen" };
+    gh.run(&["issue", verb, &n, &repo], cwd, true)
+        .map(|_| ())
+        .map_err(|e| gh_error(&e))
 }
 
 #[cfg(test)]
@@ -608,6 +654,23 @@ mod tests {
     }
 
     #[test]
+    fn a_cancelled_run_with_a_later_one_is_left_out() {
+        let j = |later: &str| {
+            format!(
+                r#"{{"number":1,"statusCheckRollup":[
+                {{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"2026-01-01T00:00:01Z"}},
+                {{"name":"test","workflowName":"{later}","status":"IN_PROGRESS","conclusion":"","startedAt":"2026-01-01T00:00:02Z"}}]}}"#
+            )
+        };
+        let states = |j: &str| -> Vec<CheckState> {
+            let pr = parse_pr_view(j).unwrap();
+            pr.checks.iter().map(|c| c.state).collect()
+        };
+        assert_eq!(states(&j("ci")), [CheckState::Pending]);
+        assert_eq!(states(&j("x")), [CheckState::Fail, CheckState::Pending]);
+    }
+
+    #[test]
     fn pull_request_states_and_odd_answers() {
         let with = |state: &str, draft: bool| {
             let j = format!(r#"{{"number":1,"state":"{state}","isDraft":{draft}}}"#);
@@ -659,12 +722,13 @@ mod tests {
 
         let one = parse_issue_view(
             r#"{"number": 7, "title": "Crash", "body": "Steps:\n1. open", "author": {"login": "dee"},
-                "labels": [{"name": "bug"}], "url": "https://github.com/acme/app/issues/7",
+                "labels": [{"name": "bug"}], "url": "https://github.com/acme/app/issues/7", "state": "CLOSED",
                 "comments": [{"author": {"login": "eve"}, "body": "Same here", "createdAt": "2026-12-04T00:00:00Z"}]}"#,
         )
         .unwrap();
         assert_eq!(one.body, "Steps:\n1. open");
         assert_eq!(one.comments[0].author, "eve");
+        assert!(one.closed);
         assert_eq!(one.url, "https://github.com/acme/app/issues/7");
     }
 
@@ -714,7 +778,7 @@ mod tests {
             pr_args,
             ["pr", "view", "--repo=acme/app", PR_FIELDS, "--", "feat/x"]
         );
-        issue_list(&g, &gh, Path::new("/r"), true).unwrap();
+        issue_list(&g, &gh, Path::new("/r"), true, false).unwrap();
         assert_eq!(
             seen.borrow().last().unwrap(),
             &[
@@ -732,6 +796,16 @@ mod tests {
             &["issue", "view", "5", "--repo=acme/app", ISSUE_FIELDS]
         );
         assert!(issue_view(&g, &gh, Path::new("/r"), 0).is_err());
+        issue_list(&g, &gh, Path::new("/r"), false, true).unwrap();
+        assert_eq!(
+            seen.borrow().last().unwrap().last().unwrap(),
+            "--assignee=@me"
+        );
+        issue_set_closed(&gh, Path::new("/r"), "acme/app", 5, true).unwrap();
+        assert_eq!(
+            seen.borrow().last().unwrap(),
+            &["issue", "close", "5", "--repo=acme/app"]
+        );
     }
 
     #[test]
@@ -769,7 +843,9 @@ mod tests {
             })
         };
         assert_eq!(
-            issue_list(&g, &out, Path::new("/r"), false).unwrap().gh,
+            issue_list(&g, &out, Path::new("/r"), false, false)
+                .unwrap()
+                .gh,
             GhState::SignedOut
         );
         let called = RefCell::new(false);

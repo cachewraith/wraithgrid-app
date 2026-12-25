@@ -1,0 +1,30 @@
+{
+  "Continues this chat": "បន្តការជជែកនេះ",
+  "Starts a new chat with a handoff": "ការជជែកថ្មី ជាមួយការប្រគល់",
+  "Opens in a terminal, without a handoff": "បើកក្នុង terminal ដោយមិនប្រគល់ការសន្ទនា",
+  "Continue this chat as {account}?": "បន្តការជជែកនេះជា {account}?",
+  "Start a new {provider} chat as {account}? The conversation is handed off.": "បើកការជជែក {provider} ថ្មីជា {account}? ការសន្ទនានឹងត្រូវប្រគល់ទៅជាមួយ។",
+  "Open {provider} in a terminal as {account}? The conversation is not handed off.": "បើក {provider} ក្នុង terminal ជា {account}? ការសន្ទនាមិនត្រូវបានប្រគល់ទៅទេ។",
+  "Not checked yet": "មិនទាន់ពិនិត្យ",
+  "Limit · resets {time}": "ដល់ដែនកំណត់ · ចាប់ផ្តើមវិញ {time}",
+  "Limit reached": "ដល់ដែនកំណត់",
+  "Not signed in, choose to sign in": "មិនទាន់ចូលគណនី ជ្រើសដើម្បីចូល",
+  "Limit reached, resets {time}": "ដល់ដែនកំណត់ ចាប់ផ្តើមឡើងវិញនៅ {time}",
+  "{number} percent of 5-hour limit used": "បានប្រើ {number} ភាគរយនៃដែនកំណត់ 5 ម៉ោង",
+  "Search accounts": "ស្វែងរកគណនី",
+  "Account: {name}. Continue as another account": "គណនី៖ {name}។ បន្តដោយប្រើគណនីផ្សេង",
+  "5-hour use": "ក្នុង 5 ម៉ោង",
+  "No accounts here yet.": "មិនទាន់មានគណនីនៅទីនេះទេ។",
+  "No accounts match “{query}”.": "គ្មានគណនីត្រូវនឹង «{query}» ទេ។",
+  "Wait for the answer to finish, or stop it first.": "រង់ចាំឱ្យចម្លើយចប់ ឬបញ្ឈប់វាសិន។",
+  "Providers": "អ្នកផ្តល់សេវា",
+  "{n} account | {n} accounts": {
+    "other": "{n} គណនី"
+  },
+  "Clear the search": "សម្អាតការស្វែងរក",
+  "move": "ផ្លាស់ទី",
+  "choose": "ជ្រើស",
+  "provider": "អ្នកផ្តល់សេវា",
+  "close": "បិទ",
+  "Continue as": "បន្តជា"
+}

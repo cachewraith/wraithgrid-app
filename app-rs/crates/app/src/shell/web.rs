@@ -983,7 +983,7 @@ impl Shell {
     }
 
     /// The chat view of a pane (made if it isn't drawn yet), None when it isn't a local chat.
-    fn web_chat_view(
+    pub(super) fn web_chat_view(
         &mut self,
         pane_id: &str,
         window: &mut Window,
@@ -1022,12 +1022,12 @@ impl Shell {
             .or_else(|| c.settings.default_account_id.clone())
             .filter(|a| {
                 c.account(a)
-                    .is_some_and(|a| a.signed_in && a.cli.spec().chat)
+                    .is_some_and(|a| a.signed_in && c.opens_chat(a.cli))
             })
             .or_else(|| {
                 c.accounts
                     .iter()
-                    .find(|a| a.signed_in && a.cli.spec().chat)
+                    .find(|a| a.signed_in && c.opens_chat(a.cli))
                     .map(|a| a.id.clone())
             })
             .ok_or("Add an account to chat with first.")?;
@@ -1209,8 +1209,10 @@ impl Shell {
             .filter(|w| w.machine_id.is_none())
             .map(|w| {
                 let folder = w.project_folder().map(|f| contract_home(&f, &home));
-                let can_chat =
-                    folder.is_some() && c.accounts.iter().any(|a| a.signed_in && a.cli.spec().chat);
+                let can_chat = folder.is_some()
+                    && c.accounts
+                        .iter()
+                        .any(|a| a.signed_in && c.opens_chat(a.cli));
                 let chats = w
                     .panes
                     .iter()

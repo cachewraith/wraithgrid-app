@@ -415,8 +415,8 @@ impl ChatView {
     pub(super) fn retry_with(&mut self, text: String, full: bool, cx: &mut Context<Self>) {
         if full {
             self.choose_mode(ChatMode::BypassPermissions, cx);
-        } else if let Some(s) = self.session.take() {
-            s.stop();
+        } else {
+            self.end_cli();
         }
         if self.deliver(text.clone(), Vec::new(), Vec::new(), cx) {
             cx.emit(super::ChatViewEvent::Submitted { text });

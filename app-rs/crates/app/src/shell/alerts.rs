@@ -201,6 +201,8 @@ pub(super) fn notice_target(tag: &str) -> NoticeTarget {
         NoticeTarget::Pane(id.to_string())
     } else if let Some(id) = tag.strip_prefix("limit-").filter(|id| !id.is_empty()) {
         NoticeTarget::Account(id.to_string())
+    } else if tag == super::bots::NOTICE {
+        NoticeTarget::Pane(tag.to_string())
     } else if tag == "update" {
         NoticeTarget::Update
     } else {
@@ -263,6 +265,9 @@ impl Shell {
     }
 
     fn reveal_pane(&mut self, pane: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if pane == super::bots::NOTICE {
+            return self.show_bots_page(window, cx);
+        }
         let ws = self
             .config()
             .workspaces

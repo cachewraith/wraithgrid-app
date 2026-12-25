@@ -51,6 +51,7 @@ pub fn refresh_path() {
 static CLI_PATHS: RwLock<Vec<(AgentCli, String)>> = RwLock::new(Vec::new());
 
 pub fn keep_cli_paths(config: &Config) {
+    crate::agent_tools::keep(config);
     *CLI_PATHS.write().unwrap() = AgentCli::ALL
         .iter()
         .map(|c| (*c, set_path_of(config, *c).to_string()))
@@ -100,10 +101,24 @@ pub fn force_gdk_x11() {
         USER_GDK_BACKEND.get_or_init(|| std::env::var("GDK_BACKEND").ok());
         // SAFETY: called first thing in main, before any thread starts.
         unsafe { std::env::set_var("GDK_BACKEND", "x11") };
+        // Over XWayland WebKitGTK's GPU buffers fail on some drivers (NVIDIA) and the preview's
+        // own window (#281) stays blank: it draws through shared memory there.
+        if std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var_os(NO_DMABUF).is_none() {
+            SET_NO_DMABUF.store(true, std::sync::atomic::Ordering::Relaxed);
+            // SAFETY: as above.
+            unsafe { std::env::set_var(NO_DMABUF, "1") };
+        }
     }
 }
 
+const NO_DMABUF: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+/// It was set here, for this process only.
+static SET_NO_DMABUF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn restore_gdk_backend(env: &mut BTreeMap<String, String>) {
+    if SET_NO_DMABUF.load(std::sync::atomic::Ordering::Relaxed) {
+        env.remove(NO_DMABUF);
+    }
     match USER_GDK_BACKEND.get() {
         Some(Some(v)) => {
             env.insert("GDK_BACKEND".into(), v.clone());
@@ -147,6 +162,17 @@ pub struct Router {
     pending: Mutex<HashMap<String, Vec<HostEvent>>>,
     /// `wraithgrid new|split|send` commands the host relays to the window.
     gui: Mutex<Option<futures::channel::mpsc::UnboundedSender<(u64, serde_json::Value)>>>,
+    /// Named requests other clients make of the window (agent tools, #281).
+    asks: Mutex<Option<futures::channel::mpsc::UnboundedSender<Ask>>>,
+}
+
+/// A request relayed by the host; the window answers with `PaneHost::ask_reply`.
+pub struct Ask {
+    pub id: u64,
+    pub name: String,
+    /// The asking client's role: `tool` for an agent's tools, `cli` for a command.
+    pub from: String,
+    pub body: serde_json::Value,
 }
 
 impl Router {
@@ -175,12 +201,36 @@ impl Router {
         rx
     }
 
+    /// Where relayed `ask` requests go.
+    pub fn asks(&self) -> futures::channel::mpsc::UnboundedReceiver<Ask> {
+        let (tx, rx) = futures::channel::mpsc::unbounded();
+        *self.asks.lock().unwrap() = Some(tx);
+        rx
+    }
+
     pub fn unregister(&self, pane_id: &str) {
         self.cores.lock().unwrap().remove(pane_id);
         self.pending.lock().unwrap().remove(pane_id);
     }
 
     pub fn event(&self, event: HostEvent) {
+        if let HostEvent::Ask {
+            id,
+            name,
+            from,
+            body,
+        } = event
+        {
+            if let Some(tx) = self.asks.lock().unwrap().as_ref() {
+                let _ = tx.unbounded_send(Ask {
+                    id,
+                    name,
+                    from,
+                    body,
+                });
+            }
+            return;
+        }
         let pane_id = match &event {
             HostEvent::Data { pane_id, .. } | HostEvent::Exit { pane_id, .. } => pane_id.clone(),
             HostEvent::Gui { id, action } => {
@@ -189,6 +239,7 @@ impl Router {
                 }
                 return;
             }
+            HostEvent::Ask { .. } => return,
         };
         let core = self.cores.lock().unwrap().get(&pane_id).cloned();
         match core {
@@ -217,7 +268,7 @@ fn deliver(core: &TermCore, event: HostEvent) {
             (None, Some(signal)) if signal != 0 => format!("Stopped by signal {signal}."),
             (None, _) => format!("Exited with code {exit_code}."),
         }),
-        HostEvent::Gui { .. } => {}
+        HostEvent::Gui { .. } | HostEvent::Ask { .. } => {}
     }
 }
 
@@ -233,10 +284,17 @@ pub fn pane_host(user_data: &Path, router: Arc<Router>) -> (Arc<PaneHost>, HostP
         wraithgrid_core::host::start::stable_host_binary(&b, appdir.as_deref(), &cache, APP_VERSION)
     });
     let (connect_paths, start_paths, token_paths) = (paths.clone(), paths.clone(), paths.clone());
+    let chat_logs = user_data.join("run").join("chat-logs");
     let host = PaneHost::new(PaneHostDeps {
         connect: Box::new(move || connect_socket(&connect_paths.socket)),
         start: Box::new(move || {
-            start_host_process(&start_paths, APP_VERSION, bin.as_deref(), &home_dir())
+            start_host_process(
+                &start_paths,
+                &chat_logs,
+                APP_VERSION,
+                bin.as_deref(),
+                &home_dir(),
+            )
         }),
         read_token: Box::new(move || std::fs::read_to_string(&token_paths.token)),
         app_version: APP_VERSION.into(),

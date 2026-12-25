@@ -21,6 +21,8 @@ use Pref::*;
 pub const PREFS: &[(&str, Pref)] = &[
     ("openAtLogin", Bool(false)),
     ("startInTray", Bool(false)),
+    // "system", or a code of `wraithgrid_i18n::Lang::ALL` (a test compares them).
+    ("language", One(&["system", "en", "km", "pt-BR", "id", "vi", "es", "fr", "de", "ja", "ko", "zh-CN"])),
     ("confirmCloseRunning", Bool(true)),
     ("keepAwake", Bool(false)),
     ("inAppToasts", Bool(false)),
@@ -91,6 +93,7 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("diffColors", One(&["red-green", "blue-orange"])),
     ("diffCollapsed", Bool(false)),
     ("openChangesAfterTurn", Bool(false)),
+    ("filesAutosave", Bool(false)),
     ("newChatWhere", One(&["folder", "worktree"])),
     ("worktreeFromRemote", Bool(false)),
     ("worktreeSubmodules", One(&["none", "recursive", "top"])),
@@ -108,6 +111,7 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("cliArgsCodex", Text(1000, "")),
     ("cliArgsAgy", Text(1000, "")),
     ("cliArgsQwen", Text(1000, "")),
+    ("cursorChat", Bool(false)),
     ("unpairIdleDays", Num(0, &[0, 30, 90])),
     ("usageKeepDays", Num(90, &[0, 30, 90, 365])),
     ("checkpointKeepDays", Num(0, &[0, 7, 30])),
@@ -152,8 +156,10 @@ pub fn parse_prefs(raw: Option<&Value>) -> Map<String, Value> {
                 .unwrap_or_else(|| pref.default_value());
             ((*key).to_string(), v)
         })
-        // Unset, it isn't written: config files without qwen stay as they were.
+        // Unset, these aren't written: config files without them stay as they were.
         .filter(|(k, v)| k != "cliArgsQwen" || v.as_str() != Some(""))
+        .filter(|(k, v)| k != "language" || v.as_str() != Some("system"))
+        .filter(|(k, v)| k != "cursorChat" || *v == Value::Bool(true))
         .collect()
 }
 
@@ -201,11 +207,33 @@ mod tests {
         assert_eq!(p["warnAt"], 80);
         assert_eq!(p["statusBar"], false);
         assert_eq!(p["termLineHeight"], 120);
-        assert_eq!(p.len(), PREFS.len() - 1);
+        // Without the three that are only written once set: cliArgsQwen, language, cursorChat.
+        assert_eq!(p.len(), PREFS.len() - 3);
         assert_eq!(number(&p, "termLineHeight"), 120);
         assert_eq!(text(&p, "paneStyle"), "cards");
         assert_eq!((number(&p, "none"), text(&p, "none")), (0, ""));
         assert_eq!(parse_prefs(None), parse_prefs(Some(&json!([]))));
+    }
+
+    #[test]
+    fn the_language_is_one_the_app_has_and_unset_is_not_written() {
+        use wraithgrid_i18n::Lang;
+        let of = |v: &str| {
+            let p = parse_prefs(Some(&json!({ "language": v })));
+            text(&p, "language").to_string()
+        };
+        for l in Lang::ALL {
+            assert_eq!(of(l.code()), l.code());
+        }
+        let Some((_, One(values))) = PREFS.iter().find(|(k, _)| *k == "language") else {
+            panic!("language is a choice");
+        };
+        assert_eq!(values.len(), Lang::ALL.len() + 1);
+        // The system's: by default, when chosen, and for a language of another version.
+        for v in ["system", "th", ""] {
+            assert_eq!(of(v), "", "{v}");
+        }
+        assert!(!parse_prefs(None).contains_key("language"));
     }
 
     #[test]

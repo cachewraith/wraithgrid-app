@@ -1,0 +1,25 @@
+[package]
+name = "wraithgrid-tasks"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+wraithgrid-core = { path = "../core" }
+wraithgrid-git = { path = "../git" }
+wraithgrid-secrets = { path = "../secrets" }
+base64 = "=0.22.1"
+chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
+serde.workspace = true
+serde_json.workspace = true
+# Blocking, rustls, as the sibling crates use it.
+ureq = { version = "=3.5.1", default-features = false, features = ["rustls"] }
+# A company's own Jira often has a certificate from the company's own authority: the system's
+# list knows it. Already in the lock through GPUI.
+rustls-native-certs = "=0.8.5"
+# WHATWG URL parsing for the Jira address the user types.
+url = "=2.5.8"
+
+[dev-dependencies]
+tempfile = "=3.27.0"

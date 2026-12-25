@@ -272,3 +272,77 @@ fn mention_query_is_the_dollar_word_the_caret_ends() {
     assert_eq!(mention_query("a$b", 3), None);
     assert_eq!(mention_query("plain", 5), None);
 }
+
+fn saved(id: &str, name: &str) -> SlashItem {
+    saved_item(id, name, "its text", "saved prompt")
+}
+
+#[test]
+fn a_saved_name_never_hides_a_command() {
+    let mine = || {
+        vec![
+            saved("1", "compact"),
+            saved("2", "New"),
+            saved("3", "testing"),
+            saved("4", "fix the tests"),
+        ]
+    };
+    let rank = |q: &str| rank_with_saved(&items(), mine(), q, |_| false);
+    // The command first, so Enter is still the CLI's (or ours, by name and by alias).
+    for (q, own) in [
+        ("compact", "compact"),
+        ("COMP", "compact"),
+        ("new", "new"),
+        ("testing", "cachewraith-skills:testing"),
+    ] {
+        let got = rank(q);
+        assert_eq!((got[0].name.as_str(), &got[0].saved), (own, &None), "{q}");
+        assert!(got.iter().any(|i| i.saved.is_some()), "{q}");
+    }
+    let first = rank("fix")[0].clone();
+    assert_eq!(
+        (first.saved.as_deref(), first.shown()),
+        (Some("4"), "fix the tests".into())
+    );
+    // A bare `/`: every command and every saved item, however many, saved ones together.
+    let many: Vec<ChatCommand> = (0..SLASH_LIMIT).map(|i| cmd(&format!("c{i}"))).collect();
+    let all = build_slash_items(&many, &[]);
+    let got = rank_with_saved(&all[..SLASH_LIMIT], mine(), "", |_| false);
+    assert_eq!(got.len(), SLASH_LIMIT + 4);
+    let at = got.iter().position(|i| i.saved.is_some()).unwrap();
+    assert!(got[at..at + 4].iter().all(|i| i.group == SlashGroup::Saved));
+    assert_eq!(SlashGroup::Saved.label(), "Saved");
+}
+
+/// The four CLIs with chats, by what each says it has: claude and codex list their commands,
+/// qwen and agy don't.
+#[test]
+fn saved_prompts_are_the_same_for_every_cli_and_leave_each_its_commands() {
+    let codex = ChatCommand {
+        mention: true,
+        ..cmd("review")
+    };
+    for (cli, commands) in [
+        ("claude", vec![cmd("review")]),
+        ("codex", vec![codex]),
+        ("qwen", vec![]),
+        ("agy", vec![]),
+    ] {
+        let items = build_slash_items(&commands, &[]);
+        let mine = vec![saved("1", "review"), saved("2", "ship it")];
+        let rank = |q: &str| rank_with_saved(&items, mine.clone(), q, |_| commands.is_empty());
+        let got = rank("review");
+        assert_eq!(
+            (got[0].name.as_str(), &got[0].saved),
+            ("review", &None),
+            "{cli}"
+        );
+        assert_eq!(got[1].saved.as_deref(), Some("1"), "{cli}");
+        assert_eq!(rank("ship")[0].saved.as_deref(), Some("2"), "{cli}");
+        assert_eq!(
+            rank("").iter().filter(|i| i.saved.is_some()).count(),
+            2,
+            "{cli}"
+        );
+    }
+}

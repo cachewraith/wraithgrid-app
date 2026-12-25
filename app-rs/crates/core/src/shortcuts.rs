@@ -66,6 +66,7 @@ fn default_spec(id: ShortcutId) -> (Option<&'static str>, ShortcutWhen) {
         I::ClosePane => (Some("mod+shift+KeyW"), W::Always),
         I::ToggleZoom => (Some("mod+shift+KeyZ"), W::Always),
         I::Palette => (Some("mod+shift+KeyP"), W::Always),
+        I::SearchChats => (Some("mod+shift+KeyH"), W::Always),
         I::Diff => (Some("mod+shift+KeyD"), W::Always),
         I::Shortcuts => (Some("mod+shift+Slash"), W::Always),
         I::Settings => (Some("mod+shift+Comma"), W::Always),
@@ -109,6 +110,7 @@ pub fn label(id: ShortcutId) -> &'static str {
         I::ClosePane => "Close pane",
         I::ToggleZoom => "Zoom pane / back to grid",
         I::Palette => "Search panes and commands",
+        I::SearchChats => "Search in all chats",
         I::Diff => "Show / hide the git diff",
         I::Shortcuts => "Show the shortcuts sheet",
         I::Settings => "Open settings",
@@ -334,6 +336,17 @@ pub fn keymap(saved: &[(ShortcutId, ShortcutSetting)], mac: bool) -> Vec<(Shortc
         {
             *entry = e;
             own.push(*id);
+        }
+    }
+    // New in 2.20: a chord the user gave another command before then stays with that one.
+    let new = ShortcutId::SearchChats;
+    let taken = |c: &Binding| {
+        map.iter()
+            .any(|(id, e)| *id != new && e.chord.as_ref().is_some_and(|o| same_chord(o, c, mac)))
+    };
+    if !own.contains(&new) && default_entry(new).chord.as_ref().is_some_and(taken) {
+        for (_, e) in map.iter_mut().filter(|(id, _)| *id == new) {
+            e.chord = None;
         }
     }
     loop {
@@ -633,6 +646,24 @@ mod tests {
             match_shortcut(press("_", false, false), Context::Terminal, false, &k),
             None
         );
+    }
+
+    #[test]
+    fn a_chord_the_user_already_had_is_not_taken_by_search_in_all_chats() {
+        use ShortcutId as I;
+        let k = keymap(&[], false);
+        assert_eq!(entry(&k, I::SearchChats).chord, Some(b("mod+shift+KeyH")));
+        let saved = [(I::PinChat, ShortcutSetting::Chord("mod+shift+KeyH".into()))];
+        let k = keymap(&saved, false);
+        assert_eq!(entry(&k, I::PinChat).chord, Some(b("mod+shift+KeyH")));
+        assert_eq!(entry(&k, I::SearchChats).chord, None);
+        // Every default follows the rules a chord of the user's must.
+        for mac in [false, true] {
+            let k = keymap(&[], mac);
+            let e = entry(&k, I::SearchChats);
+            let c = e.chord.unwrap();
+            assert_eq!(binding_problem(&c, I::SearchChats, e.when, &k, mac), None);
+        }
     }
 
     #[test]

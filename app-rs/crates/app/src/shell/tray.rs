@@ -107,17 +107,22 @@ impl Shell {
         }
     }
 
-    /// Terminal agents in the host plus chats mid-turn (`runningAgents`); a job due within
+    /// Terminal agents plus chats mid-turn (`runningAgents`); a job due within
     /// 10 s brings the window back to run it; with nothing left to keep, the app quits.
     fn refresh_tray(&mut self, cx: &mut Context<Self>) {
         let host = self.host.clone();
         cx.spawn(async move |this, cx| {
-            let live = cx.background_spawn(async move { host.live_count() }).await;
+            let asked = cx.background_spawn(async move { host.try_running() }).await;
             let _ = this.update(cx, |this, cx| {
                 let Some(tray) = &this.tray else { return };
-                let busy = this.chats.values().filter(|c| c.read(cx).is_busy()).count();
-                let live = live + busy;
-                tray.set_live(live);
+                // A host that doesn't say (busy, just woken up) may have agents.
+                let live = (asked.ok()).map(|r| this.agents_running(&r, cx));
+                if let Some(live) = live {
+                    tray.set_live(live);
+                }
+                if this.event_wants_window(cx) {
+                    return this.reopen_window(cx);
+                }
                 let jobs = &this.config().schedules;
                 let now = wraithgrid_usage::now_ms();
                 // Electron opens a hidden window for it; GPUI can't hide one on Linux.
@@ -125,7 +130,8 @@ impl Shell {
                     return this.reopen_window(cx);
                 }
                 // Started in the tray and not opened yet: it stays with nothing running.
-                if live == 0 && !jobs.iter().any(|j| j.enabled) && !this.notices.tray_waiting {
+                let on = jobs.iter().any(|j| j.enabled) || super::bots::any(cx);
+                if live == Some(0) && !on && !this.teams.on() && !this.notices.tray_waiting {
                     this.quit(false, cx);
                 }
             });
@@ -167,10 +173,12 @@ impl Shell {
         crate::theme::apply(&resolved, Some(window), cx);
         self.start_polling(window, cx);
         self.start_schedules(window, cx);
+        self.start_events(window, cx);
         self.take_reveal(window, cx);
         self.take_link(window, cx);
         if !self.opened {
             self.opened = true;
+            self.open_host_chats(window, cx);
             return self.open_from_env(window, cx);
         }
         // Idle chats are made again from their saved views (they resume on the next message);
@@ -178,15 +186,12 @@ impl Shell {
         let idle: Vec<String> = self
             .chats
             .iter()
-            .filter(|(_, v)| !v.read(cx).is_busy())
+            .filter(|(_, v)| !v.read(cx).works())
             .map(|(id, _)| id.clone())
             .collect();
         for id in idle {
             if let Some(v) = self.chats.remove(&id) {
-                v.update(cx, |c, _| {
-                    c.save();
-                    c.stop_session();
-                });
+                v.update(cx, |c, _| c.stop_session());
             }
         }
         let busy: Vec<(String, Entity<crate::chat_view::ChatView>)> = self

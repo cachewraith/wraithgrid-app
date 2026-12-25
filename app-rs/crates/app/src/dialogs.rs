@@ -30,9 +30,14 @@ use wraithgrid_git::{
 use crate::a11y::A11y as _;
 use crate::folder_picker::Picking;
 
+mod chat_search;
 mod race;
+mod saved;
 mod switcher;
+pub use chat_search::{ChatSearch, ChatSearchEvent};
 pub use race::{RaceDialog, RaceDialogEvent, RaceTarget};
+pub(crate) use saved::new_item as new_saved_item;
+pub use saved::{Fill, FillEvent, SavedDialog, SavedEvent, SavedFill};
 pub use switcher::{SwitcherEvent, WorkspaceSwitcher};
 
 // ---- Shared pieces -------------------------------------------------------------------------
@@ -1476,6 +1481,8 @@ pub enum PaletteCommand {
     ForceStop(String),
     /// "Switch project…": the project switcher (`WorkspaceSwitcher`, #223).
     SwitchProject,
+    /// "Search in all chats…" (`dialogs/chat_search.rs`, #278).
+    SearchChats,
     /// "Layout: 3×2 grid": the active project's panes into a preset (#227).
     Layout(wraithgrid_core::layout::Preset),
     /// "Run action: {name}": a project action in a new terminal (#226).
@@ -1483,6 +1490,9 @@ pub enum PaletteCommand {
         workspace: String,
         action: String,
     },
+    /// A saved prompt or command by its id, and the list of them (#279, `saved.rs`).
+    RunSaved(String),
+    Saved,
     /// "Running processes…": the Running screen.
     Running,
     /// "Sidebar style: Cards" (`sidebarStyle`: list, cards or compact).
@@ -1537,6 +1547,7 @@ pub enum PaletteEvent {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Group {
     Panes,
+    Saved,
     Commands,
     Projects,
     Accounts,
@@ -1546,6 +1557,7 @@ impl Group {
     fn label(self) -> &'static str {
         match self {
             Group::Panes => "Panes",
+            Group::Saved => "Saved",
             Group::Commands => "Commands",
             Group::Projects => "Projects",
             Group::Accounts => "Accounts",
@@ -1615,7 +1627,9 @@ fn mark_for(action: &Does) -> Mark {
             PaletteCommand::StopProcess(_) | PaletteCommand::ForceStop(_) => "Stop",
             PaletteCommand::Layout(p) => preset_icon(*p),
             PaletteCommand::SwitchProject => "Sidebar",
+            PaletteCommand::SearchChats => "Search",
             PaletteCommand::RunAction { .. } => "Terminal",
+            PaletteCommand::RunSaved(_) | PaletteCommand::Saved => "Bookmark",
             PaletteCommand::Running => "Activity",
             PaletteCommand::SidebarStyle(_) => "Sidebar",
             PaletteCommand::CliSessions => "Import",
@@ -1636,6 +1650,7 @@ fn hint_for(action: &Does, keys: &[(ShortcutId, String)]) -> String {
         Does::Run(PaletteAction::ToggleZoom) => ShortcutId::ToggleZoom,
         Does::Run(PaletteAction::ClosePane) => ShortcutId::ClosePane,
         Does::Command(PaletteCommand::ToggleSidebar) => ShortcutId::ToggleSidebar,
+        Does::Command(PaletteCommand::SearchChats) => ShortcutId::SearchChats,
         _ => return String::new(),
     };
     keys.iter()
@@ -1873,6 +1888,10 @@ impl Palette {
                 Does::Command(PaletteCommand::CliSessions),
             ));
         }
+        items.push(cmd(
+            "Search in all chats…",
+            Does::Command(PaletteCommand::SearchChats),
+        ));
         items.push(cmd(
             "New project…",
             Does::Command(PaletteCommand::NewProject),
@@ -2437,18 +2456,49 @@ pub enum QuitEvent {
 /// "N agents are running": keep them, stop them and quit, or cancel (`chooseOnClose`).
 pub struct QuitDialog {
     live: usize,
+    /// Those that can't be kept: they run in this app (side chats, no host for chats). By name.
+    tied: Vec<String>,
+    /// The host is an older version's, which takes no chats.
+    older: bool,
     remember: bool,
     focus: ModalFocus,
 }
 
 impl QuitDialog {
-    pub fn new(live: usize) -> Self {
+    pub fn new(live: usize, tied: Vec<String>, older: bool) -> Self {
         QuitDialog {
             live,
+            tied,
+            older,
             remember: false,
             focus: ModalFocus::new(),
         }
     }
+}
+
+/// Which agents stop with the app: the first few by name.
+fn tied_line(names: &[String]) -> String {
+    const SHOWN: usize = 3;
+    let (shown, more) = names.split_at(names.len().min(SHOWN));
+    let mut parts = shown.to_vec();
+    if !more.is_empty() {
+        parts.push(format!("{} more", more.len()));
+    }
+    let last = parts.pop().unwrap_or_default();
+    let list = match parts.is_empty() {
+        true => last,
+        false => format!("{} and {last}", parts.join(", ")),
+    };
+    let (run, stop) = match names.len() {
+        1 => ("runs", "stops"),
+        _ => ("run", "stop"),
+    };
+    let list = list.replacen(
+        "the side",
+        "The side",
+        usize::from(list.starts_with("the side")),
+    );
+    format!("{list} {run} in this window, not in the background, and {stop} when Wraithgrid quits.")
 }
 
 impl EventEmitter<QuitEvent> for QuitDialog {}
@@ -2457,11 +2507,11 @@ impl Render for QuitDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focus = self.focus.keep(window, cx);
         let theme = cx.theme().clone();
-        let message = format!(
-            "{} agent{} running",
-            self.live,
-            if self.live == 1 { " is" } else { "s are" }
-        );
+        let message = match self.live {
+            0 => "Agents may still be running".to_string(),
+            1 => "1 agent is running".to_string(),
+            n => format!("{n} agents are running"),
+        };
         frame("quit-dialog", message.clone(), 460., window, cx)
             .track_focus(&focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
@@ -2480,6 +2530,20 @@ impl Render for QuitDialog {
             .child(div().text_sm().text_color(theme.muted_foreground).child(
                 "Keep them running in the background, and Wraithgrid shows them again, screen and all, next time it opens. Or stop them now.",
             ))
+            .when(!self.tied.is_empty(), |d| {
+                let why = if self.older {
+                    "The background host is from an older Wraithgrid: Stop agents and quit replaces it."
+                } else {
+                    ""
+                };
+                let text = format!("{} {why}", tied_line(&self.tied));
+                d.child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(text.trim_end().to_string()),
+                )
+            })
             .child(
                 div()
                     .id("remember")
@@ -3926,5 +3990,20 @@ mod tests {
         assert!(wraithgrid_git::valid_branch_name(&super::suggest_branch(
             chrono::Local::now()
         )));
+    }
+
+    #[test]
+    fn the_close_dialog_names_what_stops_with_the_window() {
+        let line = |names: &[&str]| {
+            let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+            super::tied_line(&names)
+        };
+        assert_eq!(
+            line(&["the side chat of “A”"]),
+            "The side chat of “A” runs in this window, not in the background, and stops when \
+             Wraithgrid quits."
+        );
+        assert!(line(&["“A”", "“B”"]).starts_with("“A” and “B” run in"));
+        assert!(line(&["1", "2", "3", "4", "5"]).starts_with("1, 2, 3 and 2 more run in"));
     }
 }

@@ -17,6 +17,7 @@ use super::{
 use crate::a11y::A11y as _;
 use wraithgrid_core::paths::{config_file_path, contract_home, current_user_data_dir, home_dir};
 use wraithgrid_core::types::*;
+use wraithgrid_i18n::{mark, t, tr};
 
 const PINS_MAX: usize = 20;
 const BACKUP_MAX: u64 = 256 * 1024;
@@ -60,16 +61,17 @@ impl SettingsView {
             Hand::Shared => self.shared_row(cx),
             Hand::Shell => self.shell_row(cx),
             Hand::Keymap => self.keymap(window, cx),
+            Hand::Language => self.language_row(window, cx),
             Hand::Close => {
                 const CLOSE: [(CloseMode, &str); 3] = [
-                    (CloseMode::Ask, "Ask each time"),
-                    (CloseMode::Keep, "Keep agents running"),
-                    (CloseMode::Stop, "Stop agents and quit"),
+                    (CloseMode::Ask, mark!("Ask each time")),
+                    (CloseMode::Keep, mark!("Keep agents running")),
+                    (CloseMode::Stop, mark!("Stop agents and quit")),
                 ];
                 let pick = self.select(
                     "pick-close",
-                    "When the window closes",
-                    CLOSE.iter().map(|(_, l)| l.to_string()).collect(),
+                    t!("When the window closes"),
+                    CLOSE.iter().map(|(_, l)| tr(l).to_string()).collect(),
                     CLOSE.iter().position(|(m, _)| *m == s.on_window_close),
                     true,
                     |this, i, _, cx| {
@@ -80,8 +82,8 @@ impl SettingsView {
                     cx,
                 );
                 set_row(
-                    "When the window closes",
-                    Some("Kept agents go on using CPU and your plan. The tray icon brings them back.".into()),
+                    t!("When the window closes"),
+                    Some(t!("Kept agents go on using CPU and your plan. The tray icon brings them back.").into()),
                     false,
                     false,
                     pick,
@@ -89,8 +91,8 @@ impl SettingsView {
                 )
             }
             Hand::Folder => set_row(
-                "Default working directory",
-                Some("Where the folder picker opens.".into()),
+                t!("Default working directory"),
+                Some(t!("Where the folder picker opens.").into()),
                 false,
                 false,
                 div()
@@ -546,7 +548,7 @@ impl SettingsView {
                 Some(
                     self.export_note
                         .clone()
-                        .unwrap_or_else(|| "Looks, options and shortcuts. Never logins.".into())
+                        .unwrap_or_else(|| "Looks, options, shortcuts and saved prompts. Never logins.".into())
                         .into(),
                 ),
                 false,
@@ -620,7 +622,7 @@ impl SettingsView {
             }
             Hand::Cli => row(
                 "Command line",
-                "Lets the wraithgrid command, and agents in your panes, list panes, read their screens, type into them, wait for them and open new ones. Only your user can connect; nothing listens on the network.",
+                "Lets the wraithgrid command, and agents in your panes, list panes and chats, read them, send them messages, wait for them and open new ones. Allowing a tool stays with you, in the window. Only your user can connect; nothing listens on the network.",
                 cx,
             )
             .child(switch(
@@ -631,11 +633,53 @@ impl SettingsView {
                 cx,
             ))
             .child(hint(
-                "wraithgrid list, read <pane>, send <pane> <text>, wait <pane> --until idle, new, split <pane>, stop. Run wraithgrid help for details.",
+                "wraithgrid list, read <pane or chat>, send <pane or chat> <text>, wait <pane or chat> --until idle, new, new --chat <text>, split <pane>, stop. Run wraithgrid help for details.",
                 cx,
             ))
             .into_any_element(),
+            Hand::Computer => {
+                let here = wraithgrid_computer::support::here();
+                row(
+                    "Computer use",
+                    "Agents in chats can ask to see and control another app on this computer: read its window, click, type and scroll. You allow each app by name, for one chat; access ends with the chat or a switch of account. Password managers, system settings, permission prompts, terminals, browsers and Wraithgrid itself are never allowed. A sign shows on the screen meanwhile, moving the mouse or typing interrupts it, and Ctrl+Alt+Esc stops it.",
+                    cx,
+                )
+                .when(here.is_ok() || s.computer_use, |d| {
+                    d.child(switch(
+                        "computer-use",
+                        "Let agents ask to use other apps",
+                        s.computer_use,
+                        |s, v| s.computer_use = v,
+                        cx,
+                    ))
+                })
+                .child(match here {
+                    Ok(()) => hint(
+                        "Works with apps that describe their elements (AT-SPI), as GTK apps do. Chats started from now on have it.",
+                        cx,
+                    ),
+                    Err(why) => hint(why, cx),
+                })
+                .into_any_element()
+            }
             Hand::Web => self.web_row(window, cx),
+            Hand::Integrations => row(
+                "Issue trackers",
+                "GitHub issues need nothing here: they are read through gh. Linear and Jira need a token you make there. It goes to your system keyring, or where there is none, to a file only your user account can read. It is sent only to that tracker, never to Wraithgrid's server, and is left out of exported settings.",
+                cx,
+            )
+            .child(self.integrations.clone())
+            .into_any_element(),
+            Hand::Bots => {
+                self.bots.update(cx, |b, _| b.sync(&self.config));
+                row(
+                    "Messengers",
+                    "Write to a bot of your own, and a chat here works on it and answers there. Each conversation is one chat in the sidebar; when it is done, fails or waits for you, the bot says so, also when you went on with the chat here. This works while Wraithgrid runs, in the tray too. Messages, answers and files pass through the messenger's servers, where the company can read them: they are not end-to-end encrypted.",
+                    cx,
+                )
+                .child(self.bots.clone())
+                .into_any_element()
+            }
             Hand::Machines => row(
                 "Machines",
                 "Run a workspace's panes on another computer over ssh: right-click the workspace, then Run on. Its agents keep running there when you disconnect or quit. The other computer needs Wraithgrid installed (wraithgrid on PATH) and ssh with a key or agent.",
@@ -689,7 +733,7 @@ impl SettingsView {
                 .child(
                     div()
                         .id(SharedString::from(format!("unpin-{i}")))
-                        .a11y_button(format!("Unpin {p}"))
+                        .a11y_button(t!("Unpin {path}", path = p))
                         .size(z(24.))
                         .flex()
                         .items_center()
@@ -706,8 +750,8 @@ impl SettingsView {
         });
         let full = pins.len() >= PINS_MAX;
         set_row(
-            "Pinned folders",
-            Some("Shown first in the New chat folder picker.".into()),
+            t!("Pinned folders"),
+            Some(t!("Shown first in the New chat folder picker.").into()),
             false,
             true,
             div()
@@ -717,7 +761,7 @@ impl SettingsView {
                 .gap(z(6.))
                 .children(list)
                 .child(div().child(
-                    small_button("pin-folder", "Pin a folder…", !full, cx).when(!full, |d| {
+                    small_button("pin-folder", t!("Pin a folder…"), !full, cx).when(!full, |d| {
                         d.on_click(cx.listener(|this, _, window, cx| this.pin_folder(window, cx)))
                     }),
                 )),

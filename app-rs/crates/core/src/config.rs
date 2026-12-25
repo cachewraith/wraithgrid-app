@@ -10,6 +10,8 @@ use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::agent_cli::AgentCli;
+use crate::event_job::EventTrigger;
+use crate::task_link::{parse_task_link, parse_task_scopes, TaskLink, TaskScope};
 use crate::types::*;
 
 pub const CONFIG_VERSION: i64 = 1;
@@ -31,6 +33,7 @@ pub struct Config {
     pub recent_folders: Vec<String>,
     pub settings: Settings,
     /// Scheduled chats (#77).
+    #[serde(flatten, serialize_with = "schedule_keys")]
     pub schedules: Vec<ScheduledJob>,
     #[serde(flatten)]
     pub extra: Extra,
@@ -65,6 +68,23 @@ fn cli_keys<S: Serializer>(cli: &AgentCli, s: S) -> Result<S::Ok, S::Error> {
     map.serialize_entry("cli", cli)?;
     if *cli == AgentCli::Qwen {
         map.serialize_entry("provider", cli)?;
+    }
+    map.end()
+}
+
+const EVENT_JOBS_KEY: &str = "eventSchedules";
+
+/// `schedules`, with the jobs that wait for an event (#284) under their own key: 2.19.0 and
+/// before drop a job of a kind they don't know for good, but keep keys they don't know.
+fn schedule_keys<S: Serializer>(jobs: &[ScheduledJob], s: S) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeMap;
+    let (events, timed): (Vec<_>, Vec<_>) = jobs
+        .iter()
+        .partition(|j| matches!(j.when, ScheduleWhen::Event(_)));
+    let mut map = s.serialize_map(None)?;
+    map.serialize_entry("schedules", &timed)?;
+    if !events.is_empty() {
+        map.serialize_entry(EVENT_JOBS_KEY, &events)?;
     }
     map.end()
 }
@@ -136,6 +156,9 @@ pub struct Pane {
     pub snooze_until: Option<String>,
     /// When its last turn ended (ms); None: none since this was saved (auto-settle).
     pub last_turn_at: Option<i64>,
+    /// The issue it was started from (#276).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<TaskLink>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -220,6 +243,9 @@ pub enum LayoutNode {
 pub struct Preview {
     pub command: String,
     pub url: String,
+    /// The project's agents may use the page (#281). Written only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub agent: bool,
 }
 
 /// A closed chat, kept so it can be reopened and carry on.
@@ -260,6 +286,9 @@ pub struct Workspace {
     pub races: Vec<Value>,
     /// Named commands run in a terminal in the project's folder.
     pub actions: Vec<ProjectAction>,
+    /// The Linear team and Jira projects its Tasks list is about (#276).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub task_scopes: Vec<TaskScope>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -506,6 +535,8 @@ pub struct Settings {
     pub gpu_terminal: bool,
     pub on_window_close: CloseMode,
     pub cli_access: bool,
+    /// Agents may ask to use desktop apps (#289, experimental). 2.19 and before keep the key unread.
+    pub computer_use: bool,
     pub new_pane_view: PaneView,
     pub chat_only_migrated: bool,
     pub chat_model: Option<String>,
@@ -516,6 +547,8 @@ pub struct Settings {
     /// Changed keys only: a chord string (the form before `when`) or `{ chord, when }`.
     #[serde(serialize_with = "ordered_map")]
     pub shortcuts: Vec<(ShortcutId, ShortcutSetting)>,
+    /// Saved prompts and commands (#279), see saved.rs. 2.19 and before keep the key unread.
+    pub saved_prompts: Vec<crate::saved::SavedItem>,
     /// The settings screen's options (#174), see prefs.rs.
     pub prefs: serde_json::Map<String, Value>,
     #[serde(flatten)]
@@ -551,6 +584,7 @@ impl Default for Settings {
             gpu_terminal: false,
             on_window_close: CloseMode::Ask,
             cli_access: false,
+            computer_use: false,
             new_pane_view: PaneView::Chat,
             chat_only_migrated: false,
             chat_model: None,
@@ -558,6 +592,7 @@ impl Default for Settings {
             chat_mode: None,
             cli_paths: vec![],
             shortcuts: vec![],
+            saved_prompts: vec![],
             prefs: crate::prefs::parse_prefs(None),
             extra: Extra::new(),
         }
@@ -582,6 +617,8 @@ pub enum ScheduleWhen {
     Reset {
         window: String,
     },
+    /// When something happens (#284), not at a time.
+    Event(Box<EventTrigger>),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -602,6 +639,9 @@ pub struct ScheduleRun {
     pub result: String,
     pub pane_id: Option<String>,
     pub note: String,
+    /// What started it ("#12 Fix login", "Run now"); empty: its time came.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub started_by: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -1013,6 +1053,7 @@ const PANE_KEYS: &[&str] = &[
     "settled",
     "snoozeUntil",
     "lastTurnAt",
+    "task",
 ];
 
 fn parse_pane(v: &Value, at: &str) -> Res<Pane> {
@@ -1054,6 +1095,7 @@ fn parse_pane(v: &Value, at: &str) -> Res<Pane> {
         last_turn_at: catch(o.get("lastTurnAt"), None, |v| {
             nullable(v, |v| v.as_i64().filter(|n| *n >= 0))
         }),
+        task: catch(o.get("task"), None, |v| nullable(v, parse_task_link)),
         extra: o.extra(PANE_KEYS),
     })
 }
@@ -1101,6 +1143,7 @@ const WORKSPACE_KEYS: &[&str] = &[
     "worktreePorts",
     "races",
     "actions",
+    "taskScopes",
 ];
 
 fn parse_workspace(v: &Value, at: &str) -> Res<Workspace> {
@@ -1123,6 +1166,7 @@ fn parse_workspace(v: &Value, at: &str) -> Res<Workspace> {
         Preview {
             command: String::new(),
             url: String::new(),
+            agent: false,
         },
         |v| {
             let p = v.as_object()?;
@@ -1133,6 +1177,7 @@ fn parse_workspace(v: &Value, at: &str) -> Res<Workspace> {
             Some(Preview {
                 command: field("command", 1000)?,
                 url: field("url", 2048)?,
+                agent: p.get("agent") == Some(&Value::Bool(true)),
             })
         },
     );
@@ -1175,6 +1220,7 @@ fn parse_workspace(v: &Value, at: &str) -> Res<Workspace> {
         worktree_ports: catch(o.get("worktreePorts"), vec![], parse_worktree_ports),
         races: catch(o.get("races"), vec![], parse_races),
         actions: catch(o.get("actions"), vec![], parse_actions),
+        task_scopes: catch(o.get("taskScopes"), vec![], parse_task_scopes),
         extra: o.extra(WORKSPACE_KEYS),
     })
 }
@@ -1237,6 +1283,7 @@ const SETTINGS_KEYS: &[&str] = &[
     "gpuTerminal",
     "onWindowClose",
     "cliAccess",
+    "computerUse",
     "newPaneView",
     "chatOnlyMigrated",
     "chatModel",
@@ -1245,6 +1292,7 @@ const SETTINGS_KEYS: &[&str] = &[
     "cliPaths",
     "qwenCliPath",
     "shortcuts",
+    "savedPrompts",
     "prefs",
     // Dropped by zod as unknown after migrate_settings has read it.
     "autoSwitchAtLimit",
@@ -1343,6 +1391,7 @@ pub fn parse_settings(raw: &Value) -> Res<Settings> {
             enum_of(v, CloseMode::parse)
         }),
         cli_access: o.bool_or("cliAccess", false)?,
+        computer_use: catch(o.get("computerUse"), false, Value::as_bool),
         new_pane_view: catch(o.get("newPaneView"), PaneView::Chat, |v| {
             enum_of(v, PaneView::parse)
         }),
@@ -1363,6 +1412,7 @@ pub fn parse_settings(raw: &Value) -> Res<Settings> {
                     .collect(),
             )
         }),
+        saved_prompts: catch(o.get("savedPrompts"), vec![], crate::saved::parse_saved),
         prefs: crate::prefs::parse_prefs(o.get("prefs")),
         extra: o
             .extra(SETTINGS_KEYS)
@@ -1434,6 +1484,7 @@ fn parse_job(v: &Value) -> Option<ScheduledJob> {
             "reset" => ScheduleWhen::Reset {
                 window: str_where(w.get("window")?, |s| s == "fiveHour" || s == "sevenDay")?,
             },
+            "event" => ScheduleWhen::Event(Box::new(EventTrigger::parse(o.get("when")?)?)),
             _ => return None,
         }
     };
@@ -1461,6 +1512,9 @@ fn parse_job(v: &Value) -> Option<ScheduledJob> {
                         None => String::new(),
                         Some(n) => str_where(n, |s| len16(s) <= 300)?,
                     },
+                    started_by: catch(r.get("startedBy"), String::new(), |v| {
+                        str_where(v, |s| len16(s) <= 300)
+                    }),
                 })
             })
             .collect()
@@ -1507,6 +1561,7 @@ const CONFIG_KEYS: &[&str] = &[
     "recentFolders",
     "settings",
     "schedules",
+    EVENT_JOBS_KEY,
 ];
 
 fn parse_list<T>(
@@ -1556,10 +1611,15 @@ fn parse_current(v: &Value) -> Res<Config> {
             None => Settings::default(),
             Some(s) => parse_settings(s)?,
         },
-        schedules: catch(o.get("schedules"), vec![], |v| {
-            let a = v.as_array().filter(|a| a.len() <= SCHEDULES_MAX)?;
-            Some(a.iter().filter_map(parse_job).collect())
-        }),
+        schedules: ["schedules", EVENT_JOBS_KEY]
+            .into_iter()
+            .flat_map(|key| {
+                catch(o.get(key), vec![], |v| {
+                    let a = v.as_array().filter(|a| a.len() <= SCHEDULES_MAX)?;
+                    Some(a.iter().filter_map(parse_job).collect())
+                })
+            })
+            .collect(),
         extra: o.extra(CONFIG_KEYS),
     })
 }
@@ -1577,6 +1637,7 @@ pub fn default_workspace() -> Workspace {
         preview: Preview {
             command: String::new(),
             url: String::new(),
+            agent: false,
         },
         account_id: None,
         history: vec![],
@@ -1586,6 +1647,7 @@ pub fn default_workspace() -> Workspace {
         worktree_ports: vec![],
         races: vec![],
         actions: vec![],
+        task_scopes: vec![],
         extra: Extra::new(),
     }
 }
@@ -1742,8 +1804,14 @@ pub fn sanitize_config(mut cfg: Config) -> Config {
     // Chat-capable agent panes show as chats (#110): a saved terminal turns into one, once;
     // terminals made later stay terminals.
     let migrated = cfg.settings.chat_only_migrated;
+    let chats: Vec<AgentCli> = AgentCli::ALL
+        .iter()
+        .copied()
+        .filter(|cli| cfg.opens_chat(*cli))
+        .collect();
     let to_chat = |p: &mut Pane, remote: bool, cli: AgentCli| {
-        if !migrated && !remote && !p.shell && p.view == PaneView::Terminal && cli.spec().chat {
+        if !migrated && !remote && !p.shell && p.view == PaneView::Terminal && chats.contains(&cli)
+        {
             p.view = PaneView::Chat;
         }
     };
@@ -1844,6 +1912,13 @@ impl Config {
 
     pub fn account(&self, id: &str) -> Option<&Account> {
         self.accounts.iter().find(|a| a.id == id)
+    }
+
+    /// Whether a new pane of `cli` is a chat. Cursor's chat is a choice (Settings → Agent
+    /// CLIs), as it was never tried with a real account; a handoff to it opens one either way.
+    pub fn opens_chat(&self, cli: AgentCli) -> bool {
+        cli.spec().chat
+            && (cli != AgentCli::Cursor || crate::prefs::flag(&self.settings.prefs, "cursorChat"))
     }
 
     /// The PORT a pane on a Wraithgrid worktree gets (#168), from its saved folder.
@@ -1974,6 +2049,19 @@ mod tests {
         assert!(c.workspaces[0].worktree_ports.is_empty());
         assert!(valid_copy_pattern(".env*") && !valid_copy_pattern(".git/config"));
         assert!(!valid_copy_pattern("/etc/passwd") && !valid_copy_pattern("a//b"));
+    }
+
+    #[test]
+    fn cursor_opens_as_a_chat_only_when_asked() {
+        let mut c = parse_config(&minimal(), false).unwrap();
+        assert!(c.opens_chat(AgentCli::Claude) && c.opens_chat(AgentCli::Gemini));
+        assert!(!c.opens_chat(AgentCli::Cursor));
+        // Unset, the file is as an older version wrote it.
+        assert!(!c.to_json().contains("cursorChat"));
+        c.settings.prefs.insert("cursorChat".into(), json!(true));
+        let raw: Value = serde_json::from_str(&c.to_json()).unwrap();
+        let back = parse_config(&raw, false).unwrap();
+        assert!(back.opens_chat(AgentCli::Cursor));
     }
 
     #[test]
@@ -2453,6 +2541,49 @@ mod tests {
     }
 
     #[test]
+    fn saved_prompts_round_trip_and_never_reject_the_file() {
+        let mut v = minimal();
+        assert!(parse_config(&v, true)
+            .unwrap()
+            .settings
+            .saved_prompts
+            .is_empty());
+        v["settings"] = json!({ "savedPrompts": [
+            { "id": "s-1", "name": "Review", "kind": "prompt", "text": "Look at {{branch}}" },
+            { "id": "s-2" },
+        ] });
+        let c = parse_config(&v, true).unwrap();
+        assert_eq!(c.settings.saved_prompts.len(), 1);
+        let back: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(
+            back["settings"]["savedPrompts"][0]["text"],
+            "Look at {{branch}}"
+        );
+        assert_eq!(parse_config(&back, false).unwrap(), c);
+        v["settings"] = json!({ "savedPrompts": "no" });
+        assert!(parse_config(&v, true).is_ok());
+    }
+
+    #[test]
+    fn a_linked_issue_is_optional_and_a_bad_one_drops_alone() {
+        let mut v = minimal();
+        let old = parse_config(&v, true).unwrap();
+        assert_eq!(old.workspaces[0].panes[0].task, None);
+        assert!(!old.to_json().contains("taskScopes") && !old.to_json().contains("\"task\""));
+        let link = json!({ "source": "linear", "key": "ENG-1", "title": "T", "url": "https://linear.app/x/issue/ENG-1" });
+        v["workspaces"][0]["panes"][0]["task"] = link.clone();
+        v["workspaces"][0]["taskScopes"] =
+            json!([{ "source": "linear", "id": "t1", "name": "Engineering" }]);
+        let c = parse_config(&v, true).unwrap();
+        let back: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(back["workspaces"][0]["panes"][0]["task"], link);
+        assert_eq!(back["workspaces"][0]["taskScopes"][0]["id"], "t1");
+        v["workspaces"][0]["panes"][0]["task"] = json!("odd");
+        let c = parse_config(&v, true).unwrap();
+        assert_eq!(c.workspaces[0].panes[0].task, None);
+    }
+
+    #[test]
     fn bad_schedule_drops_alone() {
         let mut v = minimal();
         v["schedules"] = json!([
@@ -2463,6 +2594,31 @@ mod tests {
         assert_eq!(c.schedules.len(), 1);
         assert_eq!(c.schedules[0].prompt, "hi");
         assert_eq!(c.schedules[0].target, ScheduleTarget::New);
+    }
+
+    #[test]
+    fn event_jobs_sit_under_a_key_2_19_keeps_and_doesnt_run() {
+        let mut v = minimal();
+        v["schedules"] = json!([
+            { "id": "s1", "wsId": "ws1", "accountId": "a1", "prompt": "hi", "when": { "kind": "weekly", "days": [1], "time": "09:30" } }
+        ]);
+        let plain = parse_config(&v, true).unwrap();
+        // Nothing new in a config without such a job.
+        assert!(!plain.to_json().contains(EVENT_JOBS_KEY));
+        v[EVENT_JOBS_KEY] = json!([
+            { "id": "s2", "wsId": "ws1", "accountId": "a1", "prompt": "look", "when": { "kind": "event", "on": "pullRequest", "repo": "o/r" },
+              "runs": [{ "at": 5, "result": "done", "paneId": null, "note": "", "startedBy": "#12 Fix" }] },
+            { "id": "s3", "wsId": "ws1", "accountId": "a1", "prompt": "x", "when": { "kind": "event", "on": "moon" } }
+        ]);
+        let c = parse_config(&v, true).unwrap();
+        assert_eq!(c.schedules.len(), 2);
+        assert_eq!(c.schedules[1].runs[0].started_by, "#12 Fix");
+        let back: Value = serde_json::from_str(&c.to_json()).unwrap();
+        // What 2.19 reads holds only kinds it knows.
+        assert_eq!(back["schedules"].as_array().unwrap().len(), 1);
+        assert_eq!(back["schedules"][0]["when"]["kind"], "weekly");
+        assert_eq!(back[EVENT_JOBS_KEY][0]["when"]["on"], "pullRequest");
+        assert_eq!(parse_config(&back, false).unwrap(), c);
     }
 
     #[test]

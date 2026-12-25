@@ -65,6 +65,8 @@ pub(super) trait CardHost: Sized + 'static {
     fn card_key(&self) -> &str;
     fn card_thread(&self) -> &ChatThread;
     fn card_session(&self) -> Option<&ChatSession>;
+    /// The session was told an answer.
+    fn answered(&mut self) {}
     /// The pane's folder: paths inside it are shown relative.
     fn card_cwd(&self) -> String;
     /// The asking CLI and its account's name (the question card's logo).
@@ -118,8 +120,17 @@ pub(super) trait CardHost: Sized + 'static {
         if let Some(session) = self.card_session() {
             session.approve(&req_id, decision, answers);
         }
+        self.answered();
         cx.notify();
     }
+
+    /// Opens a file the chat names in the Files tab (`file_links.rs`).
+    fn open_file(
+        &mut self,
+        target: wraithgrid_files::link::Target,
+        near: Option<String>,
+        cx: &mut Context<Self>,
+    );
 
     fn toggle_opened(&mut self, id: &str, cx: &mut Context<Self>) {
         let opened = &mut self.cards_mut().opened;
@@ -587,7 +598,10 @@ pub(super) fn tool_card<V: CardHost>(
                         } else {
                             theme.muted_foreground
                         })
-                        .child(this.card_marked(ix, TOOL_SUBTITLE, subtitle, cx)),
+                        .child({
+                            let label = this.card_marked(ix, TOOL_SUBTITLE, subtitle, cx);
+                            super::file_links::step_path(t, &words.full, label, cx)
+                        }),
                 )
                 // `.ct-dir`: 12px `--fa`, at most 45% of the row.
                 .when(!dir.is_empty(), |d| {
@@ -814,7 +828,7 @@ pub(super) fn tool_card<V: CardHost>(
 }
 
 /// A button of the cards over the box.
-pub(super) fn card_button(
+pub(crate) fn card_button(
     id: String,
     label: &'static str,
     primary: bool,
@@ -1012,6 +1026,7 @@ fn answer_questions<V: CardHost>(this: &mut V, cx: &mut Context<V>) {
     if let Some(session) = this.card_session() {
         session.approve(&q.req_id, ApprovalDecision::Allow, Some(answers));
     }
+    this.answered();
     cx.notify();
 }
 
@@ -1020,6 +1035,7 @@ fn skip_questions<V: CardHost>(this: &mut V, cx: &mut Context<V>) {
         if let Some(session) = this.card_session() {
             session.approve(&q.req_id, ApprovalDecision::Deny, None);
         }
+        this.answered();
     }
     cx.notify();
 }

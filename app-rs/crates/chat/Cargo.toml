@@ -17,6 +17,8 @@ regex = "=1.13.1"
 sha2 = "=0.10.9"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json.workspace = true
+# Chats run in the background host (ADR 0006).
+wraithgrid-core = { path = "../core" }
 wraithgrid-process = { path = "../process" }
 
 [target.'cfg(unix)'.dependencies]

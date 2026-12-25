@@ -72,8 +72,14 @@
 - Claude mascot ("pet") not animating in panes: needs a repro from the user (which animation, when)
 
 ## Next
+- Computer use (#289): the clipboard isn't guarded (an agent can paste and read what the user copied last); apps without AT-SPI are mostly unusable; try a compositor, GTK 4 and Wine
+- agy as a coordinator: if its `--help` probe fails it starts without `--no-server`, and a shared agy server might keep that run's team secret; check with the real agy (#282)
+- "Extra arguments for chats" (Settings → Agent CLIs) is saved but nothing uses it; model ids with `@` are missing from the ACP model picker (#286)
 - Whole-app redesign #291: rail + list, tabs in panes, right tool panel, shared tokens, frame targets; the mockup needs the user's approval before any code
-- Feature plan (2026-12-24): #272–#275 review and GitHub, #276 Linear/Jira, #277–#280 workspace, #281–#286 agents and automation, #287 languages (no Thai), #288–#290 bots, computer use, plugins. Every one must keep switching account/provider inside a chat (#29, #78)
+- Feature plan #272–#291, on `feat/issues-272-291-20261224` (not on main, not pushed). Merged there: #273, #274, #276–#279, #281–#286, #288, #289, #287's foundation, #290's ADR (0007, proposed). Unfinished, each on its own `swarm/*` branch with a wip commit: #272 `notes272`, #275 `draft275`, #280 `win280`, #291 mockup `mock291`, and fixes from a review of #285 with the rest `rev285`
+- After those: #287 phase 2 (translate the other screens, `docs/i18n/README.md`), #290 once ADR 0007 is agreed, #291 step 2 once its mockup is approved; take `allow(dead_code)` out of `shell/hand_over.rs`; CONTEXT.md is over 150 lines
+- Before a release, on real systems and accounts: Windows and macOS builds of all of the above, GitHub writes (#274), Linear/Jira (#276), Telegram/Slack (#288), signed-in Gemini/opencode/Copilot/Cursor (#286), real CLIs across a quit (#285)
+- Seen, not confirmed: permission prompts of background agents (Task) don't seem to show in a Wraithgrid chat; three agents waited ~150 minutes unnoticed
 - Add account follow-ups: mark CLIs not on PATH in the provider step (needs a detect IPC in main + desktop-rs); move/rename the account folder when the account is renamed (it keeps the provider name, e.g. `accounts/claude`); reuse login for gemini/copilot/cursor once their home dirs are checked
 - Shared brain: verify gemini (GEMINI_CLI_HOME/.gemini: GEMINI.md, commands, skills) and copilot (COPILOT_HOME: copilot-instructions.md, agents, skills) with the real CLIs; cursor has no documented global file yet
 - Mods: mark which catalog entries change claude's screen (the catalog doesn't say); try Update on a real downloaded mod and a real multi-mod claudemod.com repo

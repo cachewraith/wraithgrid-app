@@ -1,0 +1,20 @@
+[package]
+name = "wraithgrid-i18n"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The interface's languages: texts, plurals, dates and numbers (#287)"
+
+[dependencies]
+chrono = { version = "=0.4.45", default-features = false }
+serde_json.workspace = true
+
+# What the system is set to; already in the lock through gpui-component. Linux is read here.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+sys-locale = "=0.3.2"
+
+[build-dependencies]
+serde_json.workspace = true
+# Where a line of Khmer (no spaces) may break; already in the lock through GPUI.
+icu_segmenter = "=2.4.0"
