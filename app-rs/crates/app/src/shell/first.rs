@@ -307,7 +307,7 @@ impl Shell {
                 .filter(|p| {
                     p.id != pane_id
                         && !p.shell
-                        && p.view != PaneView::Preview
+                        && p.view.runs()
                         && self.pane_status(&p.id).is_some_and(|s| BUSY.contains(&s))
                         && same_folder(&resolve_user_path(&p.cwd, &home), &here)
                 })

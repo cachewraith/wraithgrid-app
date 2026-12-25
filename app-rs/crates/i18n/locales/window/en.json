@@ -328,5 +328,6 @@
   "That request is over an hour old: answer it on the computer.": "Web access: error or notice",
   "This computer takes only file reads and edits from the web: answer it there.": "Web access: error or notice",
   "Always allow isn't offered for this request.": "Web access: error or notice",
-  "wk": "Sidebar"
+  "wk": "Sidebar",
+  "Menu": "Sidebar"
 }

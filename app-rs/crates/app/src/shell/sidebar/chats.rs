@@ -466,7 +466,8 @@ impl Shell {
         let r2 = crate::tokens::radius(crate::tokens::R2);
         let order =
             wraithgrid_core::prefs::text(&self.config().settings.prefs, "chatOrder").to_string();
-        let sorted = order_chats(&w.panes, &order, |pane| self.chat_active_at(pane));
+        let listed = listed(w);
+        let sorted = order_chats(&listed, &order, |pane| self.chat_active_at(pane));
         let groups = group_chats(&sorted, |id| self.pane_status(id), now);
         let mut rows: Vec<(AnyElement, f32)> = groups
             .main

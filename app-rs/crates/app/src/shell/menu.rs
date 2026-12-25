@@ -114,6 +114,7 @@ impl Shell {
             || self.layout_menu_open()
             || self.tab_menu_open()
             || self.sidebar_popup_open()
+            || self.sidebar.drawer
     }
 
     /// Every popup menu closed (pane, ⋯, Git, sidebar); the keyboard goes back to the pane.

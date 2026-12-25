@@ -162,6 +162,9 @@ pub struct AppState {
     pub(super) chat_states: ById<wraithgrid_chat::ChatStatus>,
     /// Web preview panes' views (#74), made when first shown.
     pub(super) previews: ById<Entity<crate::preview_view::PreviewView>>,
+    /// The views of tabs that show a file or a diff (`docs.rs`), made when first shown.
+    pub(super) file_tabs: ById<Entity<crate::files_view::FilesView>>,
+    pub(super) diff_tabs: ById<Entity<crate::changes::ChangesPanel>>,
     /// Which window each of these views is live in, and what that window hears of it
     /// (`windows.rs`), by the view's key.
     pub(super) homes: ById<Rc<super::windows::Home>>,
@@ -291,6 +294,8 @@ impl AppState {
             chats: empty!(),
             chat_states: empty!(),
             previews: empty!(),
+            file_tabs: empty!(),
+            diff_tabs: empty!(),
             homes: empty!(),
             leaving: empty!(),
             opening_host_chats: empty!(),

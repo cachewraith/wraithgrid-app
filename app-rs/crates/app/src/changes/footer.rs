@@ -29,6 +29,8 @@ use super::{ChangesPanel, GitAsk};
 pub enum Act {
     Commit,
     Push,
+    /// Commit, then push.
+    Both,
     Pull,
     Pr,
 }
@@ -37,6 +39,19 @@ pub enum Act {
 enum Done {
     Said(String),
     Open(String),
+    /// Committed, but the push after it failed.
+    NotPushed(String),
+}
+
+/// What an action that git had no words for says.
+fn done_text(what: Act) -> &'static str {
+    match what {
+        Act::Commit => t!("Committed."),
+        Act::Push => t!("Pushed."),
+        Act::Both => t!("Committed and pushed."),
+        Act::Pull => t!("Pulled."),
+        Act::Pr => t!("Done."),
+    }
 }
 
 /// Why the compare page opens instead of the form (`GH_NOTE`).
@@ -54,6 +69,7 @@ fn gh_note(gh: GhState) -> Option<&'static str> {
 fn confirm_text(what: Act, branch: &str, changed: usize) -> String {
     match what {
         Act::Push => t!("Push {branch} to its remote?", branch = branch),
+        Act::Both => t!("Commit, and push {branch} to its remote?", branch = branch),
         Act::Pull if changed > 0 => tn!(changed, "{n} uncommitted change in this folder. Pull {branch} anyway? git stops if it is in the way.", "{n} uncommitted changes in this folder. Pull {branch} anyway? git stops if they are in the way.", branch = branch),
         Act::Pull => t!("Pull {branch} from its remote?", branch = branch),
         _ => t!("Open a pull request page for {branch} in your browser?", branch = branch),
@@ -274,14 +290,15 @@ impl ChangesPanel {
         }
         let message = self.foot.message.read(cx).value().trim().to_string();
         let files = self.commit_list();
-        if what == Act::Commit
+        let commits = matches!(what, Act::Commit | Act::Both);
+        if commits
             && (message.is_empty()
                 || self.status.changed == 0
                 || files.as_ref().is_some_and(Vec::is_empty))
         {
             return;
         }
-        if what == Act::Commit {
+        if commits {
             self.foot.drafts.stop(DraftKind::Commit);
         }
         self.foot.asking = None;
@@ -292,11 +309,19 @@ impl ChangesPanel {
             let r = cx
                 .background_spawn(async move {
                     let git = GitCli::default();
+                    let commit = || match &files {
+                        None => commit_all(&git, &cwd, &message),
+                        Some(files) => commit_files(&git, &cwd, &message, files),
+                    };
                     match what {
-                        Act::Commit => match files {
-                            None => commit_all(&git, &cwd, &message),
-                            Some(files) => commit_files(&git, &cwd, &message, &files),
-                        },
+                        Act::Commit => commit(),
+                        Act::Both => {
+                            let said = commit()?;
+                            return Ok(match push_branch(&git, &cwd) {
+                                Ok(out) => Done::Said(format!("{}\n{}", said.trim(), out.trim())),
+                                Err(why) => Done::NotPushed(why),
+                            });
+                        }
                         Act::Push => push_branch(&git, &cwd),
                         Act::Pull => pull_branch(&git, &cwd),
                         // The remote's own compare page, opened in the browser.
@@ -313,17 +338,21 @@ impl ChangesPanel {
                         cx.open_url(&url);
                         (true, t!("Opened in your browser").into())
                     }
-                    Ok(Done::Said(out)) => {
-                        if what == Act::Commit {
+                    Ok(done) => {
+                        if commits {
                             this.foot.placeholder_for = None;
                             this.foot.clear_message = true;
                             this.foot.drafts.committed();
                         }
+                        let (ok, out) = match done {
+                            Done::NotPushed(e) => (false, t!("Committed, not pushed: {e}", e = e)),
+                            Done::Said(out) | Done::Open(out) => (true, out),
+                        };
                         let out = out.trim();
                         (
-                            true,
+                            ok,
                             if out.is_empty() {
-                                t!("{what} done.", what = format!("{what:?}"))
+                                done_text(what).into()
                             } else {
                                 out.to_string()
                             },
@@ -645,6 +674,7 @@ impl ChangesPanel {
             text.push_str(&confirm_text(asking, &branch, changed));
             let label = match asking {
                 Act::Push => t!("Push"),
+                Act::Both => t!("Commit and push"),
                 Act::Pull => t!("Pull"),
                 _ => t!("Open"),
             };
@@ -726,6 +756,29 @@ impl ChangesPanel {
                                 d.on_click(cx.listener(|this, _, _, cx| this.run(Act::Commit, cx)))
                             }),
                         )
+                        .child(
+                            ui::btn(
+                                "dp-commit-push",
+                                if busy == Some(Act::Both) {
+                                    t!("Pushing\u{2026}")
+                                } else {
+                                    t!("Commit and push")
+                                },
+                                Btn::Plain,
+                                commit_ok && has_branch,
+                                p,
+                            )
+                            .when(commit_ok && has_branch, |d| {
+                                d.on_click(cx.listener(move |this, _, _, cx| {
+                                    if confirm_push {
+                                        this.foot.asking = Some(Act::Both);
+                                        cx.notify();
+                                    } else {
+                                        this.run(Act::Both, cx);
+                                    }
+                                }))
+                            }),
+                        )
                     })
                     .when(commit, |d| {
                         d.child(
@@ -755,7 +808,8 @@ impl ChangesPanel {
                             }),
                         )
                     })
-                    .when(commit, |d| {
+                    // With files to commit and nothing older to push, "Commit and push" does it.
+                    .when(commit && (ahead > 0 || changed == 0), |d| {
                         d.child(
                             ui::btn(
                                 "dp-push",

@@ -295,5 +295,15 @@
   "Only the first folders are listed; filter to find others.": "Só as primeiras pastas aparecem; filtre para achar outras.",
   "Open in Files": "Abrir em Arquivos",
   "System dialog…": "Diálogo do sistema…",
-  "Use this folder": "Usar esta pasta"
+  "Use this folder": "Usar esta pasta",
+  "Open in a tab": "Abrir em uma aba",
+  "Open {path} in a tab": "Abrir {path} em uma aba",
+  "Committed.": "Commit feito.",
+  "Pushed.": "Push feito.",
+  "Committed and pushed.": "Commit e push feitos.",
+  "Pulled.": "Pull feito.",
+  "Done.": "Pronto.",
+  "Commit, and push {branch} to its remote?": "Fazer commit e push de {branch} para o remoto?",
+  "Committed, not pushed: {e}": "Commit feito, mas sem push: {e}",
+  "Commit and push": "Commit e push"
 }

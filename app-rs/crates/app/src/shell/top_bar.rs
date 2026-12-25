@@ -255,6 +255,9 @@ impl Shell {
             }
         }
         right.extend(self.utility_buttons(window, cx));
+        if let Some(menu) = self.menu_button(window, cx) {
+            left.insert(0, menu);
+        }
         // On the window itself, over the sheet (refresh.css `.main > .top`): no fill, no rule.
         Some(
             self.drag_area(div().id("top-row"))

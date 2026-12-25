@@ -223,7 +223,7 @@ pub fn header(
         .child(
             div()
                 .flex_1()
-                .min_w(px(0.))
+                .min_w(z(220.))
                 .flex()
                 .flex_col()
                 .child(

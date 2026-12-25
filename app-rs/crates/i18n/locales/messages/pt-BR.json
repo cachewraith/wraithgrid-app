@@ -407,5 +407,9 @@
   "No microphone found. Plug one in or check your sound settings.": "Nenhum microfone encontrado. Conecte um ou verifique as configurações de som.",
   "The microphone's sample format ({f}) isn't supported.": "O formato de amostra do microfone ({f}) não é compatível.",
   "Voice typing needs a processor with AVX2 (most from 2013 on); this one doesn't have it.": "O ditado por voz precisa de um processador com AVX2 (a maioria a partir de 2013); este não tem.",
-  "The speech model isn't downloaded yet.": "O modelo de fala ainda não foi baixado."
+  "The speech model isn't downloaded yet.": "O modelo de fala ainda não foi baixado.",
+  "Go to the projects": "Ir para os projetos",
+  "Go to the scheduled chats": "Ir para os chats agendados",
+  "Go to what is running": "Ir para o que está em execução",
+  "Go to the usage": "Ir para o uso"
 }

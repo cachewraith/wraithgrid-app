@@ -19,10 +19,13 @@ impl Render for FilesView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         ink::sync(cx);
         let p = ui::pal(cx);
-        let wide = self.wide();
+        let solo = self.solo.is_some();
+        let wide = self.wide() && !solo;
         let has_doc = self.doc().is_some();
-        let tree = (wide || self.at_tree || !has_doc).then(|| self.tree_side(&p, window, cx));
-        let file = (has_doc && (wide || !self.at_tree)).then(|| self.file_side(&p, window, cx));
+        let tree =
+            (!solo && (wide || self.at_tree || !has_doc)).then(|| self.tree_side(&p, window, cx));
+        let file =
+            (has_doc && (wide || solo || !self.at_tree)).then(|| self.file_side(&p, window, cx));
         let width = self.width.clone();
         div()
             .id("files")
@@ -158,13 +161,21 @@ impl FilesView {
             .flex()
             .flex_col()
             .child(head)
+            .children(self.solo.as_ref().and(self.note.clone()).map(|n| {
+                div()
+                    .flex_none()
+                    .px(z(12.))
+                    .py(z(8.))
+                    .child(ui::hint(n, false, p))
+            }))
             .children(ask)
             .child(body)
             .children(foot)
     }
 
     fn file_head(&mut self, p: &Pal, cx: &mut Context<Self>) -> Div {
-        let wide = self.wide();
+        let solo = self.solo.is_some();
+        let wide = self.wide() || solo;
         let Some(d) = self.doc() else { return div() };
         let path = d.path.clone();
         let (label, rendered) = (d.label.clone(), d.rendered);
@@ -180,6 +191,7 @@ impl FilesView {
         let save = (d.dirty() || d.gone) && d.text().is_some() && !self.autosave;
         // Beside the tree, the other open files are a click on the arrows away.
         let many = wide && self.docs.len() > 1;
+        let own = path.clone();
         div()
             .flex_none()
             .h(z(36.))
@@ -272,10 +284,20 @@ impl FilesView {
                     ),
                 )
             })
-            .child(
-                ui::icon_btn("files-close", "Close", t!("Close file"), true, p)
-                    .on_click(cx.listener(move |this, _, _, cx| this.ask_close(&path, cx))),
-            )
+            // A tab has its own ✕.
+            .when(!solo, |h| {
+                h.child(
+                    ui::icon_btn("files-tab", "External", t!("Open in a tab"), true, p).on_click(
+                        cx.listener(move |_, _, _, cx| {
+                            cx.emit(FilesEvent::Tab(own.clone(), None));
+                        }),
+                    ),
+                )
+                .child(
+                    ui::icon_btn("files-close", "Close", t!("Close file"), true, p)
+                        .on_click(cx.listener(move |this, _, _, cx| this.ask_close(&path, cx))),
+                )
+            })
     }
 
     fn file_body(&mut self, p: &Pal, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {

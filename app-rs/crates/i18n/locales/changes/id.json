@@ -291,5 +291,15 @@
   "Only the first folders are listed; filter to find others.": "Hanya folder pertama yang ditampilkan; saring untuk mencari yang lain.",
   "Open in Files": "Buka di Files",
   "System dialog…": "Dialog sistem…",
-  "Use this folder": "Pakai folder ini"
+  "Use this folder": "Pakai folder ini",
+  "Open in a tab": "Buka di tab",
+  "Open {path} in a tab": "Buka {path} di tab",
+  "Committed.": "Sudah di-commit.",
+  "Pushed.": "Sudah di-push.",
+  "Committed and pushed.": "Sudah di-commit dan di-push.",
+  "Pulled.": "Sudah di-pull.",
+  "Done.": "Selesai.",
+  "Commit, and push {branch} to its remote?": "Commit, lalu push {branch} ke remote-nya?",
+  "Committed, not pushed: {e}": "Sudah di-commit, belum di-push: {e}",
+  "Commit and push": "Commit dan push"
 }

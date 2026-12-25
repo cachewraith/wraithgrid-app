@@ -291,5 +291,15 @@
   "Only the first folders are listed; filter to find others.": "បង្ហាញតែថតដំបូងៗ ត្រងដើម្បីរកផ្សេងទៀត។",
   "Open in Files": "បើកក្នុង Files",
   "System dialog…": "ប្រអប់ប្រព័ន្ធ…",
-  "Use this folder": "ប្រើថតនេះ"
+  "Use this folder": "ប្រើថតនេះ",
+  "Open in a tab": "បើកក្នុងផ្ទាំង",
+  "Open {path} in a tab": "បើក {path} ក្នុងផ្ទាំង",
+  "Committed.": "បាន commit ហើយ។",
+  "Pushed.": "បាន push ហើយ។",
+  "Committed and pushed.": "បាន commit និង push ហើយ។",
+  "Pulled.": "បាន pull ហើយ។",
+  "Done.": "រួចរាល់។",
+  "Commit, and push {branch} to its remote?": "Commit រួច push {branch} ទៅ remote របស់វាឬ?",
+  "Committed, not pushed: {e}": "បាន commit តែមិនបាន push៖ {e}",
+  "Commit and push": "Commit និង push"
 }

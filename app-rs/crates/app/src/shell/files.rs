@@ -41,9 +41,12 @@ impl Shell {
     /// The keys go to the Files tab: Ctrl+F finds in the file and Ctrl+S saves it, not the
     /// chat's Find and stash.
     pub(super) fn files_have_focus(&self, window: &Window, cx: &App) -> bool {
+        let tab = |id: &String| self.file_tabs.get(id);
         self.changes
             .as_ref()
             .is_some_and(|p| p.read(cx).files_have_focus(window, cx))
+            || (self.focused.as_ref().and_then(tab))
+                .is_some_and(|v| v.read(cx).has_focus(window, cx))
     }
 
     /// Mentions a file in the message box of the chat on `folder`.
@@ -76,7 +79,7 @@ impl Shell {
         let target = what
             .strip_prefix("files:")
             .and_then(wraithgrid_files::link::target);
-        if let (Some(t), Some(pane)) = (target, self.changes_pane()) {
+        if let (Some(t), Some(pane)) = (target, self.changes_pane(cx)) {
             self.open_chat_file(&pane.id, &t, None, window, cx);
         }
     }

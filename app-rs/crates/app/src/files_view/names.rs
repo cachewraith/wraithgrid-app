@@ -43,7 +43,7 @@ fn place_of(dir: &str) -> String {
 }
 
 /// A path under `from` as it is once `from` is `to`.
-fn moved(rel: &str, from: &str, to: &str) -> Option<String> {
+pub(super) fn moved(rel: &str, from: &str, to: &str) -> Option<String> {
     let rest = rel.strip_prefix(from)?;
     (rest.is_empty() || rest.starts_with('/')).then(|| format!("{to}{rest}"))
 }
@@ -157,6 +157,7 @@ impl FilesView {
         }
         if let What::Rename(from) = &what {
             self.tree.forget(from);
+            self.move_tabs(from, &rel, cx);
         }
         self.load(place::parent(&rel).to_string(), cx);
         self.show_in_tree(&rel, cx);

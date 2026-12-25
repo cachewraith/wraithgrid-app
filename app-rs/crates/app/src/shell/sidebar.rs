@@ -84,7 +84,7 @@ pub(super) struct SidebarState {
     rename: Option<Rename>,
     picker: Option<Picker>,
     /// The full sidebar over the content in a narrow window.
-    drawer: bool,
+    pub(super) drawer: bool,
     /// The width while the edge is dragged (CSS px); saved on release.
     drag_width: Option<f32>,
     /// The focused chat's project last frame: when it changes, its dropdown opens.
@@ -586,9 +586,15 @@ fn reset_label(at: i64, now: i64) -> String {
     }
 }
 
+/// The panes of a project the sidebar lists: a file or a diff open in a tab is no chat.
+fn listed(w: &Workspace) -> Vec<Pane> {
+    let runs = |p: &&Pane| !p.view.is_doc();
+    w.panes.iter().filter(runs).cloned().collect()
+}
+
 /// A project's chat count, else its History, else none (`WorkspaceRow`).
 fn chat_count(w: &Workspace) -> String {
-    match (w.panes.len(), w.history.len()) {
+    match (listed(w).len(), w.history.len()) {
         (0, 0) => t!("No chats yet").into(),
         (0, h) => t!("{h} in history", h = h),
         (n, _) => tn!(n, "{n} chat", "{n} chats"),
@@ -1016,10 +1022,16 @@ impl Shell {
                         .child(self.side_list(width, cx)),
                 )
         });
+        // Folded, the rail comes with the list.
+        let folded = self.rail_width(window) == 0.;
         let drawer_w = DRAWER_W.min(f32::from(viewport.width) / zoom - DRAWER_REST);
         let drawer = (narrow && self.sidebar.drawer).then(|| self.side_list(drawer_w, cx));
         let listed = !collapsed || drawer.is_some();
-        let rail = self.rail(narrow, listed, window, cx);
+        if folded && drawer.is_none() {
+            rail::let_go();
+        }
+        let mut rail = (!folded || drawer.is_some()).then(|| self.rail(narrow, listed, window, cx));
+        let beside = if folded { None } else { rail.take() };
         let menu = self.side_menu_layer(viewport, window, cx);
         let chat_menu = self.chat_menu_layer(viewport, window, cx);
         let undo = self.undo_layer(viewport, window, cx);
@@ -1046,7 +1058,9 @@ impl Shell {
                     cx.notify();
                 }),
             )
-            .child(rail)
+            .children(beside)
+            // Folded, the sheet keeps the same small gap at its left as at its right.
+            .when(folded, |d| d.w(z(super::PANEL_GAP)))
             .children(list)
             .when(!collapsed, |d| {
                 let commit = |this: &mut Shell, cx: &mut Context<Shell>| {
@@ -1106,7 +1120,8 @@ impl Shell {
             })
             .when_some(drawer, |d, drawer| {
                 // Beside the rail, which stays clickable.
-                let rail = z(crate::tokens::RAIL).to_pixels(window.rem_size());
+                let within = rail;
+                let rail = z(self.rail_width(window)).to_pixels(window.rem_size());
                 let bottom = if self.status_line_on() {
                     crate::tokens::STATUS
                 } else {
@@ -1119,9 +1134,11 @@ impl Shell {
                     .absolute()
                     .top_0()
                     .h(height)
-                    .pl(z(4.))
+                    .when(within.is_none(), |d| d.pl(z(4.)))
+                    .flex()
                     .bg(p.side)
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .children(within)
                     .child(drawer);
                 let ease = crate::motion::ui_ease;
                 d.child(
@@ -1354,7 +1371,8 @@ impl Shell {
             .menu
             .as_ref()
             .is_some_and(|m| m.kind == MenuKind::Project(w.id.clone()));
-        let empty = w.panes.is_empty();
+        let count = w.panes.iter().filter(|p| !p.view.is_doc()).count();
+        let empty = count == 0;
         let group = SharedString::from(format!("ws-g-{}", w.id));
         let renaming = self
             .sidebar
@@ -1529,9 +1547,9 @@ impl Shell {
                                         format!("ws-working-{}", w.id),
                                         &p,
                                     ))
-                                } else if counts && !open && w.panes.len() > 1 {
+                                } else if counts && !open && count > 1 {
                                     // One chat goes without saying, and open they are seen.
-                                    d.child(tag.text_color(p.fa).child(w.panes.len().to_string()))
+                                    d.child(tag.text_color(p.fa).child(count.to_string()))
                                 } else {
                                     d
                                 }

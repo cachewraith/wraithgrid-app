@@ -58,6 +58,22 @@ pub enum Context {
     Other,
 }
 
+/// Alt+1 … Alt+4. On macOS Option and a digit type a sign, so ⌘ goes with it there.
+fn place_chord(n: usize) -> &'static str {
+    const PLAIN: [&str; 4] = ["alt+Digit1", "alt+Digit2", "alt+Digit3", "alt+Digit4"];
+    const MAC: [&str; 4] = [
+        "mod+alt+Digit1",
+        "mod+alt+Digit2",
+        "mod+alt+Digit3",
+        "mod+alt+Digit4",
+    ];
+    if cfg!(target_os = "macos") {
+        MAC[n - 1]
+    } else {
+        PLAIN[n - 1]
+    }
+}
+
 /// The default chord (as saved) and `when`; palette actions start without a chord.
 fn default_spec(id: ShortcutId) -> (Option<&'static str>, ShortcutWhen) {
     use ShortcutId as I;
@@ -88,6 +104,11 @@ fn default_spec(id: ShortcutId) -> (Option<&'static str>, ShortcutWhen) {
         I::MoveProjectDown => (Some("alt+ArrowDown"), W::Always),
         I::NextTab => (Some("ctrl+Tab"), W::Always),
         I::PrevTab => (Some("ctrl+shift+Tab"), W::Always),
+        // The rail's places, down from the top. Alt+1 is a key of the shell's own in a terminal.
+        I::Projects => (Some(place_chord(1)), W::NotTerminal),
+        I::Scheduled => (Some(place_chord(2)), W::NotTerminal),
+        I::Running => (Some(place_chord(3)), W::NotTerminal),
+        I::Usage => (Some(place_chord(4)), W::NotTerminal),
     }
 }
 
@@ -138,6 +159,10 @@ pub fn label(id: ShortcutId) -> &'static str {
         I::MoveProjectDown => t!("Move the focused project down"),
         I::NextTab => t!("Next tab"),
         I::PrevTab => t!("Previous tab"),
+        I::Projects => t!("Go to the projects"),
+        I::Scheduled => t!("Go to the scheduled chats"),
+        I::Running => t!("Go to what is running"),
+        I::Usage => t!("Go to the usage"),
     }
 }
 
@@ -184,9 +209,10 @@ pub fn parse_binding(raw: &str) -> Option<Binding> {
     })
 }
 
-/// Alt with an arrow (moving a project): no typing key, so it needs no Ctrl.
-fn alt_arrow(b: &Binding) -> bool {
-    b.alt && b.code.starts_with("Arrow")
+/// Alt with an arrow or, but for macOS where that types a sign, a digit: no typing key, so it
+/// needs no Ctrl.
+fn alt_alone(b: &Binding, mac: bool) -> bool {
+    b.alt && (b.code.starts_with("Arrow") || (!mac && b.code.starts_with("Digit")))
 }
 
 fn is_f_key(code: &str) -> bool {
@@ -255,7 +281,7 @@ pub fn binding_problem(
     mac: bool,
 ) -> Option<String> {
     let modname = if mac { "⌘" } else { "Ctrl" };
-    if b.modifier.is_none() && !is_f_key(&b.code) && !alt_arrow(b) {
+    if b.modifier.is_none() && !is_f_key(&b.code) && !alt_alone(b, mac) {
         return Some(t!(
             "Add {modname}: a key alone is for typing.",
             modname = modname
@@ -540,8 +566,8 @@ pub fn binding_from_press(p: Press, mac: bool) -> Option<Binding> {
         code,
     };
     // Arrows only as Alt+arrow (with Ctrl they move the focus or the caret).
-    let alt_arrow = alt_arrow(&b) && b.modifier.is_none();
-    if !(bindable || alt_arrow) || (b.modifier.is_none() && !is_f_key(&b.code) && !alt_arrow) {
+    let alone = alt_alone(&b, mac) && b.modifier.is_none();
+    if !(bindable || alone) || (b.modifier.is_none() && !is_f_key(&b.code) && !alone) {
         return None;
     }
     Some(b)
@@ -786,10 +812,14 @@ mod tests {
 
     #[test]
     fn the_defaults_never_clash() {
+        use ShortcutId as I;
+        const MAC: bool = cfg!(target_os = "macos");
         for mac in [false, true] {
             let map = default_keymap();
             for (id, e) in &map {
-                if let Some(c) = &e.chord {
+                // The rail's places have the chord of the system this is built for.
+                let place = (I::Projects as u8..=I::Usage as u8).contains(&(*id as u8));
+                if let Some(c) = e.chord.as_ref().filter(|_| !place || mac == MAC) {
                     assert_eq!(binding_problem(c, *id, e.when, &map, mac), None, "{id}");
                 }
             }
@@ -834,6 +864,32 @@ mod tests {
                 .unwrap()
                 .contains("macOS")
         );
+    }
+
+    #[test]
+    fn alt_and_a_digit_go_to_a_place() {
+        use ShortcutId as I;
+        let k = keymap(&[], false);
+        let alt = |key| Press {
+            key,
+            alt: true,
+            ..Press::default()
+        };
+        let place = |key, at| match_shortcut(alt(key), at, false, &k);
+        if !cfg!(target_os = "macos") {
+            for (key, id) in [
+                ("1", I::Projects),
+                ("2", I::Scheduled),
+                ("3", I::Running),
+                ("4", I::Usage),
+            ] {
+                assert_eq!(place(key, Context::Chat), Some(Action::Shortcut(id)));
+                // A terminal keeps it.
+                assert_eq!(place(key, Context::Terminal), None);
+            }
+        }
+        assert!(binding_from_press(alt("5"), false).is_some());
+        assert!(binding_from_press(alt("5"), true).is_none());
     }
 
     #[test]

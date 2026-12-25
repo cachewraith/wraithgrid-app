@@ -73,9 +73,8 @@ impl Shell {
             .and_then(|id| c.account(id))
             .map(|a| a.cli);
         // Only a CLI that can resume a conversation offers to (`canResume`).
-        let resumable = !pane.shell
-            && pane.view != PaneView::Preview
-            && cli.is_none_or(|c| c.spec().resume_args.is_some());
+        let resumable =
+            !pane.shell && pane.view.runs() && cli.is_none_or(|c| c.spec().resume_args.is_some());
         let repo = self.git_heads.get(&pane.cwd).is_some_and(|g| g.repo);
         let remote = self.machine_of_pane(pane_id).is_some();
         let item = |label: &str, act: Act| MenuItem::new(label, (pane_id.to_string(), act));
@@ -140,7 +139,9 @@ impl Shell {
         if !self.alone(pane_id) {
             items.push(item(t!("Open in new window"), Act::NewWindow));
         }
-        items.push(item(t!("Restart"), Act::Restart).icon(icon(Glyph::Restart)));
+        if !pane.view.is_doc() {
+            items.push(item(t!("Restart"), Act::Restart).icon(icon(Glyph::Restart)));
+        }
         if let Some(it) = items.get_mut(first) {
             it.divider = true;
         }
@@ -208,7 +209,7 @@ impl Shell {
             Act::CopyPath => {
                 if let Some((_, pane)) = self.pane_by_id(&pane_id) {
                     let path = wraithgrid_core::paths::resolve_user_path(
-                        &pane.cwd,
+                        pane.file.as_deref().unwrap_or(&pane.cwd),
                         &wraithgrid_core::paths::home_dir(),
                     );
                     cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
@@ -265,7 +266,11 @@ impl Shell {
             self.pane_status(&pane_id),
             Some("running" | "approval" | "background")
         );
-        if busy {
+        // What isn't saved in a file is asked about in its tab.
+        if let Some(view) = (self.file_tabs.get(&pane_id)).filter(|v| v.read(cx).unsaved_tab()) {
+            self.bring_up(&pane_id, cx);
+            view.update(cx, |v, cx| v.close_tab(cx));
+        } else if busy {
             self.focused = Some(pane_id.clone());
             self.closing = Some(pane_id);
             self.close_focus_pending = true;

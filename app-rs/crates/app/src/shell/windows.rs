@@ -517,6 +517,11 @@ impl Shell {
         } else if let Some(preview) = self.previews.get(key) {
             preview.update(cx, |p, cx| p.attach_window(window, cx));
             self.subscribe_preview(&preview, key, window, cx);
+        } else {
+            // Their text boxes belong to a window: made again here, from what they were.
+            self.file_tabs.remove(key);
+            self.diff_tabs.remove(key);
+            self.homes.remove(key);
         }
     }
 

@@ -858,9 +858,9 @@ impl ChatView {
             .gap(cpx(10.))
             .text_size(cpx(13.))
             .text_color(theme.muted_foreground)
-            .child(head)
-            .child(div().flex_1())
-            .children(side)
+            // The words give way, the buttons stay whole.
+            .child(div().flex_1().min_w(px(0.)).truncate().child(head))
+            .child(div().flex_none().flex().items_center().children(side))
     }
 
     fn fs_button(

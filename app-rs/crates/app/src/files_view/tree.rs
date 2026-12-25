@@ -11,7 +11,7 @@ use wraithgrid_files::tree::Row;
 use wraithgrid_i18n::t;
 
 use super::names::What;
-use super::{DraggedFile, FilesView, RowMenu};
+use super::{DraggedFile, FilesEvent, FilesView, RowMenu};
 use crate::a11y::A11y as _;
 use crate::changes::ui::{self, z, Pal};
 
@@ -425,7 +425,13 @@ impl FilesView {
                     cx.notify();
                 }),
             )
-            .on_click(cx.listener(move |this, _, window, cx| {
+            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                // The second click gives the file the first one opened a tab.
+                if e.click_count() == 2 && !clicked.dir {
+                    if let Some(path) = place::join(&this.root, &clicked.rel) {
+                        return cx.emit(FilesEvent::Tab(path, None));
+                    }
+                }
                 window.focus(&this.focus, cx);
                 this.pick(&clicked, window, cx)
             }));

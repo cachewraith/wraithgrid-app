@@ -404,5 +404,9 @@
   "No microphone found. Plug one in or check your sound settings.": "Voice typing: error or notice",
   "The microphone's sample format ({f}) isn't supported.": "Voice typing: error or notice",
   "Voice typing needs a processor with AVX2 (most from 2013 on); this one doesn't have it.": "Voice typing: error or notice",
-  "The speech model isn't downloaded yet.": "Voice typing: error or notice"
+  "The speech model isn't downloaded yet.": "Voice typing: error or notice",
+  "Go to the projects": "App messages",
+  "Go to the scheduled chats": "App messages",
+  "Go to what is running": "App messages",
+  "Go to the usage": "App messages"
 }

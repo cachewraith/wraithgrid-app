@@ -48,7 +48,7 @@ impl Shell {
         } else {
             self.config().settings.sidebar_width as f32
         };
-        width - crate::tokens::RAIL - side - super::PANEL_GAP
+        width - self.rail_width(window) - side - super::PANEL_GAP
     }
 
     /// The menu closed (with every other menu, `close_menus`); true when it was open.

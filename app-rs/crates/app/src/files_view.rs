@@ -55,6 +55,8 @@ const DOCS_MAX: usize = 24;
 const PAGE_MAX: usize = 200_000;
 /// From this width the tree stays beside the file; under it they take turns.
 const WIDE: f32 = 680.;
+/// How often a tab's file is looked at on disk.
+const LOOK: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// What the view asks of whatever it is drawn in.
 pub enum FilesEvent {
@@ -62,6 +64,12 @@ pub enum FilesEvent {
     Mention(PathBuf),
     /// The Autosave setting, clicked.
     Autosave(bool),
+    /// Show this file, at this line, in a tab of its own (#291); it goes there if it has one.
+    Tab(PathBuf, Option<u32>),
+    /// The file of a tab has another name now.
+    Moved(PathBuf),
+    /// The file of a tab was closed: so is the tab.
+    Closed,
 }
 
 /// A file on its way out of the tree, dragged.
@@ -115,6 +123,42 @@ impl<V: Clone> Views<V> {
 
 /// The folder's files, as they were left.
 pub fn for_folder(root: &Path, window: &mut Window, cx: &mut App) -> Entity<FilesView> {
+    view_of(root, None, window, cx)
+}
+
+/// One file of a folder, for a tab of its own. What was typed in it in the folder's own view
+/// comes along: a file is open in one place only.
+pub fn for_file(
+    root: &Path,
+    path: &Path,
+    line: Option<u32>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<FilesView> {
+    let had = tab_of(path, cx).is_some();
+    let view = view_of(root, Some(path), window, cx);
+    let from = (!had).then(|| for_folder(root, window, cx));
+    let draft = from.and_then(|v| v.update(cx, |v, cx| v.hand_out(path, cx)));
+    if line.is_some() || !had {
+        view.update(cx, |v, cx| v.start(draft, line, window, cx));
+    }
+    view
+}
+
+/// The view of a file that has a tab.
+fn tab_of(path: &Path, cx: &App) -> Option<Entity<FilesView>> {
+    let views = cx.try_global::<Views<Entity<FilesView>>>()?;
+    let view = views.0.get(path)?;
+    let v = view.read(cx);
+    (v.solo.is_some() && !v.docs.is_empty()).then(|| view.clone())
+}
+
+fn view_of(
+    root: &Path,
+    file: Option<&Path>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<FilesView> {
     if !cx.has_global::<Views<Entity<FilesView>>>() {
         cx.set_global(Views::<Entity<FilesView>>(HashMap::new()));
     }
@@ -122,12 +166,13 @@ pub fn for_folder(root: &Path, window: &mut Window, cx: &mut App) -> Entity<File
         let here = window.window_handle();
         let cx = std::cell::RefCell::new(cx);
         views.of(
-            root,
+            file.unwrap_or(root),
             |v| v.read(&cx.borrow()).window != here,
             |v| !v.read(&cx.borrow()).docs.is_empty(),
             |old| {
                 let cx = &mut **cx.borrow_mut();
-                let view = cx.new(|cx| FilesView::new(root.to_path_buf(), window, cx));
+                let file = file.map(Path::to_path_buf);
+                let view = cx.new(|cx| FilesView::new(root.to_path_buf(), file, window, cx));
                 if let Some(old) = old {
                     view.update(cx, |v, cx| v.take_over(&old, window, cx));
                 }
@@ -226,6 +271,10 @@ struct RowMenu {
 
 pub struct FilesView {
     root: PathBuf,
+    /// A tab's view: this file only, and no tree.
+    solo: Option<PathBuf>,
+    /// A tab's view is on screen: it looks at the disk then.
+    seen: bool,
     window: AnyWindowHandle,
     /// All of the view, and the tree's rows.
     within: FocusHandle,
@@ -274,7 +323,12 @@ pub struct FilesView {
 impl EventEmitter<FilesEvent> for FilesView {}
 
 impl FilesView {
-    fn new(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        root: PathBuf,
+        solo: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Filter files")));
         let sub = cx.subscribe_in(
             &filter,
@@ -287,6 +341,8 @@ impl FilesView {
         );
         let mut this = FilesView {
             root,
+            solo,
+            seen: true,
             window: window.window_handle(),
             within: cx.focus_handle(),
             focus: cx.focus_handle(),
@@ -317,10 +373,150 @@ impl FilesView {
             width: Rc::default(),
             _subs: vec![sub],
         };
-        this.load(String::new(), cx);
+        if this.solo.is_none() {
+            this.load(String::new(), cx);
+        } else {
+            this.at_tree = false;
+            this.look_often(cx);
+        }
         this.refresh(cx);
         this.restore(window, cx);
         this
+    }
+
+    // ---- A tab's one file (#291) ----------------------------------------------------------
+
+    /// What its unsaved text is kept under.
+    fn key(&self) -> &Path {
+        self.solo.as_deref().unwrap_or(&self.root)
+    }
+
+    /// Opens the tab's file; `draft`: as it was left in the folder's own view.
+    fn start(
+        &mut self,
+        draft: Option<Draft>,
+        line: Option<u32>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = self.solo.clone() else {
+            return;
+        };
+        let spot = Spot { line, near: None };
+        if let Some(draft) = draft {
+            let mut d = self.new_doc(path.clone(), spot.clone());
+            d.draft = Some(draft);
+            self.docs = vec![d];
+            self.current = Some(path.clone());
+            self.read(path, false, window, cx);
+            return self.keep_soon(cx);
+        }
+        self.open_path(path, spot, false, window, cx);
+    }
+
+    /// Lets go of a file that gets a tab of its own; what is not saved in it goes along.
+    fn hand_out(&mut self, path: &Path, cx: &mut Context<Self>) -> Option<Draft> {
+        let draft = self.docs.iter().find(|d| d.path == path)?.unsaved(cx);
+        self.close(path, cx);
+        draft
+    }
+
+    /// No panel polls for a tab: while it is on screen it looks at the disk by itself.
+    fn look_often(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(LOOK).await;
+            let look = |this: &mut Self, cx: &mut Context<Self>| {
+                if this.seen {
+                    this.refresh(cx);
+                }
+            };
+            if this.update(cx, look).is_err() {
+                break;
+            }
+        })
+        .detach();
+    }
+
+    /// The tab is gone: a file with nothing unsaved is let go of.
+    pub fn let_go(&mut self) {
+        self.docs.retain(Doc::dirty);
+    }
+
+    pub fn set_seen(&mut self, seen: bool, cx: &mut Context<Self>) {
+        if seen && !std::mem::replace(&mut self.seen, seen) {
+            self.refresh(cx);
+        }
+        self.seen = seen;
+    }
+
+    /// The tab's ✕: asks about unsaved text first, then [`FilesEvent::Closed`].
+    pub fn close_tab(&mut self, cx: &mut Context<Self>) {
+        match self.solo.clone() {
+            Some(path) if self.docs.iter().any(|d| d.path == path) => self.ask_close(&path, cx),
+            _ => cx.emit(FilesEvent::Closed),
+        }
+    }
+
+    /// The tab's file has text that is not on disk.
+    pub fn unsaved_tab(&self) -> bool {
+        self.solo.is_some() && self.docs.iter().any(Doc::dirty)
+    }
+
+    /// The keyboard goes to the text.
+    pub fn take_keys(&self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.doc().and_then(Doc::text) {
+            Some(t) => {
+                let editor = t.editor.clone();
+                editor.update(cx, |e, cx| e.focus(window, cx));
+            }
+            None => window.focus(&self.within, cx),
+        }
+    }
+
+    /// Files with a tab go by their folder's or their own new name too.
+    fn move_tabs(&self, from: &str, to: &str, cx: &mut Context<Self>) {
+        let root = self.root.clone();
+        let tabs: Vec<_> = cx
+            .try_global::<Views<Entity<FilesView>>>()
+            .into_iter()
+            .flat_map(|v| v.0.iter())
+            .filter_map(|(path, v)| {
+                let rel = place::rel_of(&root, path)?;
+                let label = names::moved(&rel, from, to)?;
+                Some((path.clone(), place::join(&root, &label)?, label, v.clone()))
+            })
+            .collect();
+        for (old, path, label, view) in tabs {
+            let own = view.update(cx, |v, cx| {
+                if v.solo.is_none() {
+                    return false;
+                }
+                let real = place::real(&root, &path).map_or_else(|_| path.clone(), |r| r.path);
+                (v.solo, v.current) = (Some(path.clone()), Some(path.clone()));
+                v.renamed(&old, label, path.clone(), real, cx);
+                cx.emit(FilesEvent::Moved(path.clone()));
+                cx.notify();
+                true
+            });
+            if own {
+                let views = cx.global_mut::<Views<Entity<FilesView>>>();
+                if let Some(v) = views.0.remove(&old) {
+                    views.0.insert(path, v);
+                }
+            }
+        }
+    }
+
+    /// The file is another view's to show: this one's when it is a tab's file, else a tab's.
+    fn elsewhere_opens(&self, path: &Path, line: Option<u32>, cx: &mut Context<Self>) -> bool {
+        let other = match &self.solo {
+            Some(own) => own != path,
+            None => tab_of(path, cx).is_some(),
+        };
+        if other {
+            cx.emit(FilesEvent::Tab(path.to_path_buf(), line));
+        }
+        other
     }
 
     // ---- The tree -------------------------------------------------------------------------
@@ -627,11 +823,16 @@ impl FilesView {
             let _ = this.update_in(cx, |this, window, cx| match found {
                 Ok(path) => {
                     this.open_path(path.clone(), spot, true, window, cx);
-                    if let Some(rel) = place::rel_of(&this.root, &path) {
+                    if let Some(rel) =
+                        place::rel_of(&this.root, &path).filter(|_| this.solo.is_none())
+                    {
                         this.show_in_tree(&rel, cx);
                     }
                 }
                 Err(tail) => {
+                    if this.solo.is_some() {
+                        return this.say(t!("{tail} is not in this folder.", tail = tail), cx);
+                    }
                     let name = place::name(&tail).to_string();
                     this.at_tree = true;
                     this.filter
@@ -660,6 +861,9 @@ impl FilesView {
             .as_deref()
             .and_then(|r| place::join(&self.root, r))
             .unwrap_or(path);
+        if self.elsewhere_opens(&path, spot.line, cx) {
+            return;
+        }
         self.at_tree = false;
         self.menu = None;
         self.current = Some(path.clone());
@@ -983,6 +1187,9 @@ impl FilesView {
         };
         self.docs.remove(i);
         self.keep_soon(cx);
+        if self.solo.is_some() {
+            cx.emit(FilesEvent::Closed);
+        }
         if self.current.as_deref() == Some(path) {
             // The one opened before it.
             self.current = i

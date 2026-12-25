@@ -20,7 +20,7 @@ use wraithgrid_files::drafts::{self, Draft};
 use wraithgrid_files::text::{self, Encoding};
 use wraithgrid_git::DiffLineKind;
 
-use super::{Doc, FilesView, Kind, Shown, Spot, TextDoc, Views};
+use super::{tab_of, Doc, FilesView, Kind, Shown, Spot, TextDoc, Views};
 use crate::changes::diff::FileView;
 use crate::changes::ui::{self, z, Btn, Pal};
 
@@ -182,7 +182,7 @@ impl Doc {
         }
     }
 
-    fn unsaved(&self, cx: &App) -> Option<Draft> {
+    pub(super) fn unsaved(&self, cx: &App) -> Option<Draft> {
         self.draft.clone().or_else(|| {
             let t = self.text().filter(|t| t.dirty)?;
             let text = t.editor.read(cx).text().to_string();
@@ -229,7 +229,7 @@ impl FilesView {
 
     /// Opens again what the last run left unsaved here.
     pub(super) fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let root = self.root.clone();
+        let root = self.key().to_path_buf();
         if cx.default_global::<Restored>().0.contains(&root) {
             return;
         }
@@ -238,9 +238,20 @@ impl FilesView {
                 .background_spawn(async move { drafts::of(&drafts_file(), &root) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
-                cx.default_global::<Restored>().0.insert(this.root.clone());
+                cx.default_global::<Restored>()
+                    .0
+                    .insert(this.key().to_path_buf());
                 for draft in left {
                     let path = draft.path.clone();
+                    // Its tab was opened first: it goes on there.
+                    if let Some(tab) = tab_of(&path, cx).filter(|_| this.solo.is_none()) {
+                        tab.update(cx, |t, cx| {
+                            if !t.unsaved_tab() {
+                                t.start(Some(draft), None, window, cx);
+                            }
+                        });
+                        continue;
+                    }
                     match this.by_path(&path) {
                         // Opened and typed in meanwhile: what is being typed wins.
                         Some(d) if d.dirty() => continue,
@@ -263,12 +274,15 @@ impl FilesView {
 
     /// Keeps the unsaved text in the app's folder a moment from now, for a crash or a logout.
     pub(super) fn keep_soon(&mut self, cx: &mut Context<Self>) {
-        if !cx.default_global::<Restored>().0.contains(&self.root) {
+        if !cx.default_global::<Restored>().0.contains(self.key()) {
             return;
         }
         self.keeping = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(KEEP).await;
-            let Ok(now) = this.update(cx, |this, cx| (this.root.clone(), this.unsaved(cx))) else {
+            let read = |this: &mut Self, cx: &mut Context<Self>| {
+                (this.key().to_path_buf(), this.unsaved(cx))
+            };
+            let Ok(now) = this.update(cx, read) else {
                 return;
             };
             let ticket = ticket();

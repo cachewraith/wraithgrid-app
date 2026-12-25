@@ -1201,6 +1201,7 @@ mod tests {
             snooze_until: None,
             last_turn_at: None,
             task: None,
+            file: None,
             extra: Extra::default(),
         }
     }

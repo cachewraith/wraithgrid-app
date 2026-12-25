@@ -95,6 +95,10 @@ impl Comments {
         c
     }
 
+    pub fn take_keys(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.focus, cx);
+    }
+
     /// The panel shows `cwd` now: its comments, unless they are open already.
     pub fn open(&mut self, cwd: &std::path::Path, cx: &App) {
         let folder = cwd.to_string_lossy().into_owned();

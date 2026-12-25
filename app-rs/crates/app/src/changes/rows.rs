@@ -506,6 +506,7 @@ impl ChangesPanel {
         let tools: Vec<AnyElement> = self
             .open_file_button(src, i, &group, p, cx)
             .into_iter()
+            .chain(self.open_diff_button(src, i, &group, p, cx))
             .chain(
                 change
                     .clone()
@@ -551,8 +552,9 @@ impl ChangesPanel {
             .tooltip(move |window, cx| crate::tooltip::tip(title.clone()).build(window, cx))
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_file(src, i, cx)));
         let on = !self.left_out.contains(&path);
+        // In a tab nothing is committed: no boxes there.
         file_row(&group, p)
-            .when_some(change, |d, c| {
+            .when_some(change.filter(|_| !self.own_tab), |d, c| {
                 let path = c.path.clone();
                 d.child(
                     div().ml(z(8.)).mr(z(2.)).child(
@@ -634,7 +636,7 @@ impl ChangesPanel {
             c.status.as_str()
         };
         file_row(&group, p)
-            .when(editable, |d| {
+            .when(editable && !self.own_tab, |d| {
                 d.child(
                     div().ml(z(8.)).mr(z(2.)).child(
                         ui::checkbox(

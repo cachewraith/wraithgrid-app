@@ -94,7 +94,7 @@ fn save(ws: &mut Workspace, key: &str, value: Value) {
 }
 
 impl Shell {
-    fn zoom_scale(&self) -> f32 {
+    pub(super) fn zoom_scale(&self) -> f32 {
         self.config().settings.ui_zoom as f32
     }
 
@@ -533,7 +533,7 @@ impl Shell {
             let panel = self.changes.clone()?;
             // The panel follows the focused pane and the Settings it draws with (changes/).
             self.follow_project(&panel, cx);
-            let pane = self.changes_pane();
+            let pane = self.changes_pane(cx);
             let prefs = crate::changes::Prefs::from(&self.config().settings.prefs);
             let shell = cx.entity().downgrade();
             panel.update(cx, |p, cx| p.follow(pane, prefs, shell, cx));

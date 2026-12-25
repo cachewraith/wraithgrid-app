@@ -406,5 +406,9 @@
   "No microphone found. Plug one in or check your sound settings.": "រកមិនឃើញមីក្រូហ្វូន។ ដោតមួយ ឬពិនិត្យការកំណត់សំឡេងរបស់អ្នក។",
   "The microphone's sample format ({f}) isn't supported.": "មិនគាំទ្រទម្រង់សំឡេង ({f}) របស់មីក្រូហ្វូនទេ។",
   "Voice typing needs a processor with AVX2 (most from 2013 on); this one doesn't have it.": "ការវាយដោយសំឡេងត្រូវការ processor ដែលមាន AVX2 (ភាគច្រើនពីឆ្នាំ 2013 មក); កុំព្យូទ័រនេះគ្មានទេ។",
-  "The speech model isn't downloaded yet.": "ម៉ូដែលសំឡេងមិនទាន់ទាញយក។"
+  "The speech model isn't downloaded yet.": "ម៉ូដែលសំឡេងមិនទាន់ទាញយក។",
+  "Go to the projects": "ទៅកាន់គម្រោង",
+  "Go to the scheduled chats": "ទៅកាន់ការជជែកដែលបានកំណត់ពេល",
+  "Go to what is running": "ទៅកាន់អ្វីដែលកំពុងដំណើរការ",
+  "Go to the usage": "ទៅកាន់ការប្រើប្រាស់"
 }

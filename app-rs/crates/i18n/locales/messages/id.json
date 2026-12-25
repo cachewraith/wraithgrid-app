@@ -406,5 +406,9 @@
   "No microphone found. Plug one in or check your sound settings.": "Mikrofon tidak ditemukan. Colokkan satu atau periksa pengaturan suara Anda.",
   "The microphone's sample format ({f}) isn't supported.": "Format sampel mikrofon ({f}) tidak didukung.",
   "Voice typing needs a processor with AVX2 (most from 2013 on); this one doesn't have it.": "Pengetikan suara butuh prosesor dengan AVX2 (kebanyakan sejak 2013); yang ini tidak punya.",
-  "The speech model isn't downloaded yet.": "Model suara belum diunduh."
+  "The speech model isn't downloaded yet.": "Model suara belum diunduh.",
+  "Go to the projects": "Ke proyek",
+  "Go to the scheduled chats": "Ke chat terjadwal",
+  "Go to what is running": "Ke yang sedang berjalan",
+  "Go to the usage": "Ke pemakaian"
 }

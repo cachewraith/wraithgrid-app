@@ -62,7 +62,7 @@ UI = {
     "Bookmark": "bookmark", "Branch": "git-branch", "Chat": "message-square", "Check": "check",
     "Chevron": "chevron-right", "ChevronDown": "chevron-down", "Clock": "clock", "Close": "x",
     "Commit": "git-commit-vertical", "Compose": "square-pen", "Copy": "copy",
-    "Data": "database", "Diff": "file-diff", "Error": "circle-alert", "Export": "upload",
+    "Data": "database", "Diff": "file-diff", "Error": "circle-alert", "Export": "upload", "External": "square-arrow-out-up-right",
     "Feedback": "message-square-warning", "File": "file", "Folder": "folder",
     "FolderOpen": "folder-open",
     "Fork": "git-fork", "Gauge": "gauge", "Globe": "globe", "Grid4": "layout-grid",

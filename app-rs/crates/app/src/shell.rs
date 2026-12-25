@@ -66,6 +66,7 @@ mod cli;
 mod computer;
 mod coordinator;
 mod coordinator_dialog;
+mod docs;
 pub(crate) mod draft;
 mod drawer;
 mod empty;
@@ -2251,7 +2252,7 @@ impl Shell {
             .find(|p| p.id == pane_id)
             .filter(|p| {
                 !p.shell
-                    && p.view != PaneView::Preview
+                    && p.view.runs()
                     && (p.view != PaneView::Chat || self.as_terminal.contains(&p.id))
             })
             .and_then(|p| p.account_id.as_deref())
@@ -3126,6 +3127,8 @@ impl Shell {
         } else if let Some(chat) = self.chats.get(pane_id) {
             let handle = chat.read(cx).composer_focus(cx);
             window.focus(&handle, cx);
+        } else {
+            self.focus_doc(pane_id, window, cx);
         }
     }
 
@@ -3238,6 +3241,7 @@ impl Shell {
             snooze_until: None,
             last_turn_at: None,
             task: None,
+            file: None,
             extra: Default::default(),
         };
         let pane_id = pane.id.clone();
@@ -3541,6 +3545,7 @@ impl Shell {
         self.end_drawer_view(pane_id);
         // Dropping the view stops its dev server.
         self.previews.remove(pane_id);
+        self.drop_doc(pane_id, cx);
         self.homes.remove(pane_id);
         if let Some(chat) = self.chats.remove(pane_id) {
             chat.update(cx, |c, _| c.close());
@@ -4806,6 +4811,10 @@ impl Shell {
                 }
             }
             Action::Shortcut(ShortcutId::Settings) => self.open_settings(window, cx),
+            Action::Shortcut(ShortcutId::Projects) => self.back_to_grid(window, cx),
+            Action::Shortcut(ShortcutId::Scheduled) => self.open_scheduled(window, cx),
+            Action::Shortcut(ShortcutId::Running) => self.open_running(window, cx),
+            Action::Shortcut(ShortcutId::Usage) => self.open_usage(window, cx),
             Action::Shortcut(ShortcutId::ToggleSidebar) => {
                 let zoom = self.config().settings.ui_zoom as f32;
                 let narrow = f32::from(window.viewport_size().width) / zoom < 900.;
@@ -4973,6 +4982,15 @@ impl Shell {
         };
         let body: AnyElement = if preview {
             let view = self.preview(pane, window, cx);
+            div().size_full().child(view).into_any_element()
+        } else if pane.view == PaneView::File {
+            let view = self.file_tab(pane, window, cx);
+            if view.read(cx).has_focus(window, cx) {
+                self.focused = Some(pane.id.clone());
+            }
+            div().size_full().child(view).into_any_element()
+        } else if pane.view == PaneView::Diff {
+            let view = self.diff_tab(pane, window, cx);
             div().size_full().child(view).into_any_element()
         } else if chat {
             let view = self.chat(pane, window, cx);
@@ -5407,6 +5425,7 @@ impl Render for Shell {
         self.watched(&self.id, seen);
         self.settle_panes(&shown, window, cx);
         self.sync_preview_visibility(&on_screen, cx);
+        self.sync_docs(&on_screen, cx);
         let strip = self.frame_strip(window, cx);
         let top_row = self.top_row(window, cx);
         let update_bar = self.live_bars(window, cx);
@@ -5623,6 +5642,14 @@ impl Render for Shell {
     }
 }
 
+/// The rail's places with a key of their own, from the top.
+const PLACES: [ShortcutId; 4] = [
+    ShortcutId::Projects,
+    ShortcutId::Scheduled,
+    ShortcutId::Running,
+    ShortcutId::Usage,
+];
+
 /// A pane's header label: its title, else its account's name, else its folder.
 fn pane_label(config: &Config, pane: &Pane) -> String {
     if !pane.title.is_empty() {
@@ -5729,22 +5756,14 @@ pub(crate) fn parse_hex(s: &str) -> Option<Hsla> {
 /// option, Close, the branch picker, and a new chat with an issue in its box.
 impl Shell {
     /// The focused pane (else the project's first), as the Changes panel shows it.
-    fn changes_pane(&self) -> Option<crate::changes::PaneInfo> {
+    fn changes_pane(&self, cx: &App) -> Option<crate::changes::PaneInfo> {
         let ws = self.config().active();
         let pane = self
             .focused
             .as_ref()
             .and_then(|f| ws.panes.iter().find(|p| &p.id == f))
             .or_else(|| ws.panes.first())?;
-        Some(crate::changes::PaneInfo {
-            id: pane.id.clone(),
-            title: pane.title.clone(),
-            cwd: pane.cwd.clone(),
-            dir: wraithgrid_core::paths::resolve_user_path(&pane.cwd, &home_dir()),
-            remote: ws.machine_id.is_some(),
-            status: self.pane_status(&pane.id).unwrap_or_default().to_string(),
-            scopes: ws.task_scopes.clone(),
-        })
+        Some(self.pane_info(self.pane_behind(pane, cx), ws))
     }
 
     pub(crate) fn set_changes_pref(

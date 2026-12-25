@@ -251,6 +251,12 @@ pub fn now_ms() -> i64 {
 
 pub struct ChangesPanel {
     cwd: PathBuf,
+    /// In a tab of its own (#291): the diff only. The commit box stays in the tool panel.
+    own_tab: bool,
+    /// On screen: a tab behind another one doesn't ask git.
+    seen: bool,
+    /// The file to scroll to once the diff is read.
+    go_to: Option<String>,
     pane: Option<PaneInfo>,
     /// The shell hands the focused pane over (`follow`); until then the panel is on `cwd`.
     followed: bool,
@@ -298,15 +304,51 @@ pub struct ChangesPanel {
 }
 
 impl ChangesPanel {
+    /// The diff in a tab of its own.
+    pub fn new_tab(cwd: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut this = Self::new(cwd, window, cx);
+        this.own_tab = true;
+        this
+    }
+
+    pub fn set_seen(&mut self, seen: bool, cx: &mut Context<Self>) {
+        if seen && !std::mem::replace(&mut self.seen, seen) {
+            self.refresh(cx);
+        }
+        self.seen = seen;
+    }
+
+    /// Opens a file's diff and scrolls to it.
+    pub fn go_to_file(&mut self, path: String, cx: &mut Context<Self>) {
+        self.go_to = Some(path);
+        self.touch();
+        cx.notify();
+    }
+
+    pub fn take_keys(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.comments.take_keys(window, cx);
+    }
+
+    /// The pane followed now.
+    pub fn followed_id(&self) -> Option<&str> {
+        self.pane.as_ref().map(|p| p.id.as_str())
+    }
+
     pub fn new(cwd: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (foot, foot_subs) = footer::Footer::new(window, cx);
         let (tasks, tasks_subs) = tasks::Tasks::new(window, cx);
         let poll = cx.spawn(async move |this, cx| loop {
-            let Ok((cwd, prefs, comments)) = this.update(cx, |this, _| {
-                (this.cwd.clone(), this.prefs, this.comments.to_track())
+            let Ok((seen, cwd, prefs, comments)) = this.update(cx, |this, _| {
+                let comments = this.comments.to_track();
+                (this.seen, this.cwd.clone(), this.prefs, comments)
             }) else {
                 break;
             };
+            let rest = Duration::from_millis(prefs.poll_ms);
+            if !seen {
+                cx.background_executor().timer(rest).await;
+                continue;
+            }
             let snap = cx
                 .background_spawn(async move {
                     snapshot(&cwd, prefs.ignore_ws, prefs.collapsed, &comments)
@@ -315,13 +357,14 @@ impl ChangesPanel {
             if this.update(cx, |this, cx| this.apply(snap, cx)).is_err() {
                 break;
             }
-            cx.background_executor()
-                .timer(Duration::from_millis(prefs.poll_ms))
-                .await;
+            cx.background_executor().timer(rest).await;
         });
         let comments = comments::Comments::new(&cwd, cx);
         ChangesPanel {
             cwd,
+            own_tab: false,
+            seen: true,
+            go_to: None,
             pane: None,
             followed: false,
             shell: None,
@@ -661,7 +704,7 @@ impl ChangesPanel {
     /// The commit box belongs to Changes; the Pull request tab has it while there is none yet.
     fn wants_footer(&self) -> bool {
         match self.tab {
-            Tab::Changes => true,
+            Tab::Changes => !self.own_tab,
             Tab::Pr => self.review.none_yet(),
             _ => false,
         }
@@ -938,11 +981,34 @@ impl ChangesPanel {
         rows
     }
 
+    /// The row of the file asked for, its lines open; None until the diff is read.
+    fn take_go_to(&mut self) -> Option<RowKind> {
+        let path = self.go_to.as_ref().filter(|_| self.diff.is_some())?;
+        let kind = if let Some(i) = self.work.iter().position(|f| f.file.path == *path) {
+            self.work[i].open = true;
+            Some(RowKind::Head(Src::Work, i))
+        } else {
+            [
+                (Plain::NotShown, &self.not_shown),
+                (Plain::Untracked, &self.untracked),
+            ]
+            .into_iter()
+            .find_map(|(kind, list)| {
+                let i = list.iter().position(|c| c.path == *path)?;
+                Some(RowKind::PlainItem(kind, i))
+            })
+        };
+        self.go_to = None;
+        self.source = Source::Uncommitted;
+        kind
+    }
+
     fn rebuild(&mut self) {
         if self.built == self.gen {
             return;
         }
         self.built = self.gen;
+        let go_to = self.take_go_to();
         let rows = self.build_rows();
         let rows = self.weave_comments(rows);
         if let Some((at, removed, added)) = diff::splice_of(&self.rows, &rows) {
@@ -954,6 +1020,12 @@ impl ChangesPanel {
         self.list.remeasure_items(0..n);
         if let Some(ix) = self.comments.take_reveal(&self.rows) {
             self.list.scroll_to_reveal_item(ix);
+        }
+        if let Some(ix) = go_to.and_then(|k| self.rows.iter().position(|r| r.kind == k)) {
+            self.list.scroll_to(ListOffset {
+                item_ix: ix,
+                offset_in_item: px(0.),
+            });
         }
         self.hist.rebuild(self.prefs.split);
     }
@@ -1095,6 +1167,11 @@ impl ChangesPanel {
                 .when(split, |d| d.bg(p.fill2))
                 .on_click(cx.listener(move |this, _, _, cx| this.set_layout(!split, cx)))
         });
+        let away = self.pane.as_ref().is_some_and(|p| p.remote);
+        let tab = (changes && !self.own_tab && !away).then(|| {
+            ui::icon_btn("dp-tab", "External", t!("Open in a tab"), true, p)
+                .on_click(cx.listener(|this, _, window, cx| this.open_tab(None, window, cx)))
+        });
         let can_refresh = self.pane.is_some()
             && !(self.refreshing && changes && self.source == Source::Uncommitted);
         Some(
@@ -1103,6 +1180,7 @@ impl ChangesPanel {
                 .child(div().flex_1())
                 .children(counts)
                 .children(layout)
+                .children(tab)
                 .child(
                     ui::icon_btn("dp-refresh", "Restart", t!("Refresh"), can_refresh, p)
                         .when(can_refresh, |d| {
@@ -1110,6 +1188,20 @@ impl ChangesPanel {
                         }),
                 ),
         )
+    }
+
+    /// The diff in a tab beside the chats, at this file.
+    fn open_tab(&self, path: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let cwd = self.folder();
+        self.with_shell_window(window, cx, move |s, window, cx| {
+            s.open_diff_tab(cwd, path, window, cx)
+        });
+    }
+
+    /// The folder as the pane followed has it.
+    fn folder(&self) -> String {
+        let own = self.pane.as_ref().map(|p| p.cwd.clone());
+        own.unwrap_or_else(|| self.cwd.display().to_string())
     }
 
     /// Not committed / Last turn / Branch / One commit.

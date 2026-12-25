@@ -283,5 +283,15 @@
   "Only the first folders are listed; filter to find others.": "Folder picker: explanation",
   "Open in Files": "Folder picker: button",
   "System dialog…": "Folder picker: button",
-  "Use this folder": "Folder picker: button"
+  "Use this folder": "Folder picker: button",
+  "Open in a tab": "Changes panel; Files",
+  "Open {path} in a tab": "Changes panel",
+  "Committed.": "Changes panel, commit and push",
+  "Pushed.": "Changes panel, commit and push",
+  "Committed and pushed.": "Changes panel, commit and push",
+  "Pulled.": "Changes panel, commit and push",
+  "Done.": "Changes panel, commit and push",
+  "Commit, and push {branch} to its remote?": "Changes panel, commit and push",
+  "Committed, not pushed: {e}": "Changes panel, commit and push",
+  "Commit and push": "Changes panel, commit and push; Changes panel, commit and push: button"
 }

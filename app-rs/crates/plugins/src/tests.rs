@@ -882,3 +882,31 @@ fn the_samples_of_every_version_run() {
     assert_eq!(t.seen.wait(draft), "Why two caches?");
     assert!(t.state("notes").problem.is_none());
 }
+
+/// The two samples from the real catalog, as a user installs them (#290). Needs the network:
+/// CI runs it on every OS when it is started by hand, `cargo test -- --ignored` here.
+#[test]
+#[ignore = "reads the catalog on GitHub"]
+fn the_samples_install_from_the_catalog() {
+    let t = Test::with(Box::new(wraithgrid_themes::ureq_fetch));
+    let c = t.plugins.catalog().unwrap();
+    for id in ["checklist", "notes"] {
+        let e = c.entries.iter().find(|e| e.id == id).unwrap();
+        let o = t.plugins.offer_entry(e).unwrap();
+        t.plugins.accept(o, BTreeSet::new()).unwrap();
+    }
+    // A palette command.
+    assert!(t.plugins.command("checklist", "before-done"));
+    let draft = t.seen.wait(|o| match o {
+        Out::Draft(d) => Some(d.clone()),
+        _ => None,
+    });
+    assert!(!draft.trim().is_empty());
+    // A side panel.
+    assert!(t.plugins.panel_opened("notes"));
+    let nodes = t.seen.wait(|o| match o {
+        Out::Panel(n) => Some(n.len()),
+        _ => None,
+    });
+    assert!(nodes > 0);
+}
