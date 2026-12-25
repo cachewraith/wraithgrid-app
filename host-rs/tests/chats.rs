@@ -330,8 +330,13 @@ fn a_long_input_comes_in_parts_and_one_cut_off_is_forgotten() {
 }
 
 /// A CLI that ignores a polite stop, its tool, and a tool in a session of its own.
+/// (macOS has no `setsid` command, but perl.)
 const FAMILY: &str = r#"trap '' TERM; sleep 300 & echo $! > "$1.a"
-setsid sh -c 'trap "" TERM; echo $$ > "$1.b"; sleep 300; sleep 300' sh "$1" &
+own() {
+  if command -v setsid >/dev/null; then exec setsid "$@"; fi
+  exec perl -MPOSIX -e 'POSIX::setsid() > 0 or die; exec @ARGV' "$@"
+}
+own sh -c 'trap "" TERM; echo $$ > "$1.b"; sleep 300; sleep 300' sh "$1" &
 echo $$ > "$1.c"; echo up; while :; do sleep 1; done"#;
 
 fn family(h: &Host, name: &str) -> Vec<i32> {
