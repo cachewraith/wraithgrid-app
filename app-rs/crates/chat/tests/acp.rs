@@ -102,8 +102,11 @@ fn options(said: &str) -> ArgsOptions {
 fn replay(cli: &str, recording: &str) -> Vec<Step> {
     let dir = tempfile::tempdir().unwrap();
     let work = dir.path().canonicalize().unwrap();
-    let steps = replay_with(cli, recording, &work, |a| a);
-    let again = replay_with(cli, recording, &work, |a| {
+    // Windows: as a chat's folder is written, where the recording's `/` separates too.
+    let work = work.to_string_lossy();
+    let work = Path::new(work.trim_start_matches(r"\\?\"));
+    let steps = replay_with(cli, recording, work, |a| a);
+    let again = replay_with(cli, recording, work, |a| {
         let saved: Value = serde_json::from_str(&a.save().to_string()).unwrap();
         let mut b = chat_adapter_for(cli).unwrap();
         assert!(!b.restore(&Value::Null));
@@ -143,7 +146,9 @@ fn replay_with(
     let mut a: Box<dyn ChatAdapter> = chat_adapter_for(cli).unwrap();
     let mut written: VecDeque<Value> = VecDeque::new();
     let mut asked = String::new();
-    for line in recording.replace("/work", &work.to_string_lossy()).lines() {
+    // It stands inside JSON strings there, where a Windows path's `\` is written twice.
+    let folder = work.to_string_lossy().replace('\\', r"\\");
+    for line in recording.replace("/work", &folder).lines() {
         let (kind, rest) = (&line[..1], &line[2..]);
         let write = |written: &mut VecDeque<Value>, v: Option<Value>| match v {
             None | Some(Value::Null) => {}

@@ -554,9 +554,16 @@ mod tests {
     #[test]
     fn a_same_size_edit_and_a_mere_touch_are_told_apart() {
         let o = opened(b"one\n");
-        fs::write(&o.path, "two\n").unwrap();
+        // Two writes within one tick of the disk's clock carry the same time: tell them apart.
+        let write = |text: &str, later: u64| {
+            fs::write(&o.path, text).unwrap();
+            let f = fs::File::options().write(true).open(&o.path).unwrap();
+            f.set_modified(SystemTime::now() + std::time::Duration::from_secs(later))
+                .unwrap();
+        };
+        write("two\n", 10);
         assert_eq!(o.look(), OnDisk::Changed);
-        fs::write(&o.path, "one\n").unwrap();
+        write("one\n", 20);
         assert!(matches!(o.look(), OnDisk::Touched(_) | OnDisk::Same));
         fs::remove_file(&o.path).unwrap();
         assert_eq!(o.look(), OnDisk::Gone);

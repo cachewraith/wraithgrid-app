@@ -148,7 +148,6 @@ pub(super) fn ask(deps: &ClientDeps, name: &str, body: Value) -> Result<Value, S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn deps(env: &'static [(&'static str, &'static str)]) -> ClientDeps {
         ClientDeps {
@@ -195,6 +194,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_call_says_which_pane_asks_and_prints_the_answer() {
+        use serde_json::json;
         use std::io::BufReader;
         use std::os::unix::net::UnixStream;
         let (ours, theirs) = UnixStream::pair().unwrap();

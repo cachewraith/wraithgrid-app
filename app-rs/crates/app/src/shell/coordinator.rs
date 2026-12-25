@@ -844,12 +844,10 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use serde_json::json;
     use wraithgrid_core::config::{parse_config, Config};
 
-    use super::{cast, command_name, unique};
+    use super::{cast, unique};
 
     fn config() -> Config {
         let account = |id: &str, cli: &str, signed: bool| {
@@ -907,6 +905,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_command_is_named_only_when_the_name_finds_this_app() {
+        use super::command_name;
+        use std::path::Path;
         let dir = std::env::temp_dir().join(format!("wg-team-cmd-{}", std::process::id()));
         let (bin, other) = (dir.join("bin"), dir.join("it's other"));
         std::fs::create_dir_all(&bin).unwrap();

@@ -1,7 +1,7 @@
 //! Computer use on a real X server (#289): an Xvfb of the test's own, with its own D-Bus session
 //! and a small GTK app (`tests/fixtures/computer-form.py`). It never touches the display or bus
 //! of whoever runs it: `Box::start` refuses to go on unless both are its own. Skipped where Xvfb,
-//! dbus-daemon or GTK for Python isn't installed.
+//! dbus-daemon, at-spi2-core or GTK for Python isn't installed.
 #![cfg(target_os = "linux")]
 
 use std::io::{BufRead as _, BufReader};
@@ -103,6 +103,9 @@ impl Private {
             .status();
         if !gtk.is_ok_and(|s| s.success()) {
             return skip("GTK 3 for Python");
+        }
+        if !std::path::Path::new("/usr/share/dbus-1/services/org.a11y.Bus.service").exists() {
+            return skip("at-spi2-core");
         }
         let n = N.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("wgc-{}-{n}", std::process::id()));
