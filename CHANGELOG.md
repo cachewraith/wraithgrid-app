@@ -2,6 +2,8 @@
 
 ## 2026-12-25
 
+- [windows] Several windows: open a project or chat in its own, drag a pane out, all come back at the next start; the app's state is split from a window's (#280) (files: shell/{app_state,windows}.rs, core/windows.rs, chat_view/moved.rs, ADR 0011)
+- [fix] A worktree chat, race or team being started is no longer lost when its window closes meanwhile (files: shell/{app_state,first,race,team,tasks,coordinator}.rs)
 - [docs] Mockup and token set of the whole-app redesign, waiting for approval (#291 step 1) (files: docs/ui-291/index.html, docs/ui-291/TOKENS.md)
 - [changes] Comment on diff lines and send the comments to a chat as one message; they follow their lines, else say Outdated (#272) (files: git/comments.rs, changes/comments.rs)
 - [changes] Write message / Write with agent: a draft from the files that go in, never ones that may hold secrets; typed text is asked about, Undo brings it back (#275) (files: chat/one_off.rs, git/draft.rs, core/draft.rs, changes/draft.rs, settings/draft.rs)

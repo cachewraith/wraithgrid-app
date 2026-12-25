@@ -86,6 +86,8 @@ static C runtime).
 - Diff comments (#272): `git/comments.rs`, kept in `<userData>/diff-comments/`; drafts (#275): `chat/one_off.rs` (no tools, no session kept;
   claude and codex only), `git/draft.rs` (what is sent, what never is)
 - `claudePath` is a top-level key of config.json; under `settings` it is ignored and a test starts the real claude
+- Several windows (ADR 0011, #280): `shell/app_state.rs` = the app (`AppState`, `Shared<T>`: borrow for one statement), `Shell` = one window (derefs to it),
+  `shell/windows.rs`, `core/windows.rs`; background work and anything that must outlive a window goes through `lead()` (`Lead::finish`)
 - Event jobs (#284): `schedule/src/events`, `git/src/events.rs`, `shell/events.rs`; state in `<userData>/schedule-events.json` (0600, holds webhook secrets)
 - `core/saved.rs`: saved prompts and commands (`settings.savedPrompts`), placeholders, shell quoting; `WRAITHGRID_OPEN=saved|saved-new`
 - `app-rs/crates/chat`: chat engine (ADR 0002): events, adapters (claude stream-json, codex
@@ -106,7 +108,7 @@ static C runtime).
   stream-json, fake-claude-argv logs argv + memory file, demo-claude(-chat), fake-agy/shell/ssh, fake-codex (device sign-in), raw-keys)
 - `build/`: app icon (`icon.png`, used by tray.rs and the packages). `docs/`: `WHATS-NEW.md` (user notes; bundled in the app; release body), `THEMES.md`,
   `PROVIDER-LOGOS.md`, `REQUIREMENTS.md`, `adr/` (0001 host, 0002 chat, 0003 preview, 0004 Rust
-  host, 0005 GPUI, 0006 chats in the host, 0007 plugins: proposed, 0008 agent tools, 0009 team coordinator, 0010 computer use), `TODO.md`, `DECISIONS.md`
+  host, 0005 GPUI, 0006 chats in the host, 0007 plugins: proposed, 0008 agent tools, 0009 team coordinator, 0010 computer use, 0011 several windows), `TODO.md`, `DECISIONS.md`
 - `.claude/agents/`: wraithgrid-engineer (build), wraithgrid-reviewer (review), wraithgrid-bug-hunter
 
 ## Conventions
