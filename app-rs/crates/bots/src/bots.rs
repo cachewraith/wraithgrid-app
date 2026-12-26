@@ -2,13 +2,13 @@
 //! in Settings. Each has four threads of its own: one listens, one sends, one fetches files,
 //! one is the `Brain`. The network's troubles stay out of that one.
 
+use beekumi_i18n::t;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
-use wraithgrid_secrets::{Place as TokenPlace, Secret, Store};
+use beekumi_secrets::{Place as TokenPlace, Secret, Store};
 
 use crate::book::{Arrived, Attempt, Book, Heard, Out, Setup, What};
 use crate::brain::Brain;
@@ -86,7 +86,7 @@ impl Bots {
     /// The bots of this process's user-data folder, with the real services.
     pub fn open() -> Bots {
         Bots::with(
-            &wraithgrid_core::paths::current_user_data_dir(),
+            &beekumi_core::paths::current_user_data_dir(),
             Box::new(Store::open),
             Box::new(real),
         )
@@ -400,13 +400,13 @@ fn real(p: Platform, t: &Tokens) -> Arc<dyn Messenger> {
     match p {
         Platform::Telegram => Arc::new(crate::Telegram::new(
             t.bot.clone(),
-            &base("WRAITHGRID_TELEGRAM_API", crate::telegram::API),
+            &base("BEEKUMI_TELEGRAM_API", crate::telegram::API),
             http,
         )),
         Platform::Slack => Arc::new(crate::Slack::new(
             t.bot.clone(),
             t.app.clone().unwrap_or_else(|| t.bot.clone()),
-            &base("WRAITHGRID_SLACK_API", crate::slack::API),
+            &base("BEEKUMI_SLACK_API", crate::slack::API),
             http,
         )),
     }

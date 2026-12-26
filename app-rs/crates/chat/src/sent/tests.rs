@@ -575,8 +575,8 @@ fn what_the_parser_cannot_take_is_plain_text() {
 #[test]
 fn a_chip_stays_in_its_line() {
     // Drawn apart, a text of two lines took the whole width and its chip stood far off.
-    let sent = sent_markdown("fix it\nfor @wraithgrid/ now").expect("chips");
-    assert_eq!(sent.plain, "fix it\nfor @wraithgrid/ now\n");
+    let sent = sent_markdown("fix it\nfor @beekumi/ now").expect("chips");
+    assert_eq!(sent.plain, "fix it\nfor @beekumi/ now\n");
     assert_eq!(sent.markdown.matches(MENTION_TINT).count(), 1);
     assert!(!sent.wide);
     let sent = sent_markdown("/review the *.rs files").expect("a command");

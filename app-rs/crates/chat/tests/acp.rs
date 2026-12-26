@@ -1,5 +1,5 @@
 //! The ACP adapter against what the real CLIs said. `fixtures/acp-*.txt` are conversations of
-//! [`AcpAdapter`](wraithgrid_chat::AcpAdapter) with the real binaries, run without a network
+//! [`AcpAdapter`](beekumi_chat::AcpAdapter) with the real binaries, run without a network
 //! against a stand-in for the model service (long lists cut short): `#` is what the user did,
 //! `>` what the adapter wrote, `<` what the CLI wrote. Replaying one checks both sides: the
 //! adapter must still write the same lines, and what it shows is checked per step.
@@ -7,11 +7,11 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
-use serde_json::Value;
-use wraithgrid_chat::{
+use beekumi_chat::{
     chat_adapter_for, ApprovalDecision, ArgsOptions, ChatAdapter, ChatEvent, ChatImage,
     ChatImageType, ChatMode, NoticeLevel, ToolKind, ToolPreview,
 };
+use serde_json::Value;
 
 /// What the user did, and what the chat showed for it.
 struct Step {

@@ -1,5 +1,5 @@
-//! Which repository URLs and branch names Wraithgrid hands to `git` (`src/shared/git-url.ts`
-//! in 2.16). Here rather than in the git crate because a `wraithgrid://clone` link (deep_link.rs)
+//! Which repository URLs and branch names Beekumi hands to `git` (`src/shared/git-url.ts`
+//! in 2.16). Here rather than in the git crate because a `beekumi://clone` link (deep_link.rs)
 //! is checked with the same rules before any dialog opens; the git crate re-exports them. The
 //! URL may come from a web page, so only remote https/ssh forms pass: no local paths,
 //! `file://`, `ext::` helpers or anything git would take as an option.
@@ -28,7 +28,7 @@ static SCP: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap()
 });
 
-/// Whether `url` is a remote repository URL Wraithgrid will clone.
+/// Whether `url` is a remote repository URL Beekumi will clone.
 pub fn valid_clone_url(url: &str) -> bool {
     (1..=CLONE_URL_MAX).contains(&url.len())
         && !url.starts_with('-')
@@ -37,7 +37,7 @@ pub fn valid_clone_url(url: &str) -> bool {
 }
 
 /// What was typed (or a link gave), as the URL to clone (`normalizeCloneUrl`): trimmed,
-/// GitHub's `owner/repo` as its https URL; None when it is not one Wraithgrid clones.
+/// GitHub's `owner/repo` as its https URL; None when it is not one Beekumi clones.
 pub fn normalize_clone_url(input: &str) -> Option<String> {
     let url = input.trim();
     if let Some((owner, name)) = url.split_once('/') {
@@ -57,7 +57,7 @@ pub fn normalize_clone_url(input: &str) -> Option<String> {
     valid_clone_url(url).then(|| url.to_string())
 }
 
-/// Branch names Wraithgrid passes to git: plain characters (`[A-Za-z0-9._/-]{1,100}`), no
+/// Branch names Beekumi passes to git: plain characters (`[A-Za-z0-9._/-]{1,100}`), no
 /// leading `-`, no `..` or `//`, no `.lock`, `.` or `/` at the end.
 pub fn valid_branch_name(name: &str) -> bool {
     (1..=BRANCH_MAX).contains(&name.len())

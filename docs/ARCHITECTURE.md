@@ -1,22 +1,22 @@
-# Wraithgrid: Architecture
+# Beekumi: Architecture
 
 Rust only since #211. The Electron/Tauri architecture (main/preload/renderer, IPC channels) is at
 tag `react-reference-2.16`
-(`https://github.com/cachewraith/wraithgrid-app/blob/react-reference-2.16/docs/ARCHITECTURE.md`).
+(`https://github.com/cachewraith/beekumi-desktop/blob/react-reference-2.16/docs/ARCHITECTURE.md`).
 
 ## Processes
-- **App** (`wraithgrid`, `app-rs/crates/app`): one GPUI process draws the window and owns the
-  config, chats, git, accounts and network. Refuses to start while an Electron Wraithgrid runs on
+- **App** (`beekumi`, `app-rs/crates/app`): one GPUI process draws the window and owns the
+  config, chats, git, accounts and network. Refuses to start while an Electron Beekumi runs on
   the same user data (`runtime::electron_running`); one instance per user-data dir
-  (`runtime::single_instance`). `wraithgrid <command>` runs the CLI (`wraithgrid_core::cli`:
+  (`runtime::single_instance`). `beekumi <command>` runs the CLI (`beekumi_core::cli`:
   `list|read|send|wait|new|split|attach|stop`, `host-stdio`) without opening a window.
-- **Pty host** (`wraithgrid-host`, `host-rs`, ADR 0001/0004): detached background process that
+- **Pty host** (`beekumi-host`, `host-rs`, ADR 0001/0004): detached background process that
   owns terminal panes, so agents keep running when the window closes. NDJSON frames over a Unix
   socket / named pipe, token-checked; keeps a vt100 screen per pane to replay on attach.
 - **Agent CLIs**: terminal panes run in the host; chat panes (ADR 0002) run the CLI headless from
   the app on pipes (claude stream-json, codex app-server JSON-RPC, agy stream-json) and stop on quit
   (resumed by session id).
-- **Remote machines** (phase 5): `ssh` to a Linux machine runs `wraithgrid-host stdio` there
+- **Remote machines** (phase 5): `ssh` to a Linux machine runs `beekumi-host stdio` there
   (`host-rs/src/bridge.rs`), uploaded once per version.
 
 ## Crates (`app-rs/crates`)
@@ -27,7 +27,7 @@ tag `react-reference-2.16`
 | `chat` | Chat engine: `ChatEvent`, adapters per CLI, sessions, thread reducer, saved views, slash/@ menus, attachments, transcripts, CLI sessions |
 | `git` | Status, diff, worktrees and setup, checkpoints/rewind, clone, PRs/issues via `gh`, cleanup |
 | `themes`, `usage`, `mods`, `schedule` | Themes + community gallery; usage.json + limits + auto-switch; mods (claude plugins) + shared config; scheduled chats |
-| `remote`, `cloud`, `relay` | ssh machines; Wraithgrid account (PKCE, session rotation); web-access relay (E2E encryption, sealed messages, wire format) |
+| `remote`, `cloud`, `relay` | ssh machines; Beekumi account (PKCE, session rotation); web-access relay (E2E encryption, sealed messages, wire format) |
 | `voice`, `docs` | Local Whisper voice typing; PDF/DOCX export |
 | `pe-imports` | Packaging tool: DLL imports of a Windows exe |
 
@@ -43,27 +43,27 @@ tag `react-reference-2.16`
 ## External services
 - GitHub Releases API for `cachewraith/wraithgrid` (update check, fixed URL) and its assets
   (`latest*.yml`, installers, `SHA256SUMS.txt`) for in-app updates.
-- wraithgrid-server: the Wraithgrid account (sign-in, profile, feedback), web-access relay.
+- wraithgrid-server: the Beekumi account (sign-in, profile, feedback), web-access relay.
 - Official agent CLIs' own services, reached only by the CLIs (plus claude's usage endpoint for
   live limits).
 
 ## Persistence
-- `config.json` in userData: `~/.config/wraithgrid/` (Linux), `~/Library/Application Support/wraithgrid/` (macOS), `%APPDATA%\wraithgrid\` (Windows).
-- Account config dirs default under `~/.wraithgrid/accounts/`. Wraithgrid does not read inside them.
+- `config.json` in userData: `~/.config/beekumi/` (Linux), `~/Library/Application Support/beekumi/` (macOS), `%APPDATA%\beekumi\` (Windows).
+- Account config dirs default under `~/.beekumi/accounts/`. Beekumi does not read inside them.
 - Chat views: `userData/chats/<paneId>.json`; sent images under `chats/attachments/<pane>/`.
 - History, schedules (`schedules[]`), team (`workspace.team`) in config.json.
 - Usage: `userData/usage.json` (per day × account × project × chat, 90 days, plan limits).
 - `cloud-session.json` (account), `relay.json` (web-access keys and pairings), `release-notes.json`.
-- Themes: `~/.wraithgrid/themes/<id>.json`; voice model: `~/.wraithgrid/models`; worktrees:
-  `~/.wraithgrid/worktrees/<repo>/<branch>`.
+- Themes: `~/.beekumi/themes/<id>.json`; voice model: `~/.beekumi/models`; worktrees:
+  `~/.beekumi/worktrees/<repo>/<branch>`.
 
 ## Env vars (names only)
-- Read by the app: `WRAITHGRID_USER_DATA_DIR` (override userData, tests), `WRAITHGRID_SERVER_URL`,
-  `WRAITHGRID_APP_URL`, `WRAITHGRID_HOST_BIN`, `WRAITHGRID_SSH`, `TERM`, `PATH`, `ComSpec`; debug and
-  headless hooks `WRAITHGRID_OPEN`, `WRAITHGRID_BENCH_*`, `WRAITHGRID_CHAT_SCRIPT*`,
-  `WRAITHGRID_TERM_TIMING`, `WRAITHGRID_FAKE_UPDATE`.
+- Read by the app: `BEEKUMI_USER_DATA_DIR` (override userData, tests), `BEEKUMI_SERVER_URL`,
+  `BEEKUMI_APP_URL`, `BEEKUMI_HOST_BIN`, `BEEKUMI_SSH`, `TERM`, `PATH`, `ComSpec`; debug and
+  headless hooks `BEEKUMI_OPEN`, `BEEKUMI_BENCH_*`, `BEEKUMI_CHAT_SCRIPT*`,
+  `BEEKUMI_TERM_TIMING`, `BEEKUMI_FAKE_UPDATE`.
 - Set by the app: `CLAUDE_CONFIG_DIR` and the other CLIs' config-dir variables (per account),
-  `WRAITHGRID_HOST` (host start), `WRAITHGRID_PANE` (in panes), `WRAITHGRID_RESOLVING_ENVIRONMENT=1`
+  `BEEKUMI_HOST` (host start), `BEEKUMI_PANE` (in panes), `BEEKUMI_RESOLVING_ENVIRONMENT=1`
   (login-shell PATH probe), `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`.
 - Build: `GGML_NATIVE`, `CMAKE_MSVC_RUNTIME_LIBRARY` (`.cargo/config.toml`); signing names in the
   package scripts (`MACOS_SIGN_IDENTITY`, `WINDOWS_CERTIFICATE`…, unused until certificates exist).

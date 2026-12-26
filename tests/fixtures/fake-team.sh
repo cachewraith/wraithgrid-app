@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A fake agent for a team with a coordinator (#282), as claude or qwen (stream-json) or agy
 # (`--print=`), by the flags it is started with. The coordinator (its brief starts with "You
-# coordinate") hands out three tasks with the `wraithgrid team` command from its brief, or three
+# coordinate") hands out three tasks with the `beekumi team` command from its brief, or three
 # that go wrong when the goal says "trouble", and gives its word on each answer it is told of. A
 # worker writes the file its task names ("write x.txt") and commits it; "crash" dies, "hang"
 # never answers, "limit" is refused by the account's limit, "ask" asks back, "approve" (claude,
@@ -128,7 +128,7 @@ while IFS= read -r line; do
   [ $kind = agy ] && say "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"$sid\",\"step_index\":$((n += 1)),\"state\":\"DONE\",\"step_type\":\"user_input\"}}"
   case "$text" in
     *'You coordinate a team of agents'*) lead "$text" ;;
-    'Wraithgrid: '*) judge "$text" ;;
+    'Beekumi: '*) judge "$text" ;;
     *) work "$text" ;;
   esac
 done

@@ -4,9 +4,9 @@
 //! here too; the window runs it (`shell/team.rs`).
 
 use crate::tokens::cpx;
+use beekumi_i18n::{t, tn};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use wraithgrid_i18n::{t, tn};
 
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::ActiveTheme as _;
@@ -14,14 +14,14 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::a11y::A11y as _;
-use wraithgrid_core::config::{is_chat_model, Account, Config, Pane, TeamAgent};
-use wraithgrid_core::ids::new_id;
-use wraithgrid_core::paths::{slugify, worktree_root_label};
-use wraithgrid_core::types::{ChatEffort, ChatMode, TEAM_MAX};
-use wraithgrid_team::{Board, Setup};
-use wraithgrid_usage::auto_switch::peak_use;
-use wraithgrid_usage::format::fmt_until;
-use wraithgrid_usage::model::{live_window, AccountLimits, UsageWindow};
+use beekumi_core::config::{is_chat_model, Account, Config, Pane, TeamAgent};
+use beekumi_core::ids::new_id;
+use beekumi_core::paths::{slugify, worktree_root_label};
+use beekumi_core::types::{ChatEffort, ChatMode, TEAM_MAX};
+use beekumi_team::{Board, Setup};
+use beekumi_usage::auto_switch::peak_use;
+use beekumi_usage::format::fmt_until;
+use beekumi_usage::model::{live_window, AccountLimits, UsageWindow};
 
 const MENU_W: f32 = 190.0;
 
@@ -699,7 +699,7 @@ impl TeamSection {
                                     .child(team_branch(&role_now)),
                             )
                             .into_any_element(),
-                        t!("A git worktree under {prefs}, so agents can't overwrite each other. Not a git repo: the project folder, with a notice.", prefs = worktree_root_label(wraithgrid_core::prefs::text(
+                        t!("A git worktree under {prefs}, so agents can't overwrite each other. Not a git repo: the project folder, with a notice.", prefs = worktree_root_label(beekumi_core::prefs::text(
                                 &self.config.settings.prefs,
                                 "worktreeFolder"
                             )))
@@ -809,7 +809,7 @@ fn account_use(
 impl Render for TeamSection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let Some(ws) = self
             .config
             .workspaces
@@ -1075,7 +1075,7 @@ impl Render for TeamSection {
         // A run that ended stays to be read until the next one.
         let tasks = board.map(|b| {
             let still = |chat: &str| {
-                let (_, pane) = wraithgrid_core::chats::find(&self.config, chat)?;
+                let (_, pane) = beekumi_core::chats::find(&self.config, chat)?;
                 let status = self.statuses.get(&pane.id);
                 Some(status.is_none_or(|s| state_word(Some(s)) == "idle"))
             };
@@ -1151,9 +1151,9 @@ mod tests {
         blank, list_roles, plan_team, settings_line, shared_accounts, team_branch, team_pane_ids,
         team_warnings, TeamStep,
     };
-    use wraithgrid_core::config::{Account, Extra, Pane, TeamAgent};
-    use wraithgrid_core::types::{ChatEffort, ChatMode};
-    use wraithgrid_usage::model::{AccountLimits, UsageWindow};
+    use beekumi_core::config::{Account, Extra, Pane, TeamAgent};
+    use beekumi_core::types::{ChatEffort, ChatMode};
+    use beekumi_usage::model::{AccountLimits, UsageWindow};
 
     fn agent(id: &str, role: &str, account: Option<&str>) -> TeamAgent {
         TeamAgent {
@@ -1168,7 +1168,7 @@ mod tests {
         Account {
             id: id.into(),
             name: id.into(),
-            cli: wraithgrid_core::agent_cli::AgentCli::Claude,
+            cli: beekumi_core::agent_cli::AgentCli::Claude,
             config_dir: String::new(),
             color: String::new(),
             signed_in: true,
@@ -1189,7 +1189,7 @@ mod tests {
             title: id.into(),
             resume: true,
             has_conversation: false,
-            view: wraithgrid_core::types::PaneView::Chat,
+            view: beekumi_core::types::PaneView::Chat,
             chat_session_id: None,
             model: None,
             effort: None,

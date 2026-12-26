@@ -2,8 +2,8 @@
 //! `ToolCard.tsx`, chevrons that turn when open, and the box's buttons.
 
 use crate::tokens::cpx;
+use beekumi_chat::ToolKind;
 use gpui_kit::*;
-use wraithgrid_chat::ToolKind;
 
 /// `Icon<name>` at `size` px in `color`.
 pub(super) fn ic(name: &str, size: f32, color: Hsla) -> AnyElement {

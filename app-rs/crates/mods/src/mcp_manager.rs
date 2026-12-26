@@ -4,11 +4,11 @@
 //! only name a row the user was shown. A command that carried secrets never has them in the
 //! error it returns or in the log.
 
+use beekumi_i18n::{mark, t, tr};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
-use wraithgrid_i18n::{mark, t, tr};
 
 use crate::mcp::{
     add_args, get_args, list_args, parse_claude_scope, parse_list, remove_args, scrub, toggle_args,
@@ -401,7 +401,7 @@ mod tests {
             id: id.into(),
             name: format!("{id}-name"),
             cli: cli.into(),
-            config_dir: format!("~/.wraithgrid/accounts/{id}"),
+            config_dir: format!("~/.beekumi/accounts/{id}"),
         }
     }
 

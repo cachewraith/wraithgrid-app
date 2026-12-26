@@ -18,10 +18,10 @@ const TEXT_MAX: usize = 2_000;
 const NAME_MAX: usize = 200;
 const STEPS_MAX: u32 = 20;
 
-const CLI_HELP: &str = "Usage: wraithgrid computer <action>
+const CLI_HELP: &str = "Usage: beekumi computer <action>
 
 Uses a desktop app the user allowed for this chat (experimental, Linux on X11). Works inside a
-Wraithgrid chat, when the user turned Computer use on in Settings. Windows are named by the ids
+Beekumi chat, when the user turned Computer use on in Settings. Windows are named by the ids
 `apps` prints (w1), elements by the refs `read` prints (e12), other places by the pixels of the
 window's last screenshot (120,45).
 
@@ -476,7 +476,7 @@ pub fn parse(tool: &str, args: &Value) -> Result<Action, String> {
     })
 }
 
-/// `wraithgrid computer <action> …` as the same call, checked already here.
+/// `beekumi computer <action> …` as the same call, checked already here.
 fn parse_cli(words: &[String]) -> Result<CliCall, String> {
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let mut out = None;

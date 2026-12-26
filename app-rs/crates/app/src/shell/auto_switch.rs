@@ -5,18 +5,18 @@
 //! meanwhile drops its question. Answered Stay, it isn't asked again on that account until the
 //! limit refuses a message.
 
+use beekumi_i18n::t;
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
+use beekumi_core::types::AutoSwitchMode;
+use beekumi_usage::auto_switch::{
+    decide_switch_in, next_account_in, peak_use, SwitchDecision, SwitchOrder,
+};
+use beekumi_usage::format::reset_label;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_core::types::AutoSwitchMode;
-use wraithgrid_usage::auto_switch::{
-    decide_switch_in, next_account_in, peak_use, SwitchDecision, SwitchOrder,
-};
-use wraithgrid_usage::format::reset_label;
 
 use super::{Modal, Shell};
 use crate::a11y::A11y as _;
@@ -85,7 +85,7 @@ impl EventEmitter<SwitchAnswer> for AutoSwitchDialog {}
 impl Shell {
     /// Settings → Switch order (`switchOrder`): the Accounts list, or most room left.
     pub(super) fn switch_order(&self) -> SwitchOrder {
-        SwitchOrder::from_pref(wraithgrid_core::prefs::text(
+        SwitchOrder::from_pref(beekumi_core::prefs::text(
             &self.config().settings.prefs,
             "switchOrder",
         ))
@@ -115,7 +115,7 @@ impl Shell {
             &accounts,
             from,
             &self.limits.read(),
-            wraithgrid_usage::now_ms(),
+            beekumi_usage::now_ms(),
             at,
             error.as_deref(),
             self.switch_order(),
@@ -144,7 +144,7 @@ impl Shell {
                         cx,
                     );
                 } else if let Some(chat) = self.chats.get(pane_id) {
-                    let label = wraithgrid_core::agent_cli::AgentCli::parse(&from.cli)
+                    let label = beekumi_core::agent_cli::AgentCli::parse(&from.cli)
                         .map_or(from.cli.as_str(), |c| c.spec().label);
                     let text = t!(
                         "{reason}, and no other {label} account has room.",
@@ -152,7 +152,7 @@ impl Shell {
                         label = label
                     );
                     chat.update(cx, |c, cx| {
-                        c.add_notice(wraithgrid_chat::ItemLevel::Error, &text, cx)
+                        c.add_notice(beekumi_chat::ItemLevel::Error, &text, cx)
                     });
                 }
             }
@@ -182,7 +182,7 @@ impl Shell {
         }
     }
 
-    /// Debug builds: `WRAITHGRID_OPEN=switch[:resend|:none]` asks about the project's first
+    /// Debug builds: `BEEKUMI_OPEN=switch[:resend|:none]` asks about the project's first
     /// pane with demo limits (its account at 97%, another account of the CLI at 22%), for
     /// headless screenshots.
     pub(super) fn open_switch_from_env(
@@ -209,9 +209,9 @@ impl Shell {
             .iter()
             .find(|a| a.id != from_id && Some(a.cli) == cli)
             .map(|a| a.id.clone());
-        let now = wraithgrid_usage::now_ms();
-        let window_of = |pct: f64, resets_in: i64| wraithgrid_usage::model::AccountLimits {
-            five_hour: Some(wraithgrid_usage::model::UsageWindow {
+        let now = beekumi_usage::now_ms();
+        let window_of = |pct: f64, resets_in: i64| beekumi_usage::model::AccountLimits {
+            five_hour: Some(beekumi_usage::model::UsageWindow {
                 utilization: pct,
                 resets_at: now + resets_in,
             }),
@@ -284,7 +284,7 @@ impl Shell {
                 to_name = to_name
             );
             chat.update(cx, |c, cx| {
-                c.add_notice(wraithgrid_chat::ItemLevel::Info, &text, cx)
+                c.add_notice(beekumi_chat::ItemLevel::Info, &text, cx)
             });
         }
         self.switching.insert(pane_id.to_string());
@@ -377,9 +377,9 @@ impl Shell {
         }
         // The asked account may have filled up or signed out while the question was open.
         let threshold = self.config().settings.auto_switch_at;
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let accounts = self.usage_accounts();
-        let room = |a: &wraithgrid_usage::UsageAccount| {
+        let room = |a: &beekumi_usage::UsageAccount| {
             a.signed_in
                 && peak_use(self.limits.get(&a.id).as_ref(), now).map_or(0, |p| p.pct) < threshold
         };
@@ -406,7 +406,7 @@ impl Shell {
 
     fn switch_dialog(&self, ask: &SwitchAsk, cx: &mut Context<Self>) -> Entity<AutoSwitchDialog> {
         let c = self.config();
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let side = |id: &str, label: &'static str| -> Option<Side> {
             let a = c.account(id)?;
             let limits = self.limits.get(id);
@@ -414,7 +414,7 @@ impl Shell {
             let peak = peak_use(limits, now);
             let pct = peak.map(|p| p.pct);
             let win = match peak.map(|p| p.window) {
-                Some(wraithgrid_usage::auto_switch::LimitWindow::Weekly) => {
+                Some(beekumi_usage::auto_switch::LimitWindow::Weekly) => {
                     limits.and_then(|l| l.seven_day)
                 }
                 _ => limits.and_then(|l| l.five_hour),
@@ -438,7 +438,7 @@ impl Shell {
             .map(|p| p.title.clone())
             .unwrap_or_default();
         let cli_label = from.as_ref().map_or_else(String::new, |f| {
-            wraithgrid_core::agent_cli::AgentCli::parse(&f.cli)
+            beekumi_core::agent_cli::AgentCli::parse(&f.cli)
                 .map_or(f.cli.clone(), |c| c.spec().label.to_string())
         });
         let title = match &to {
@@ -470,7 +470,7 @@ impl Shell {
 impl Render for AutoSwitchDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let (mu, fa, fill) = (mu(cx), fa(cx), fill(cx));
         let mono = crate::terminal::mono(cx);
         // `.as-side`: the account, its use, a 5px bar (`.account-bar.as-bar`), now/next and

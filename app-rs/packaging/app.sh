@@ -4,5 +4,5 @@
 # Sets: version, app_target (the cargo target dir the binary is under), app_hint (how to build).
 app_manifest="$repo/app-rs/crates/app/Cargo.toml"
 app_target="$repo/app-rs/target"
-app_hint="cargo build --release --locked -p wraithgrid (in app-rs)"
+app_hint="cargo build --release --locked -p beekumi (in app-rs)"
 version=$(grep -m1 '^version' "$app_manifest" | sed -E 's/.*"(.*)".*/\1/')

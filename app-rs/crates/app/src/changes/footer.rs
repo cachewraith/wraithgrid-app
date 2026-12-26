@@ -3,10 +3,10 @@
 //! pull over uncommitted changes ask first; Pull request opens a small form when `gh` can make
 //! it, else the compare page in the browser (after a confirm, saying why).
 
+use beekumi_i18n::{t, tn};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
-use wraithgrid_i18n::{t, tn};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::select::{Select, SelectItem, SelectState};
@@ -14,8 +14,8 @@ use gpui_kit::component::{IndexPath, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use wraithgrid_git::draft::{DraftKind, DraftText};
-use wraithgrid_git::{
+use beekumi_git::draft::{DraftKind, DraftText};
+use beekumi_git::{
     commit_all, commit_files, create_pull_request, pr_draft, pull_branch, pull_request_link,
     push_branch, GhState, GitCli, PrDraft, PrRequest, PrState, PR_TITLE_MAX,
 };
@@ -952,7 +952,7 @@ mod tests {
         commit_label, confirm_text, gh_note, known, known_key, known_pr, made_pr, pr_number_of,
         remember_pr, Act, PrState,
     };
-    use wraithgrid_git::GhState;
+    use beekumi_git::GhState;
 
     #[test]
     fn a_newer_pull_request_replaces_the_remembered_one() {

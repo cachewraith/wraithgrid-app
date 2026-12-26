@@ -1,22 +1,22 @@
 //! Settings → Bots (#288): the user's own Telegram bot and Slack app, each connected with its
 //! token, tried, set up (project, account, model, mode, who may use it) and disconnected. The
 //! token goes to the system keyring as the issue trackers' do; who may use it stays with the
-//! bot (`wraithgrid-bots`), never in exported settings.
+//! bot (`beekumi-bots`), never in exported settings.
 
+use beekumi_i18n::{mark, t, tr};
 use std::sync::Arc;
 use std::time::Duration;
-use wraithgrid_i18n::{mark, t, tr};
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use wraithgrid_bots::{
+use beekumi_bots::{
     Approvals, Attempt, AttemptKind, Bots, Group, Person, Platform, Setup, Tokens, View,
 };
-use wraithgrid_core::config::Config;
-use wraithgrid_core::types::ChatMode;
-use wraithgrid_secrets::Secret;
+use beekumi_core::config::Config;
+use beekumi_core::types::ChatMode;
+use beekumi_secrets::Secret;
 
 use crate::page::{btn, danger_text, field, labeled, pal, z, Btn};
 use crate::select::select;
@@ -51,7 +51,7 @@ const KINDS: [Kind; 2] = [
     Kind {
         platform: Platform::Slack,
         how: mark!("Make an app of your own in your workspace: the button opens Slack with everything filled in. Install it there, then copy two tokens: the bot token under OAuth & Permissions, and an app-level token you make under Basic Information with the scope connections:write."),
-        page: (mark!("Make the Slack app"), wraithgrid_bots::new_app_url),
+        page: (mark!("Make the Slack app"), beekumi_bots::new_app_url),
         token: mark!("Bot token (xoxb-)"),
         app: Some(mark!("App-level token (xapp-)")),
         who: (mark!("Slack member ID"), mark!("Write to the app from your own account: the attempt shows up here, to allow with one click. Or paste the member ID from your Slack profile. Only private messages to the app are heard.")),
@@ -99,12 +99,12 @@ const APPROVALS: [(Approvals, &str, &str); 3] = [
     (
         Approvals::Off,
         mark!("Off"),
-        mark!("You are told there that the agent waits, and answer in Wraithgrid."),
+        mark!("You are told there that the agent waits, and answer in Beekumi."),
     ),
     (
         Approvals::Files,
         mark!("File reads and edits"),
-        mark!("Allow and Deny work there for files. Commands wait for you in Wraithgrid."),
+        mark!("Allow and Deny work there for files. Commands wait for you in Beekumi."),
     ),
     (
         Approvals::All,
@@ -360,7 +360,7 @@ impl BotsRow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let since = wraithgrid_bots::now_ms();
+        let since = beekumi_bots::now_ms();
         let add = move |s: &mut Setup| match kind {
             AttemptKind::Person if s.person(&id).is_none() => {
                 s.people.push(Person { id, name, since })

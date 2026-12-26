@@ -62,7 +62,7 @@ UI = {
     "Bookmark": "bookmark", "Branch": "git-branch", "Chat": "message-square", "Check": "check",
     "Chevron": "chevron-right", "ChevronDown": "chevron-down", "Clock": "clock", "Close": "x",
     "Commit": "git-commit-vertical", "Compose": "square-pen", "Copy": "copy",
-    "Data": "database", "Diff": "file-diff", "Error": "circle-alert", "Export": "upload", "External": "square-arrow-out-up-right",
+    "Data": "database", "Diff": "file-diff", "Error": "circle-alert", "Export": "upload", "External": "square-arrow-out-up-right", "Eye": "eye", "EyeOff": "eye-off",
     "Feedback": "message-square-warning", "File": "file", "Folder": "folder",
     "FolderOpen": "folder-open",
     "Fork": "git-fork", "Gauge": "gauge", "Globe": "globe", "Grid4": "layout-grid",
@@ -88,6 +88,14 @@ UI = {
 # Drawn here, in the 16x16 box: the window buttons (#217) and the solid Stop.
 UI_OWN = {
     "MacClose": '<path d="M5 5l6 6M11 5l-6 6" />',
+    # The logo (build/icon.svg's small drawing, one colour).
+    "Beekumi": (
+        '<g transform="scale(.0361991) translate(-35 -33)" fill="#000" stroke="none">'
+        '<path d="M208 166L164 66M304 166L348 66" stroke="#000" stroke-width="38" stroke-linecap="butt"/>'
+        '<path d="M135 33h58v58h-58zM319 33h58v58h-58z"/>'
+        '<path fill-rule="evenodd" d="M256 106L415.3 198V382L256 474L96.7 382V198Z'
+        'M178.4 212.4L255.2 284L178.4 355.6L145.6 320.4L184.8 284L145.6 247.6ZM262 307.6h98v48h-98Z"/></g>'
+    ),
     "MacFullScreen": '<path d="M4.8 4.8h4.6L4.8 9.4zM11.2 11.2H6.6l4.6-4.6z" '
                      'fill="#000" stroke="none" />',
     "MacMinimize": '<path d="M4.2 8h7.6" />',

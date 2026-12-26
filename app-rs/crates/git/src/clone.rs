@@ -1,19 +1,19 @@
 //! Cloning a Git repository into a new project folder (New project → Git repository, and the
-//! `wraithgrid://clone` link). The URL may come from a web page, so only remote https/ssh
+//! `beekumi://clone` link). The URL may come from a web page, so only remote https/ssh
 //! forms pass: no local paths, `file://`, `ext::` helpers or anything git would take as an
 //! option; it reaches git after `--`.
 
+use beekumi_i18n::t;
 use std::path::{Path, PathBuf};
-use wraithgrid_i18n::t;
 
+use beekumi_core::git_url::valid_branch_name;
 use serde::Serialize;
-use wraithgrid_core::git_url::valid_branch_name;
 
 use crate::runner::{GitError, GitRunner};
 
-// The rules live in core: a `wraithgrid://clone` link is checked with them before it opens
-// New project (`wraithgrid_core::deep_link`).
-pub use wraithgrid_core::git_url::{valid_clone_url, CLONE_URL_MAX};
+// The rules live in core: a `beekumi://clone` link is checked with them before it opens
+// New project (`beekumi_core::deep_link`).
+pub use beekumi_core::git_url::{valid_clone_url, CLONE_URL_MAX};
 
 /// The folder a clone gets: the URL's last path part without `.git` (what `git clone` picks),
 /// kept to `[A-Za-z0-9._-]`; `repo` when nothing usable is left.
@@ -171,14 +171,8 @@ mod tests {
 
     #[test]
     fn names_the_folder_like_git_clone() {
-        assert_eq!(
-            repo_dir_name("https://github.com/o/wraithgrid.git"),
-            "wraithgrid"
-        );
-        assert_eq!(
-            repo_dir_name("https://github.com/o/wraithgrid/"),
-            "wraithgrid"
-        );
+        assert_eq!(repo_dir_name("https://github.com/o/beekumi.git"), "beekumi");
+        assert_eq!(repo_dir_name("https://github.com/o/beekumi/"), "beekumi");
         assert_eq!(repo_dir_name("git@github.com:o/my.repo.git"), "my.repo");
         assert_eq!(repo_dir_name("git@github.com:solo"), "solo");
         assert_eq!(repo_dir_name("https://h/o/%2e%2e"), "2e2e");

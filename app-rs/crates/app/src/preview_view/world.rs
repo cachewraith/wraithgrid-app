@@ -6,7 +6,7 @@
 
 use futures::channel::oneshot;
 
-const WORLD: &str = "wraithgrid-agent";
+const WORLD: &str = "beekumi-agent";
 
 /// The string the script returned; None when it could not run or the page went away.
 pub type Answer = oneshot::Receiver<Option<String>>;

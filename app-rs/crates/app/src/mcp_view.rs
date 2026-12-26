@@ -1,14 +1,14 @@
 //! MCP servers (`McpView.tsx`, #172; a Settings page): one list of the servers every claude,
 //! codex and agy account has, read and changed through each account's own `mcp` command, and
 //! an Add dialog that puts a server in several accounts at once. The work is the
-//! `wraithgrid-mods` crate's `McpManager` (as `desktop-rs/src/ipc/mcp.rs` drives it), run off
+//! `beekumi-mods` crate's `McpManager` (as `desktop-rs/src/ipc/mcp.rs` drives it), run off
 //! the UI thread with each account's env. Env and header values are typed into masked fields,
 //! handed to the CLI once and never shown again.
 
+use beekumi_i18n::t;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
 use crate::switch::Switch;
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
@@ -21,11 +21,11 @@ use crate::settings::screen::{
     self as ui, button, dialog_body, dialog_foot, dialog_head, dialog_layer, fa, field, hair, ic,
     icon_button, mu, provider_logo, z, Btn,
 };
-use wraithgrid_core::agent_cli::AgentCli;
-use wraithgrid_core::config::{Account, Config};
-use wraithgrid_mods::mcp::{check_support, MCP_CLIS};
-use wraithgrid_mods::mods::{ClaudeCli, ClaudeRunner, RunOptions};
-use wraithgrid_mods::{
+use beekumi_core::agent_cli::AgentCli;
+use beekumi_core::config::{Account, Config};
+use beekumi_mods::mcp::{check_support, MCP_CLIS};
+use beekumi_mods::mods::{ClaudeCli, ClaudeRunner, RunOptions};
+use beekumi_mods::{
     AccountServers, CliRunner, FailedAccount, McpDeps, McpManager, McpServer, NewServer,
 };
 
@@ -55,7 +55,7 @@ fn cli_binary(
     if cli == AgentCli::Claude {
         return crate::mods_glue::claude_binary(config, env);
     }
-    let home = wraithgrid_core::paths::home_dir();
+    let home = beekumi_core::paths::home_dir();
     let custom = config
         .settings
         .cli_paths
@@ -64,12 +64,12 @@ fn cli_binary(
         .map(|(_, p)| p.trim())
         .filter(|p| !p.is_empty());
     if let Some(p) = custom {
-        return Some(wraithgrid_core::paths::resolve_user_path(p, &home));
+        return Some(beekumi_core::paths::resolve_user_path(p, &home));
     }
-    wraithgrid_core::platform::find_on_path(
+    beekumi_core::platform::find_on_path(
         cli.spec().bin,
         |k| env.get(k).cloned(),
-        wraithgrid_core::pane_env::Os::current(),
+        beekumi_core::pane_env::Os::current(),
     )
 }
 
@@ -83,15 +83,15 @@ fn with_deps<R>(config: &Config, f: impl FnOnce(&McpDeps<'_>) -> R) -> R {
             .collect(),
     );
     let accounts = crate::mods_glue::accounts(config);
-    let env_for = |a: &wraithgrid_mods::Account| crate::mods_glue::env_for(config, &base, a);
-    let log = |m: &str| eprintln!("[wraithgrid] mcp: {m}");
+    let env_for = |a: &beekumi_mods::Account| crate::mods_glue::env_for(config, &base, a);
+    let log = |m: &str| eprintln!("[beekumi] mcp: {m}");
     f(&McpDeps {
         accounts: &accounts,
         run: &clis,
         env_for: &env_for,
         log: &log,
         list_timeout: Duration::from_secs(
-            wraithgrid_core::prefs::number(&config.settings.prefs, "mcpTimeout").unsigned_abs(),
+            beekumi_core::prefs::number(&config.settings.prefs, "mcpTimeout").unsigned_abs(),
         ),
     })
 }
@@ -305,7 +305,7 @@ impl McpView {
         let mut view = McpView {
             focus: cx.focus_handle(),
             config,
-            manager: Arc::new(McpManager::new(wraithgrid_core::paths::home_dir())),
+            manager: Arc::new(McpManager::new(beekumi_core::paths::home_dir())),
             results: None,
             loading: false,
             busy: None,
@@ -429,7 +429,7 @@ impl McpView {
                     }
                 }));
         }
-        let all = wraithgrid_core::prefs::text(&self.config.settings.prefs, "mcpAddTo") == "all";
+        let all = beekumi_core::prefs::text(&self.config.settings.prefs, "mcpAddTo") == "all";
         let picked = if all {
             self.accounts().into_iter().map(|a| a.id).collect()
         } else {
@@ -1304,7 +1304,7 @@ impl Render for McpView {
         };
         let not_here = (!others.is_empty()).then(|| {
             ui::srow(t!("Not managed here yet"), None, cx).child(ui::hint(
-                t!("{others}: Wraithgrid only changes MCP servers through a CLI's own mcp command, and these haven't been checked yet. Set their servers up in the CLI itself.", others = others.join(", ")),
+                t!("{others}: Beekumi only changes MCP servers through a CLI's own mcp command, and these haven't been checked yet. Set their servers up in the CLI itself.", others = others.join(", ")),
                 cx,
             ))
         });
@@ -1447,7 +1447,7 @@ mod tests {
             imported: false,
             icon: String::new(),
             folder_id: None,
-            extra: wraithgrid_core::config::Extra::new(),
+            extra: beekumi_core::config::Extra::new(),
         };
         let accounts = vec![
             acc("a", AgentCli::Agy),

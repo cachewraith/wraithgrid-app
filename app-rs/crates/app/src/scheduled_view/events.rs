@@ -2,11 +2,11 @@
 //! filters and limits, the webhook's address and secret; and the list of a job's runs, which
 //! says what started each.
 
-use wraithgrid_core::event_job::{
+use beekumi_core::event_job::{
     is_repo, EventKind, EventTrigger, EVERY_CHOICES, FILTER_MAX, PER_HOUR_MAX, PRE_RUN_MAX,
 };
-use wraithgrid_i18n::t;
-use wraithgrid_schedule::events::{prompt_problem, Hook, JobStatus};
+use beekumi_i18n::t;
+use beekumi_schedule::events::{prompt_problem, Hook, JobStatus};
 
 use super::*;
 
@@ -75,7 +75,7 @@ impl EventForm {
             repo: match (self.on, is_repo(&repo)) {
                 (EventKind::Webhook, _) => String::new(),
                 (_, true) => repo,
-                _ => wraithgrid_git::github_repo(&repo).unwrap_or(repo),
+                _ => beekumi_git::github_repo(&repo).unwrap_or(repo),
             },
             branch: on(&[PullRequest, CheckFailed], &self.branch),
             author: on(&[PullRequest, CheckFailed, Issue], &self.author),
@@ -340,7 +340,7 @@ impl JobDialog {
         cells.push(field(t!("Command before a run"), "pre-run", &f.pre_run, cx));
         cells.push(Cell::Wide(
             job_note(
-                t!("The command runs in the project's folder; the run is skipped if it fails. It gets $WRAITHGRID_EVENT_NUMBER, _TITLE, _BRANCH, _LINK, _CHECK, _AUTHOR and _BODY."),
+                t!("The command runs in the project's folder; the run is skipped if it fails. It gets $BEEKUMI_EVENT_NUMBER, _TITLE, _BRANCH, _LINK, _CHECK, _AUTHOR and _BODY."),
                 p.fa,
             )
             .into_any_element(),
@@ -422,7 +422,7 @@ impl JobDialog {
             Cell::Wide(team_f(t!("Secret"), second, cx).into_any_element()),
             Cell::Wide(
                 job_note(
-                    t!("Takes a POST from this computer while Wraithgrid is open or in the tray. Sign the body with the secret as GitHub does: X-Hub-Signature-256: sha256=<HMAC-SHA256>. The same X-GitHub-Delivery (without one, the same body) counts once."),
+                    t!("Takes a POST from this computer while Beekumi is open or in the tray. Sign the body with the secret as GitHub does: X-Hub-Signature-256: sha256=<HMAC-SHA256>. The same X-GitHub-Delivery (without one, the same body) counts once."),
                     p.fa,
                 )
                 .into_any_element(),
@@ -440,7 +440,7 @@ impl JobDialog {
             return None;
         }
         let p = pal(cx);
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let s = self.engine.status(&self.job, now);
         let refused = s.refused.map(|(at, why)| match ago(at, now).as_str() {
             t if t == t!("now") => t!("Refused a call just now: {why}.", why = why),

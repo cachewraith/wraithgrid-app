@@ -4,17 +4,17 @@
 //! row is worded is the chat crate's `present` module.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{mark, t, tn};
 use std::sync::Arc;
-use wraithgrid_i18n::{mark, t, tn};
 
+use beekumi_chat::compose::split_quotes;
+use beekumi_chat::present::turn_footer;
+use beekumi_chat::{ChatItem, ItemLevel};
 use gpui_kit::base::SelectableText;
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::compose::split_quotes;
-use wraithgrid_chat::present::turn_footer;
-use wraithgrid_chat::{ChatItem, ItemLevel};
 
 use super::cards::CardHost as _;
 use super::ChatView;
@@ -203,12 +203,7 @@ fn message_time_el(id: &str, at: Option<i64>, cx: &App) -> Option<AnyElement> {
     if !prefs.show_times {
         return None;
     }
-    let (label, title) = message_time(
-        &chrono::Local,
-        at?,
-        wraithgrid_usage::now_ms(),
-        &prefs.clock,
-    )?;
+    let (label, title) = message_time(&chrono::Local, at?, beekumi_usage::now_ms(), &prefs.clock)?;
     let title = SharedString::from(title);
     Some(
         div()
@@ -786,10 +781,10 @@ impl super::cards::CardHost for ChatView {
     fn card_key(&self) -> &str {
         &self.pane_id
     }
-    fn card_thread(&self) -> &wraithgrid_chat::ChatThread {
+    fn card_thread(&self) -> &beekumi_chat::ChatThread {
         &self.thread
     }
-    fn card_session(&self) -> Option<&wraithgrid_chat::ChatSession> {
+    fn card_session(&self) -> Option<&beekumi_chat::ChatSession> {
         self.session.as_ref()
     }
     fn answered(&mut self) {
@@ -857,7 +852,7 @@ impl super::cards::CardHost for ChatView {
     }
     fn open_file(
         &mut self,
-        target: wraithgrid_files::link::Target,
+        target: beekumi_files::link::Target,
         near: Option<String>,
         cx: &mut Context<Self>,
     ) {

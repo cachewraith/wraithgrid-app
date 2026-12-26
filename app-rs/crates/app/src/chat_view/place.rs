@@ -1,16 +1,16 @@
 //! Where the pop-ups anchored to the message box open (#260): the `/` / `@` menu, the stash list
 //! and the chips' lists. On a new chat's first screen the box sits high in the pane, so a list
 //! opened upwards ran past the pane's top; now each one opens under the box when there is more
-//! room there, and is cut to the room on its side otherwise (`wraithgrid_chat::composer::
+//! room there, and is cut to the room on its side otherwise (`beekumi_chat::composer::
 //! place_popup`). The pane, the box and the open chip are measured as they are drawn; a change
 //! while a pop-up is open draws again.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
+use beekumi_chat::composer::{place_popup, PopupPlace};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::composer::{place_popup, PopupPlace};
 
 use super::ChatView;
 

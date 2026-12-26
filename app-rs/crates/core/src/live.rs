@@ -74,7 +74,7 @@ pub const FIRST_RUN_NEW_MS: i64 = 3 * 24 * 60 * 60 * 1000;
 /// Ids kept per user in the seen file.
 const KEEP_SEEN: usize = 200;
 
-/// One announcement as `wraithgrid_cloud::parse_announcements` hands it over.
+/// One announcement as `beekumi_cloud::parse_announcements` hands it over.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Announcement {
     pub id: String,
@@ -144,10 +144,10 @@ pub fn sort_announcements(
 }
 
 /// A notification's words from an announcement (`announcementNotice`; the OS shows a few
-/// lines): its title (else "Wraithgrid"), the body on one line.
+/// lines): its title (else "Beekumi"), the body on one line.
 pub fn announcement_notice(a: &Announcement) -> (String, String) {
     let title = if a.title.is_empty() {
-        "Wraithgrid".to_string()
+        "Beekumi".to_string()
     } else {
         a.title.chars().take(120).collect()
     };
@@ -338,7 +338,7 @@ mod tests {
         let a = Announcement::from_value(&json!({ "id": "a", "body": "Two\n\nlines  here" }));
         assert_eq!(
             announcement_notice(&a.unwrap()),
-            ("Wraithgrid".into(), "Two lines here".into())
+            ("Beekumi".into(), "Two lines here".into())
         );
         let long = Announcement::from_value(&json!({ "id": "b", "title": "t".repeat(200) }));
         assert_eq!(announcement_notice(&long.unwrap()).0.len(), 120);

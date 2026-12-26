@@ -1,7 +1,7 @@
 //! Several windows on one config (#280, ADR 0011): which window shows what, saved and restored.
 //!
 //! The main window keeps the fields it always had (`activeWorkspace`, each project's `layout`,
-//! `sidebarCollapsed`), so an older Wraithgrid opens the file and shows them. The others are
+//! `sidebarCollapsed`), so an older Beekumi opens the file and shows them. The others are
 //! records in `windows`, a key older versions keep and ignore.
 //!
 //! A pane is in one window's layouts at most. A window works on the config as *it* sees it:
@@ -20,7 +20,7 @@ use crate::layout::{
 };
 use crate::types::SplitDir;
 
-/// The record of the window an older Wraithgrid knows: only its place is in it.
+/// The record of the window an older Beekumi knows: only its place is in it.
 pub const MAIN: &str = "main";
 /// The slot a window draws for a project whose chats are all in other windows. Never saved.
 pub const AWAY: &str = "away";
@@ -223,7 +223,7 @@ pub fn change_from(c: &mut Config, id: &str, change: impl FnOnce(&mut Config)) {
 
 /// Panes and projects that are gone leave the windows, a pane is in one window only, and the
 /// main window shows what no window has when it would show nothing. A pane that is both in the
-/// main window and another (an older Wraithgrid showed it) stays in the main one.
+/// main window and another (an older Beekumi showed it) stays in the main one.
 pub fn repair(c: &mut Config) {
     let mut ids = HashSet::new();
     (c.windows).retain(|w| ids.insert(w.id.clone()));

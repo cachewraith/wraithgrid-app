@@ -17,7 +17,7 @@ pub enum TrayCommand {
 
 /// The menu's first line.
 fn count_text(live: usize) -> String {
-    wraithgrid_i18n::tn!(live, "{n} agent running", "{n} agents running")
+    beekumi_i18n::tn!(live, "{n} agent running", "{n} agents running")
 }
 
 /// The menu's items by id (`tray-icon` reports a chosen item by its id).
@@ -67,10 +67,10 @@ fn icon_rgba(size: usize) -> Option<Vec<u8>> {
 #[cfg(target_os = "linux")]
 mod imp {
     use super::{count_text, icon_rgba, TrayCommand, UnboundedSender};
+    use beekumi_i18n::t;
     use ksni::blocking::{Handle, TrayMethods};
     use ksni::menu::{MenuItem, StandardItem};
     use ksni::{Icon, ToolTip, Tray as KsniTray};
-    use wraithgrid_i18n::t;
 
     struct WgTray {
         live: usize,
@@ -86,15 +86,15 @@ mod imp {
 
     impl KsniTray for WgTray {
         fn id(&self) -> String {
-            "wraithgrid".into()
+            "beekumi".into()
         }
 
         fn title(&self) -> String {
-            "Wraithgrid".into()
+            "Beekumi".into()
         }
 
         fn icon_name(&self) -> String {
-            "wraithgrid".into()
+            "beekumi".into()
         }
 
         fn icon_pixmap(&self) -> Vec<Icon> {
@@ -103,7 +103,7 @@ mod imp {
 
         fn tool_tip(&self) -> ToolTip {
             ToolTip {
-                title: t!("Wraithgrid: agents running").into(),
+                title: t!("Beekumi: agents running").into(),
                 ..Default::default()
             }
         }
@@ -129,7 +129,7 @@ mod imp {
                 }
                 .into(),
                 MenuItem::Separator,
-                item(t!("Open Wraithgrid"), TrayCommand::Open),
+                item(t!("Open Beekumi"), TrayCommand::Open),
                 item(t!("Stop all agents and quit"), TrayCommand::StopAndQuit),
                 item(t!("Quit, keep agents running"), TrayCommand::QuitKeep),
             ]
@@ -169,7 +169,7 @@ mod imp {
             match tray.assume_sni_available(false).spawn() {
                 Ok(h) => Some(Tray(h)),
                 Err(e) => {
-                    eprintln!("[wraithgrid] tray: {e}");
+                    eprintln!("[beekumi] tray: {e}");
                     None
                 }
             }
@@ -190,9 +190,9 @@ mod imp {
 #[cfg(any(target_os = "macos", windows))]
 mod imp {
     use super::{command_for, count_text, icon_rgba, TrayCommand, UnboundedSender};
+    use beekumi_i18n::t;
     use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
     use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-    use wraithgrid_i18n::t;
 
     /// 32 px: Windows scales it to the tray's 16 (or 24/32 at higher DPI); macOS shows it at
     /// the menu bar's height.
@@ -207,13 +207,13 @@ mod imp {
         /// The icon in the menu bar (macOS) or notification area (Windows), on the main thread.
         pub fn show(tx: UnboundedSender<TrayCommand>) -> Option<Tray> {
             let count = MenuItem::with_id("count", count_text(0), false, None);
-            let open = MenuItem::with_id("open", t!("Open Wraithgrid"), true, None);
+            let open = MenuItem::with_id("open", t!("Open Beekumi"), true, None);
             let stop = MenuItem::with_id("stop", t!("Stop all agents and quit"), true, None);
             let keep = MenuItem::with_id("keep", t!("Quit, keep agents running"), true, None);
             let sep = PredefinedMenuItem::separator();
             let menu = Menu::new();
             if let Err(e) = menu.append_items(&[&count, &sep, &open, &stop, &keep]) {
-                eprintln!("[wraithgrid] tray: {e}");
+                eprintln!("[beekumi] tray: {e}");
                 return None;
             }
             let on_menu = tx.clone();
@@ -233,8 +233,8 @@ mod imp {
                 }
             }));
             let mut builder = TrayIconBuilder::new()
-                .with_id("wraithgrid")
-                .with_tooltip(t!("Wraithgrid: agents running"))
+                .with_id("beekumi")
+                .with_tooltip(t!("Beekumi: agents running"))
                 .with_menu(Box::new(menu))
                 .with_menu_on_left_click(false);
             if let Some(icon) = icon_rgba(SIZE as usize)
@@ -245,7 +245,7 @@ mod imp {
             match builder.build() {
                 Ok(icon) => Some(Tray { _icon: icon, count }),
                 Err(e) => {
-                    eprintln!("[wraithgrid] tray: {e}");
+                    eprintln!("[beekumi] tray: {e}");
                     None
                 }
             }

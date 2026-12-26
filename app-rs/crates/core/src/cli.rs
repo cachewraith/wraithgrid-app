@@ -1,4 +1,4 @@
-//! `wraithgrid <command>` (H6, `src/main/cli.ts`): a client of the background host, so a
+//! `beekumi <command>` (H6, `src/main/cli.ts`): a client of the background host, so a
 //! script, or an agent in a pane, can list panes and chats, read them, type into them, wait for
 //! them and open new ones. Runs in the app's own binary before any window exists, and exits.
 //! Pane titles and accounts come from config.json (read only); live state from the host, and
@@ -33,7 +33,7 @@ pub const EXIT_NOT_FOUND: i32 = 3;
 pub const EXIT_UNREACHABLE: i32 = 4;
 pub const EXIT_TIMEOUT: i32 = 5;
 
-/// True when the app was started as `wraithgrid <command>` rather than to open its window.
+/// True when the app was started as `beekumi <command>` rather than to open its window.
 pub fn is_cli_command(arg: Option<&str>) -> bool {
     arg.is_some_and(|a| CLI_COMMANDS.contains(&a) || a == "--help")
 }
@@ -45,10 +45,10 @@ pub const DETACH_KEY: char = '\x1d';
 const TTY_RESET: &str =
     "\x1b[?1049l\x1b[?2004l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?25h\x1b[0m";
 
-pub const CLI_HELP: &str = "Usage: wraithgrid <command> [options]
+pub const CLI_HELP: &str = "Usage: beekumi <command> [options]
 
-Talks to the agents Wraithgrid runs. Turn it on first: Settings → Command line.
-A pane or chat is named by its id or its title; inside one, $WRAITHGRID_PANE is its own id.
+Talks to the agents Beekumi runs. Turn it on first: Settings → Command line.
+A pane or chat is named by its id or its title; inside one, $BEEKUMI_PANE is its own id.
 A chat keeps its id when it continues as another account or CLI. Chats live in the window:
 with it closed, only terminals answer. Tools are allowed by the user in the window, never here.
 
@@ -86,12 +86,12 @@ queued}; wait {id, kind, state}; new and split {id, kind}; stop {stopped}; a fai
 {error: {code, message}}. Put -- before text that starts with --.
 
 Exit status: 0 done, 1 failed, 2 wrong usage, 3 no such pane, chat, account or workspace (or a
-title several have), 4 can't be reached (Wraithgrid or its window is closed, or command-line
+title several have), 4 can't be reached (Beekumi or its window is closed, or command-line
 access is off), 5 timed out.
 On Windows a shell doesn't wait for a windowed program by itself: in PowerShell add | Out-Host
 (or capture the output), at cmd.exe's prompt use start /wait; a .cmd file waits.";
 
-/// The local terminal, for `wraithgrid attach` (H7).
+/// The local terminal, for `beekumi attach` (H7).
 pub trait Tty: Send {
     fn size(&self) -> (u16, u16);
     fn write(&mut self, data: &str);
@@ -109,7 +109,7 @@ pub struct CliDeps {
     pub read_config: Box<dyn Fn() -> Option<Config>>,
     pub app_version: String,
     pub cwd: std::path::PathBuf,
-    /// The pane or chat the command runs in ($WRAITHGRID_PANE).
+    /// The pane or chat the command runs in ($BEEKUMI_PANE).
     pub pane: Option<String>,
     pub out: Box<dyn FnMut(&str)>,
     pub err: Box<dyn FnMut(&str)>,
@@ -434,10 +434,10 @@ fn resolve_pane<'a>(r: &str, list: &'a [PaneRow]) -> Result<&'a PaneRow, CliErro
     match titled.len() {
         1 => Ok(titled[0]),
         0 => no(format!(
-            "No pane or chat \"{r}\" (wraithgrid list shows them)."
+            "No pane or chat \"{r}\" (beekumi list shows them)."
         )),
         n => no(format!(
-            "{n} panes are titled \"{r}\"; use an id (wraithgrid list)."
+            "{n} panes are titled \"{r}\"; use an id (beekumi list)."
         )),
     }
 }
@@ -463,9 +463,9 @@ pub fn run_cli(argv: &[String], mut deps: CliDeps) -> i32 {
     if json {
         (deps.out)(&json!({ "error": { "code": code, "message": msg } }).to_string());
     } else if code == EXIT_USAGE {
-        (deps.err)(&format!("wraithgrid: {msg}\n\n{CLI_HELP}"));
+        (deps.err)(&format!("beekumi: {msg}\n\n{CLI_HELP}"));
     } else {
-        (deps.err)(&format!("wraithgrid: {msg}"));
+        (deps.err)(&format!("beekumi: {msg}"));
     }
     code
 }
@@ -473,8 +473,7 @@ pub fn run_cli(argv: &[String], mut deps: CliDeps) -> i32 {
 /// No host at all: what that leaves out of reach, when the user lets commands in.
 fn nothing_runs(config: Option<&Config>) -> CliError {
     let mut msg =
-        "Wraithgrid is not running any agents (no background host). Open Wraithgrid first."
-            .to_string();
+        "Beekumi is not running any agents (no background host). Open Beekumi first.".to_string();
     let list = config
         .filter(|c| c.settings.cli_access)
         .map(|c| rows(Some(c), &[], &Chats::Unreachable(String::new())))
@@ -585,7 +584,7 @@ fn run(
             if let (Chats::Unreachable(why), Some(names), false) = (chats, chat_names(&list), json)
             {
                 (deps.err)(&format!(
-                    "wraithgrid: Chats that can't be reached ({why}): {names}."
+                    "beekumi: Chats that can't be reached ({why}): {names}."
                 ));
             }
             0
@@ -1027,7 +1026,7 @@ mod tests {
                         let reply = match window(&v["action"]) {
                             Some(r) => json!({ "ok": true, "result": r }),
                             None => {
-                                json!({ "ok": false, "error": "Wraithgrid is not open. Start it to add panes." })
+                                json!({ "ok": false, "error": "Beekumi is not open. Start it to add panes." })
                             }
                         };
                         json!({ "t": "reply", "id": v["id"], "reply": reply })
@@ -1144,18 +1143,18 @@ mod tests {
     fn usage_and_failures() {
         let (code, _, err, _) = run_with(&["read"]);
         assert_eq!(code, 2);
-        assert!(err.starts_with("wraithgrid: read needs a pane\n\nUsage:"));
+        assert!(err.starts_with("beekumi: read needs a pane\n\nUsage:"));
         let (code, _, err, _) = run_with(&["read", "nope"]);
         assert_eq!(code, EXIT_NOT_FOUND);
         assert_eq!(
             err,
-            "wraithgrid: No pane or chat \"nope\" (wraithgrid list shows them)."
+            "beekumi: No pane or chat \"nope\" (beekumi list shows them)."
         );
         let (code, _, err, _) = run_with(&["wait", "p1", "--until", "soon"]);
         assert_eq!(code, 2);
         assert!(err.contains("--until is one of running, idle, blocked, exited"));
         let (code, out, _, _) = run_with(&["help"]);
-        assert_eq!((code, out.starts_with("Usage: wraithgrid")), (0, true));
+        assert_eq!((code, out.starts_with("Usage: beekumi")), (0, true));
     }
 
     #[test]

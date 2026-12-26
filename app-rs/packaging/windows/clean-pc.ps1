@@ -23,8 +23,8 @@ New-Item -ItemType Directory -Force $tmp | Out-Null
 # Starts it with nothing but Windows on PATH; its exit code, or 'running' after the wait.
 function Start-Clean([string]$exe, [int]$wait) {
   $env:PATH = "$sys;$env:SystemRoot"
-  $env:WRAITHGRID_USER_DATA_DIR = Join-Path $tmp ([guid]::NewGuid())
-  $env:WRAITHGRID_SERVER_URL = 'http://127.0.0.1:9'
+  $env:BEEKUMI_USER_DATA_DIR = Join-Path $tmp ([guid]::NewGuid())
+  $env:BEEKUMI_SERVER_URL = 'http://127.0.0.1:9'
   try {
     $p = [Diagnostics.Process]::Start((New-Object Diagnostics.ProcessStartInfo -Property @{
           FileName = $exe; UseShellExecute = $false; WorkingDirectory = (Split-Path $exe) }))
@@ -52,13 +52,13 @@ try {
     Write-Host "control $Control -> $r"
     if ($r -ne '0xC0000135') { $bad += "the control did not fail to load ($r): this check proves nothing" }
   }
-  # The window stays open; the host ends by itself (no WRAITHGRID_HOST), but must load.
-  $r = Start-Clean "$Stage\Wraithgrid.exe" 20
-  Write-Host "Wraithgrid.exe -> $r"
-  if ($r -ne 'running') { $bad += "Wraithgrid.exe did not stay open ($r)" }
-  $r = Start-Clean "$Stage\resources\wraithgrid-host.exe" 10
-  Write-Host "wraithgrid-host.exe -> $r"
-  if ($r -like '0xC*') { $bad += "wraithgrid-host.exe did not load ($r)" }
+  # The window stays open; the host ends by itself (no BEEKUMI_HOST), but must load.
+  $r = Start-Clean "$Stage\Beekumi.exe" 20
+  Write-Host "Beekumi.exe -> $r"
+  if ($r -ne 'running') { $bad += "Beekumi.exe did not stay open ($r)" }
+  $r = Start-Clean "$Stage\resources\beekumi-host.exe" 10
+  Write-Host "beekumi-host.exe -> $r"
+  if ($r -like '0xC*') { $bad += "beekumi-host.exe did not load ($r)" }
 } finally {
   foreach ($f in $moved) { Rename-Item "$f.away" (Split-Path $f -Leaf) }
 }

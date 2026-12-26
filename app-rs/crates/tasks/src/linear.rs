@@ -2,10 +2,10 @@
 //! goes into `Authorization` as it is, without `Bearer`. What the user typed is always a
 //! variable, never part of the query's text.
 
+use beekumi_core::task_link::{TaskScope, TaskSource};
+use beekumi_i18n::t;
+use beekumi_secrets::Secret;
 use serde_json::{json, Value};
-use wraithgrid_core::task_link::{TaskScope, TaskSource};
-use wraithgrid_i18n::t;
-use wraithgrid_secrets::Secret;
 
 use crate::http::{common, Fail, Http, Request, Response};
 use crate::{

@@ -3,23 +3,23 @@
 //! follow live, and what they send (messages, images, stop, answers, model/effort/mode) goes to
 //! the chats here. Pairing: a link (Settings → Web access) or one-click from the web app (a
 //! code shown on both screens). Everything a browser says is end-to-end encrypted
-//! (`wraithgrid-relay`); the server only routes it.
+//! (`beekumi-relay`); the server only routes it.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::t;
 
-use futures::StreamExt as _;
-use gpui_kit::*;
-use wraithgrid_core::paths::{contract_home, home_dir};
-use wraithgrid_core::types::PaneView;
-use wraithgrid_relay::crypto::{self, Channel, Role};
-use wraithgrid_relay::messages::{
+use beekumi_core::paths::{contract_home, home_dir};
+use beekumi_core::types::PaneView;
+use beekumi_relay::crypto::{self, Channel, Role};
+use beekumi_relay::messages::{
     self, Ack, ChatUpdate, Counter, PairingLink, PaneRef, ToDesktop, ToWeb, WireChat, WireProject,
 };
-use wraithgrid_relay::server::{ClientFrame, CreatePairingResponse, PairingList, ServerFrame};
-use wraithgrid_relay::wire::{self, Sent, Thread, WebApprovals};
+use beekumi_relay::server::{ClientFrame, CreatePairingResponse, PairingList, ServerFrame};
+use beekumi_relay::wire::{self, Sent, Thread, WebApprovals};
+use futures::StreamExt as _;
+use gpui_kit::*;
 
 use super::Shell;
 use crate::web_access::{
@@ -91,7 +91,7 @@ pub(crate) struct Web {
     events: Option<futures::channel::mpsc::UnboundedSender<(u64, SocketEvent)>>,
 }
 
-fn token_err(e: wraithgrid_cloud::ApiError) -> String {
+fn token_err(e: beekumi_cloud::ApiError) -> String {
     e.message
 }
 
@@ -395,9 +395,9 @@ impl Shell {
             ServerFrame::Data(d) => self.web_data(&d.pairing, &d.payload, window, cx),
             // The browser went away between its presence and our frame.
             ServerFrame::Error(e)
-                if e.code == wraithgrid_relay::server::RelayErrorCode::PeerOffline =>
+                if e.code == beekumi_relay::server::RelayErrorCode::PeerOffline =>
             {
-                if let Some(wraithgrid_relay::server::ErrorRef::Ref(r)) = e.reference {
+                if let Some(beekumi_relay::server::ErrorRef::Ref(r)) = e.reference {
                     self.web.write().online.remove(&r);
                 }
             }
@@ -484,7 +484,7 @@ impl Shell {
     /// and the code shown here to compare.
     fn web_pairing_request(
         &mut self,
-        r: wraithgrid_relay::server::PairingRequest,
+        r: beekumi_relay::server::PairingRequest,
         cx: &mut Context<Self>,
     ) {
         if !self.web.read().saved.enabled
@@ -726,7 +726,7 @@ impl Shell {
         if self.web.read().socket.is_none() {
             return;
         }
-        let days = wraithgrid_core::prefs::number(&self.config().settings.prefs, "unpairIdleDays");
+        let days = beekumi_core::prefs::number(&self.config().settings.prefs, "unpairIdleDays");
         let now = messages::now_ms();
         let online = self.web.read().online.clone();
         for id in online {
@@ -964,7 +964,7 @@ impl Shell {
             ToDesktop::ChatThumbs(m) => {
                 let thumbs = self.chats.get(&m.pane_id).and_then(|c| {
                     c.read(cx).items().iter().find_map(|it| match it {
-                        wraithgrid_chat::ChatItem::User { id, thumbs, .. } if *id == m.item => {
+                        beekumi_chat::ChatItem::User { id, thumbs, .. } if *id == m.item => {
                             thumbs.clone()
                         }
                         _ => None,
@@ -1012,16 +1012,16 @@ impl Shell {
             messages::now_ms(),
         )?;
         let decision = match m.decision {
-            messages::ApprovalDecision::Allow => wraithgrid_chat::ApprovalDecision::Allow,
-            messages::ApprovalDecision::Always => wraithgrid_chat::ApprovalDecision::Always,
-            messages::ApprovalDecision::Deny => wraithgrid_chat::ApprovalDecision::Deny,
+            messages::ApprovalDecision::Allow => beekumi_chat::ApprovalDecision::Allow,
+            messages::ApprovalDecision::Always => beekumi_chat::ApprovalDecision::Always,
+            messages::ApprovalDecision::Deny => beekumi_chat::ApprovalDecision::Deny,
         };
         chat.update(cx, |c, cx| c.web_approve(&m.approval, decision, cx))
             .then_some(())
             .ok_or_else(|| t!("That request was answered already.").to_string())
     }
 
-    /// Debug builds: `WRAITHGRID_OPEN=web|web-pair` opens Settings → Web access; `web-pair`
+    /// Debug builds: `BEEKUMI_OPEN=web|web-pair` opens Settings → Web access; `web-pair`
     /// with a made-up pairing link (never sent anywhere) in its dialog, for screenshots.
     pub(super) fn open_web_from_env(
         &mut self,
@@ -1320,7 +1320,7 @@ impl Shell {
                     .next()
                     .map(|p| p.device_name.clone())
             })
-            .unwrap_or_else(|| "Wraithgrid".into());
+            .unwrap_or_else(|| "Beekumi".into());
         let state = wire::state(&device, projects, self.web.read().saved.approvals());
         let json = serde_json::to_string(&state).unwrap_or_default();
         let synced: Vec<String> = self.web.read().synced.iter().cloned().collect();
@@ -1388,7 +1388,7 @@ impl Shell {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(t!("Allow a browser to use this computer?")),
             )
-            .child(div().text_size(cpx(13.)).line_height(relative(1.5)).child(t!("{name}, signed in to your Wraithgrid account, asks to work on this computer's projects: read and send chats, start chats and clone repositories.", name = r.name)))
+            .child(div().text_size(cpx(13.)).line_height(relative(1.5)).child(t!("{name}, signed in to your Beekumi account, asks to work on this computer's projects: read and send chats, start chats and clone repositories.", name = r.name)))
             .child(
                 div()
                     .text_size(cpx(13.))
@@ -1445,9 +1445,9 @@ impl Shell {
     }
 }
 
-/// The web app pairing links open (`WRAITHGRID_APP_URL` overrides it, e.g. a local dev server).
+/// The web app pairing links open (`BEEKUMI_APP_URL` overrides it, e.g. a local dev server).
 fn app_url() -> String {
-    std::env::var("WRAITHGRID_APP_URL")
+    std::env::var("BEEKUMI_APP_URL")
         .ok()
         .filter(|u| u.starts_with("https://") || u.starts_with("http://localhost"))
         .unwrap_or_else(|| "https://app.wraithgrid.cachewraith.com".into())

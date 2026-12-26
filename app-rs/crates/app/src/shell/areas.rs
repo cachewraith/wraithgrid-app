@@ -1,11 +1,11 @@
 //! F6 / Shift+F6 (#231, `lib/focus-cycle.ts`): the keyboard moves between the window's areas
 //! (sidebar → focused pane → Changes → the chat's terminal drawer), skipping hidden ones. The
-//! order is `wraithgrid_core::focus_cycle`; this finds the areas and focuses one. The side
+//! order is `beekumi_core::focus_cycle`; this finds the areas and focuses one. The side
 //! chat (`side` in 2.16) isn't an area here yet: its box is inside the chat view.
 
+use beekumi_core::config::drawer_pane_id;
+use beekumi_core::focus_cycle::{next_area, FocusArea};
 use gpui_kit::*;
-use wraithgrid_core::config::drawer_pane_id;
-use wraithgrid_core::focus_cycle::{next_area, FocusArea};
 
 use super::Shell;
 

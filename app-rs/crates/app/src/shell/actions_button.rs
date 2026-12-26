@@ -4,9 +4,9 @@
 //! the actions are edited on the project page.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::cell::RefCell;
 use std::rc::Rc;
-use wraithgrid_i18n::t;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -178,7 +178,7 @@ impl Shell {
         )
     }
 
-    /// Debug builds: `WRAITHGRID_OPEN=actions-menu` opens the menu under the button once the
+    /// Debug builds: `BEEKUMI_OPEN=actions-menu` opens the menu under the button once the
     /// window is drawn.
     pub(super) fn open_actions_from_env(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {

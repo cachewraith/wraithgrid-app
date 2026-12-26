@@ -1,17 +1,17 @@
 //! "Search in all chats" (#278): every chat of every project, open or closed, by its title and
 //! what was said in it. Each result is one row: the title, the line that matched with the match
 //! marked, and where it is. ↑↓ move, Enter opens the chat at the match; four filters narrow the
-//! list. The saved chats are read and searched off the UI thread (`wraithgrid_chat::search`);
+//! list. The saved chats are read and searched off the UI thread (`beekumi_chat::search`);
 //! each key starts a new search and the one before it stops, so typing never waits.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{mark, t, tn, tr};
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use wraithgrid_i18n::{mark, t, tn, tr};
 
-use wraithgrid_chat::search::{index, Results, Target};
-use wraithgrid_core::chat_list::{all_chats, ChatFilter, ChatRow};
+use beekumi_chat::search::{index, Results, Target};
+use beekumi_core::chat_list::{all_chats, ChatFilter, ChatRow};
 
 use super::*;
 
@@ -142,11 +142,7 @@ impl ChatSearch {
         // An open chat with no time known (a terminal has no saved messages) counts as in use.
         for c in chats.iter_mut().filter(|c| c.open) {
             let at = active_at(&c.panes[0]).unwrap_or(c.used_at);
-            c.used_at = if at > 0 {
-                at
-            } else {
-                wraithgrid_usage::now_ms()
-            };
+            c.used_at = if at > 0 { at } else { beekumi_usage::now_ms() };
         }
         let used = |pick: &dyn Fn(&ChatRow) -> bool| chats.iter().any(pick);
         let mut clis: Vec<(AgentCli, String)> = Vec::new();
@@ -202,7 +198,7 @@ impl ChatSearch {
     /// Reads the saved chats in the background, showing what is found so far; then looks now
     /// and then for chats saved since, while the dialog is open.
     fn read(&self, cx: &mut Context<Self>) -> Task<()> {
-        let dir = wraithgrid_core::paths::current_user_data_dir().join("chats");
+        let dir = beekumi_core::paths::current_user_data_dir().join("chats");
         let ids: Arc<Vec<String>> =
             Arc::new(self.chats.iter().flat_map(|c| c.panes.clone()).collect());
         cx.spawn(async move |this, cx| loop {
@@ -249,7 +245,7 @@ impl ChatSearch {
             account: self.accounts.value(),
             cli: self.providers.value(),
         };
-        let since = DATES[self.date].1.map(|ms| wraithgrid_usage::now_ms() - ms);
+        let since = DATES[self.date].1.map(|ms| beekumi_usage::now_ms() - ms);
         self.to_top |= reset;
         self.searching = true;
         let mine = self.newest.fetch_add(1, Ordering::Relaxed) + 1;
@@ -436,7 +432,7 @@ impl ChatSearch {
         if hit.at > 0 {
             place.push(crate::project_sections::ago_words(
                 hit.at,
-                wraithgrid_usage::now_ms(),
+                beekumi_usage::now_ms(),
             ));
         }
         let place = place.join(" · ");

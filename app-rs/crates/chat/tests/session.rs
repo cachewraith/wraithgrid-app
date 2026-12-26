@@ -5,7 +5,7 @@
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use wraithgrid_chat::*;
+use beekumi_chat::*;
 
 /// "run it" asks to run a Bash tool and waits for the approval; "crash" dies with an error on
 /// stderr; "mute" makes it ignore the next Stop; anything else is answered at once.

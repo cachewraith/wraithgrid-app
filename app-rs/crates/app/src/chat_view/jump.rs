@@ -3,15 +3,15 @@
 //! of view; "New messages" once something new came; a click glides to the end, eased, and then
 //! follows the answer again. The rules are pure and tested without a window.
 
+use beekumi_i18n::t;
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::t;
 
 use super::ChatView;
 use crate::a11y::A11y as _;
+use beekumi_chat::{ChatItem, ItemLevel};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::{ChatItem, ItemLevel};
 
 /// A gap to the end under this many px is the end (`END_SLACK`).
 pub(super) const END_SLACK: f32 = 3.;
@@ -21,7 +21,7 @@ pub(super) const JUMP_MAX_MS: f32 = 400.;
 /// `--ui-time`: the pill fades in and out over it.
 const FADE: Duration = Duration::from_millis(180);
 /// A capped live view never has fewer items than this (`LIVE_KEEP`).
-const CAPPED_MIN: usize = wraithgrid_chat::thread::LIVE_KEEP;
+const CAPPED_MIN: usize = beekumi_chat::thread::LIVE_KEEP;
 /// Panes this narrow (the box this narrow, 20px padding each side) show only the arrow.
 const NARROW_BOX: f32 = 200.;
 
@@ -349,7 +349,7 @@ mod tests {
         ease_out, gap_at, has_new_since, jump_mark, jump_plan, show_jump, CAPPED_MIN, JUMP_MAX_MS,
         JUMP_MIN_MS,
     };
-    use wraithgrid_chat::{ChatItem, ToolApproval, ToolItem, ToolKind};
+    use beekumi_chat::{ChatItem, ToolApproval, ToolItem, ToolKind};
 
     fn user(id: &str) -> ChatItem {
         ChatItem::User {

@@ -1,14 +1,14 @@
 //! The app's look from the user's theme (`src/renderer/app/theme.ts`): the settings and the
-//! OS light/dark mode pick a theme (built-in or from ~/.wraithgrid/themes) through the
-//! `wraithgrid-themes` crate; its colors are laid onto gpui-component's theme, and its terminal
+//! OS light/dark mode pick a theme (built-in or from ~/.beekumi/themes) through the
+//! `beekumi-themes` crate; its colors are laid onto gpui-component's theme, and its terminal
 //! palette onto the terminal panes.
 
+use beekumi_core::config::{Config, Settings};
+use beekumi_core::paths::home_dir;
+use beekumi_themes::{resolve_active_theme, ResolvedTheme, Rgba as ThemeRgba, ThemeSettings};
+use beekumi_themes::{Accent, TerminalPalette, ThemeName, ThemePreference};
 use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode};
 use gpui_kit::*;
-use wraithgrid_core::config::{Config, Settings};
-use wraithgrid_core::paths::home_dir;
-use wraithgrid_themes::{resolve_active_theme, ResolvedTheme, Rgba as ThemeRgba, ThemeSettings};
-use wraithgrid_themes::{Accent, TerminalPalette, ThemeName, ThemePreference};
 
 fn hsla(c: ThemeRgba) -> Hsla {
     Rgba {
@@ -64,10 +64,10 @@ pub fn resolve_for(s: &Settings, system_dark: bool) -> ResolvedTheme {
     let mut r = resolve_active_theme(
         &theme_settings(s),
         system_dark,
-        &wraithgrid_core::paths::themes_root(&home_dir()),
+        &beekumi_core::paths::themes_root(&home_dir()),
     );
     // Appearance → Density and Corners go over the theme's own.
-    let choice = |key| wraithgrid_core::prefs::text(&s.prefs, key);
+    let choice = |key| beekumi_core::prefs::text(&s.prefs, key);
     if let Some(d) = crate::tokens::density_of(choice("uiDensity")) {
         r.style.density_scale = d;
     }
@@ -76,7 +76,7 @@ pub fn resolve_for(s: &Settings, system_dark: bool) -> ResolvedTheme {
     }
     with_contrast(
         &mut r,
-        wraithgrid_core::prefs::number(&s.prefs, "contrast") as i64,
+        beekumi_core::prefs::number(&s.prefs, "contrast") as i64,
     );
     r
 }
@@ -325,7 +325,7 @@ pub fn apply(r: &ResolvedTheme, window: Option<&mut Window>, cx: &mut App) {
     cx.set_global(Density(r.style.density_scale));
     crate::tokens::set_corners(r.style.radius_scale);
     cx.set_global(ThemeLane(
-        r.drawn.style.as_ref().and_then(|s| s.layout) == Some(wraithgrid_themes::ThemeLayout::Lane),
+        r.drawn.style.as_ref().and_then(|s| s.layout) == Some(beekumi_themes::ThemeLayout::Lane),
     ));
     crate::motion::set_theme_motion(r.style.motion);
     cx.set_global(ChatColors {
@@ -357,7 +357,7 @@ mod tests {
 
     #[test]
     fn contrast_moves_quiet_text_and_lines_and_100_changes_nothing() {
-        use wraithgrid_core::config::Settings;
+        use beekumi_core::config::Settings;
         let at = |percent: i64| {
             let mut s = Settings::default();
             s.prefs.insert("contrast".into(), percent.into());

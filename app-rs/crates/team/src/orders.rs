@@ -1,8 +1,8 @@
-//! What the coordinator can ask with `wraithgrid team …`: its own team's tasks, nothing else.
+//! What the coordinator can ask with `beekumi team …`: its own team's tasks, nothing else.
 //! Whether it may ask at all is [`Board::allows`].
 
+use beekumi_core::chats::Refusal;
 use serde_json::{json, Value};
-use wraithgrid_core::chats::Refusal;
 
 use crate::board::{Act, Board, State, Task};
 use crate::brief::{cut, quoted};

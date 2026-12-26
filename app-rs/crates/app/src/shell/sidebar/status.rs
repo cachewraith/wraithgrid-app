@@ -5,9 +5,9 @@
 
 use super::*;
 use crate::tokens::{radius, FILL, PRESS, R1, STATUS, TEXT_META};
-use wraithgrid_i18n::t;
-use wraithgrid_usage::format::{shown_pct, side_account};
-use wraithgrid_usage::model::{live_window, UsageWindow};
+use beekumi_i18n::t;
+use beekumi_usage::format::{shown_pct, side_account};
+use beekumi_usage::model::{live_window, UsageWindow};
 
 /// What a window `width` CSS px wide has room for: accounts, their weeks, the branch.
 fn room(width: f32) -> (usize, bool, bool) {
@@ -56,7 +56,7 @@ fn pct_of(w: UsageWindow) -> i64 {
 
 impl Shell {
     pub(in crate::shell) fn status_line_on(&self) -> bool {
-        wraithgrid_core::prefs::flag(&self.config().settings.prefs, "statusLine")
+        beekumi_core::prefs::flag(&self.config().settings.prefs, "statusLine")
     }
 
     /// Shows Settings → About (what's new and the updater).
@@ -69,7 +69,7 @@ impl Shell {
 
     /// The accounts whose limits are known, the current one first: the chat's under the
     /// pointer, else the focused one's, else the one new chats use.
-    fn status_accounts(&self) -> (Option<String>, Vec<wraithgrid_core::config::Account>) {
+    fn status_accounts(&self) -> (Option<String>, Vec<beekumi_core::config::Account>) {
         let c = self.config();
         let of = |pane: Option<&str>| -> Option<&str> {
             let pane = c
@@ -90,7 +90,7 @@ impl Shell {
             of(self.focused.as_deref()),
             default,
         );
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let mut all: Vec<_> = c
             .accounts
             .iter()
@@ -116,11 +116,11 @@ impl Shell {
         let accounts = self.usage_accounts();
         let from = accounts.iter().find(|u| u.id == id)?.clone();
         let at = c.settings.auto_switch_at;
-        let next = wraithgrid_usage::next_account_in(
+        let next = beekumi_usage::next_account_in(
             &accounts,
             &from,
             &self.limits.read(),
-            wraithgrid_usage::now_ms(),
+            beekumi_usage::now_ms(),
             at,
             self.switch_order(),
         )?;
@@ -141,8 +141,7 @@ impl Shell {
         let r1 = radius(R1);
         let zoom = self.config().settings.ui_zoom as f32;
         let (fit, weeks, branch_fits) = room(f32::from(window.viewport_size().width) / zoom);
-        let left =
-            wraithgrid_core::prefs::text(&self.config().settings.prefs, "usageShows") == "left";
+        let left = beekumi_core::prefs::text(&self.config().settings.prefs, "usageShows") == "left";
         let usage_on = self
             .config()
             .settings
@@ -167,7 +166,7 @@ impl Shell {
                 .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx));
             crate::motion::hover_fill(el, id, None, p.tx.opacity(FILL))
         };
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let mut accounts: Vec<AnyElement> = vec![];
         if usage_on {
             let (current, all) = self.status_accounts();
@@ -268,8 +267,8 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::{limits_tip, low, room};
+    use beekumi_usage::model::UsageWindow;
     use core::prelude::v1::test;
-    use wraithgrid_usage::model::UsageWindow;
 
     #[test]
     fn a_narrow_window_keeps_the_current_account() {

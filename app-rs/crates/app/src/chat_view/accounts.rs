@@ -8,12 +8,12 @@
 use crate::tokens::cpx;
 use std::sync::Arc;
 
+use beekumi_core::agent_cli::AgentCli;
+use beekumi_i18n::{num, percent, t, t_rich, tn, Clock};
 use gpui_kit::component::input::{self, Input, InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_core::agent_cli::AgentCli;
-use wraithgrid_i18n::{num, percent, t, t_rich, tn, Clock};
 
 use super::{ChatView, ChatViewEvent};
 use crate::a11y::A11y as _;
@@ -68,7 +68,7 @@ fn switch_hint(cli: &str, from: &str) -> &'static str {
 }
 
 /// What the footer asks before a chat of `from` goes on as `a`, with the names to set in bold.
-fn switch_question(a: &AccountChoice, from: &str) -> wraithgrid_i18n::Rich {
+fn switch_question(a: &AccountChoice, from: &str) -> beekumi_i18n::Rich {
     if continues(&a.cli, from) {
         return t_rich!("Continue this chat as {account}?", account = a.name);
     }
@@ -123,7 +123,7 @@ where
     };
     tz.timestamp_millis_opt(ms)
         .single()
-        .map_or_else(String::new, |t| wraithgrid_i18n::time(&t, clock))
+        .map_or_else(String::new, |t| beekumi_i18n::time(&t, clock))
 }
 
 /// What the usage cell says, and how a screen reader reads it.
@@ -369,7 +369,7 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Debug builds only (`WRAITHGRID_OPEN=account-picker:<state>`): the mockup's accounts and
+    /// Debug builds only (`BEEKUMI_OPEN=account-picker:<state>`): the mockup's accounts and
     /// one of its states (default, codex, search, limit, switch), for screenshots.
     pub fn demo_account_picker(
         &mut self,
@@ -950,7 +950,7 @@ mod tests {
     #[test]
     fn every_chat_cli_has_an_adapter() {
         for cli in AgentCli::ALL {
-            let adapter = wraithgrid_chat::chat_adapter_for(cli.as_str());
+            let adapter = beekumi_chat::chat_adapter_for(cli.as_str());
             assert_eq!(adapter.is_some(), cli.spec().chat, "{}", cli.as_str());
             // The account's folder reaches it by the same variable as a terminal's.
             if let Some(a) = adapter {
@@ -975,7 +975,7 @@ mod tests {
 
     #[test]
     fn the_switch_is_asked_in_every_language_with_the_names_in_it() {
-        use wraithgrid_i18n::{with, Lang};
+        use beekumi_i18n::{with, Lang};
         let to = |cli: &str| AccountChoice {
             id: "a".into(),
             cli: cli.into(),

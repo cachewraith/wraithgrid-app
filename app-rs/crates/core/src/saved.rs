@@ -4,9 +4,9 @@
 //! the saved text, so a value that itself contains `{{…}}` stays as it is. A value put into a
 //! command is quoted for the shell it is typed into, or refused.
 
+use beekumi_i18n::t;
 use serde::Serialize;
 use serde_json::Value;
-use wraithgrid_i18n::t;
 
 use crate::config::is_id;
 use crate::platform::shell_kind;
@@ -17,7 +17,7 @@ pub const PROMPT_MAX: usize = 20_000;
 pub const COMMAND_MAX: usize = 2000;
 const HOLE_NAME_MAX: usize = 40;
 
-/// Placeholders Wraithgrid fills in when it can; it asks for every other one.
+/// Placeholders Beekumi fills in when it can; it asks for every other one.
 pub const KNOWN: [&str; 3] = ["branch", "file", "selection"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -341,7 +341,7 @@ fn quote(name: &str, v: &str, shell: ShellKind) -> Result<String, String> {
             Ok(out)
         }
         ShellKind::Other => Err(t!(
-            "{name} needs quotes, and Wraithgrid doesn't know how this shell writes them.",
+            "{name} needs quotes, and Beekumi doesn't know how this shell writes them.",
             name = place(name)
         )),
     }
@@ -610,7 +610,7 @@ mod tests {
         .unwrap();
         let mut tried = 0;
         for shell in ["sh", "bash", "zsh", "dash", "fish", "tcsh"] {
-            let Ok(out) = wraithgrid_process::background(shell)
+            let Ok(out) = beekumi_process::background(shell)
                 .args(["-c", &line])
                 .output()
             else {

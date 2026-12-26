@@ -2,11 +2,11 @@
 //! diff: a file's "Open file", and Ctrl/Cmd+click on a line. The view itself belongs to the
 //! folder and knows nothing of this panel.
 
+use beekumi_files::link::Target;
+use beekumi_git::{DiffLineKind, DiffStatus, GitChange};
+use beekumi_i18n::t;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_files::link::Target;
-use wraithgrid_git::{DiffLineKind, DiffStatus, GitChange};
-use wraithgrid_i18n::t;
 
 use super::diff::{FileView, Src};
 use super::ui::{self, z, Pal};
@@ -281,7 +281,7 @@ mod tests {
     fn a_diff_line_opens_where_it_is_in_the_file_now() {
         let patch = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n\
                      @@ -10,4 +10,3 @@\n one\n-two\n-three\n+TWO\n four\n";
-        let f = FileView::new(wraithgrid_git::parse_patch(patch).remove(0), true);
+        let f = FileView::new(beekumi_git::parse_patch(patch).remove(0), true);
         let at = |text: &str| f.file.lines.iter().position(|l| l.text == text).unwrap();
         assert_eq!(first_change(&f), Some(11));
         assert_eq!(line_after(&f, at("three")), Some(11));

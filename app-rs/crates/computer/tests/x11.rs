@@ -12,13 +12,13 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use beekumi_computer::engine::{Done, Engine};
+use beekumi_computer::flow::{Call, Flow};
+use beekumi_computer::grants::{Grants, Who};
+use beekumi_computer::linux::{self, procs, Place, X11};
+use beekumi_computer::Painted;
+use beekumi_core::agent_tools::computer::parse;
 use serde_json::json;
-use wraithgrid_computer::engine::{Done, Engine};
-use wraithgrid_computer::flow::{Call, Flow};
-use wraithgrid_computer::grants::{Grants, Who};
-use wraithgrid_computer::linux::{self, procs, Place, X11};
-use wraithgrid_computer::Painted;
-use wraithgrid_core::agent_tools::computer::parse;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{self, ConnectionExt as _};
 use x11rb::protocol::xtest::ConnectionExt as _;
@@ -661,10 +661,10 @@ fn typing_stops_at_once_and_gives_way_to_the_user() {
 }
 
 fn type_long(a: &mut Agent) -> (usize, Result<(), String>) {
-    use wraithgrid_computer::flow::Leave;
-    use wraithgrid_computer::guard::Guard;
-    use wraithgrid_computer::Desktop as _;
-    use wraithgrid_core::agent_tools::computer::Key;
+    use beekumi_computer::flow::Leave;
+    use beekumi_computer::guard::Guard;
+    use beekumi_computer::Desktop as _;
+    use beekumi_core::agent_tools::computer::Key;
     std::thread::sleep(Duration::from_millis(400));
     let grant = a.grants.of(&a.who);
     let w = a.engine.desk.windows().unwrap().remove(0);

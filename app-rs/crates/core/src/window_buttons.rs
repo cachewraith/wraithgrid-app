@@ -3,13 +3,13 @@
 //! although gpui gives the window Titled|Closable|Miniaturizable|Resizable and nothing of ours
 //! sits above AppKit's title bar. Since that can't be seen or proved from Linux, the app draws
 //! its own macOS-style three dots where the lights go and hides AppKit's
-//! (`WRAITHGRID_MAC_LIGHTS=native` keeps AppKit's instead, to test them on a Mac). In full
+//! (`BEEKUMI_MAC_LIGHTS=native` keeps AppKit's instead, to test them on a Mac). In full
 //! screen AppKit's own show in the bar that slides down, and the title drops their gap.
 
 use crate::platform::Chrome;
 
 /// The switch: `native` keeps AppKit's traffic lights; unset (or anything else) draws ours.
-pub const MAC_LIGHTS_ENV: &str = "WRAITHGRID_MAC_LIGHTS";
+pub const MAC_LIGHTS_ENV: &str = "BEEKUMI_MAC_LIGHTS";
 
 /// Left of the title (logo, name) kept for the lights, in px (they don't follow the zoom).
 pub const MAC_LIGHTS_GAP: f32 = 80.0;
@@ -29,7 +29,7 @@ pub enum MacLights {
 }
 
 impl MacLights {
-    /// From `WRAITHGRID_MAC_LIGHTS`.
+    /// From `BEEKUMI_MAC_LIGHTS`.
     pub fn from_env(value: Option<&str>) -> Self {
         match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
             Some("native" | "appkit" | "system") => MacLights::Native,

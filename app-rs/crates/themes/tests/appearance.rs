@@ -3,14 +3,14 @@
 
 use std::fs;
 
-use wraithgrid_themes::{
+use beekumi_themes::{
     built_in_themes, eval_css_color, palette_label, resolve_active_theme, resolve_theme,
     resolve_ui_theme, terminal_font_stack, terminal_theme, theme_vars, themes_root, with_accent,
     Accent, Rgba, TerminalPalette, ThemeName, ThemePreference, ThemeSettings, ACCENTS,
     TERMINAL_PALETTES,
 };
 
-fn built(id: &str) -> &'static wraithgrid_themes::AppTheme {
+fn built(id: &str) -> &'static beekumi_themes::AppTheme {
     built_in_themes().iter().find(|t| t.id == id).unwrap()
 }
 
@@ -128,8 +128,8 @@ fn css_colors_evaluate_as_a_browser_mixes_them() {
     assert_eq!(eval_css_color("var(--nope)", &v), None);
 }
 
-fn parse(s: &str) -> wraithgrid_themes::ThemeFile {
-    wraithgrid_themes::parse_theme_file(&serde_json::from_str(s).unwrap()).unwrap()
+fn parse(s: &str) -> beekumi_themes::ThemeFile {
+    beekumi_themes::parse_theme_file(&serde_json::from_str(s).unwrap()).unwrap()
 }
 
 #[test]

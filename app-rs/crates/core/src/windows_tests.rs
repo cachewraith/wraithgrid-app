@@ -280,7 +280,7 @@ fn bad_records_are_left_out() {
 }
 
 #[test]
-fn an_older_wraithgrid_shows_the_main_windows_part() {
+fn an_older_beekumi_shows_the_main_windows_part() {
     let mut c = config();
     open(&mut c, "w2", None);
     move_pane(&mut c, "a2", "w2");

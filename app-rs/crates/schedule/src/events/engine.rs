@@ -6,16 +6,16 @@
 //! `step` and `check` block (gh, the pre-run command): call them off the UI thread. The rest is
 //! quick, and never waits for those.
 
+use beekumi_i18n::t;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use wraithgrid_i18n::t;
 
+use beekumi_core::config::{ScheduleRun, ScheduleWhen, ScheduledJob};
+use beekumi_core::event_job::{EventKind, EventTrigger};
+use beekumi_core::store::write_file_atomic;
+use beekumi_git::{GitRunner, Polled, RepoEvent};
 use serde::{Deserialize, Serialize};
-use wraithgrid_core::config::{ScheduleRun, ScheduleWhen, ScheduledJob};
-use wraithgrid_core::event_job::{EventKind, EventTrigger};
-use wraithgrid_core::store::write_file_atomic;
-use wraithgrid_git::{GitRunner, Polled, RepoEvent};
 
 use super::event::Event;
 use super::seen::Seen;
@@ -208,7 +208,7 @@ impl Engine {
                 .iter()
                 .any(|j| &j.id == id && j.runs.iter().any(|r| r.at >= at));
             if !known {
-                let note = "Wraithgrid closed as it started";
+                let note = "Beekumi closed as it started";
                 interrupted.push((id.clone(), record(now, RunResult::Failed, note, &e)));
             }
         }
@@ -392,7 +392,7 @@ impl Engine {
         let repo = if !t.repo.is_empty() {
             t.repo.clone()
         } else if let Some(cwd) = cwd {
-            wraithgrid_git::repo_of_folder(tools.git, cwd)?
+            beekumi_git::repo_of_folder(tools.git, cwd)?
         } else {
             return Err(
                 t!("Set the repository: the project has no folder on this computer.").into(),
@@ -408,14 +408,12 @@ impl Engine {
         let since = seen.since.clone();
         let gh = tools.gh;
         let polled = match t.on {
-            EventKind::PullRequest => wraithgrid_git::poll_pulls(gh, cwd, &repo, &since),
+            EventKind::PullRequest => beekumi_git::poll_pulls(gh, cwd, &repo, &since),
             EventKind::Issue if t.label.is_empty() => {
-                wraithgrid_git::poll_issues(gh, cwd, &repo, &since)
+                beekumi_git::poll_issues(gh, cwd, &repo, &since)
             }
-            EventKind::Issue => wraithgrid_git::poll_labelled(gh, cwd, &repo, &since),
-            EventKind::CheckFailed => {
-                wraithgrid_git::poll_checks(gh, cwd, &repo, &t.branch, &since)
-            }
+            EventKind::Issue => beekumi_git::poll_labelled(gh, cwd, &repo, &since),
+            EventKind::CheckFailed => beekumi_git::poll_checks(gh, cwd, &repo, &t.branch, &since),
             EventKind::Webhook => return Err(t!("Nothing to look at.").into()),
         }?;
         let Polled {
@@ -470,7 +468,7 @@ impl Engine {
                 || match can_write.get(who) {
                     Some(yes) => *yes,
                     None => {
-                        let yes = wraithgrid_git::has_write(gh, cwd, &repo, who)?;
+                        let yes = beekumi_git::has_write(gh, cwd, &repo, who)?;
                         can_write.insert(who.clone(), yes);
                         yes
                     }
@@ -513,7 +511,7 @@ impl Engine {
         let Some(e) = front(&lock(&self.saved)) else {
             return;
         };
-        let report = wraithgrid_git::failed_check_text(
+        let report = beekumi_git::failed_check_text(
             tools.gh,
             tools.home,
             &e.repo,

@@ -5,16 +5,16 @@
 //! and branches.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{t, tn};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
-use wraithgrid_i18n::{t, tn};
 
+use beekumi_core::paths::{home_dir, resolve_user_path};
+use beekumi_git::{check_worktree, compare_trees, parse_patch, GitCli, RaceDiff};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_core::paths::{home_dir, resolve_user_path};
-use wraithgrid_git::{check_worktree, compare_trees, parse_patch, GitCli, RaceDiff};
 
 use crate::changes::diff::FileView;
 use crate::page::{self, pal, z, Btn};
@@ -614,7 +614,7 @@ impl RaceView {
         let gone = r.status == "closed";
         let live = r
             .started
-            .map(|t| (wraithgrid_usage::now_ms() - t).max(0) as f64);
+            .map(|t| (beekumi_usage::now_ms() - t).max(0) as f64);
         let ms = match (r.stats.ms, live) {
             (None, None) => None,
             (a, b) => Some(a.unwrap_or(0.) + b.unwrap_or(0.)),
@@ -692,7 +692,7 @@ impl RaceView {
                 })
                 .into_any_element(),
         };
-        let cli_label = wraithgrid_core::agent_cli::AgentCli::parse(&r.cli)
+        let cli_label = beekumi_core::agent_cli::AgentCli::parse(&r.cli)
             .map_or_else(|| r.cli.clone(), |c| c.spec().label.to_string());
         let (id1, id2, id3, id4) = (r.id.clone(), r.pane.clone(), r.id.clone(), r.id.clone());
         let panel = theme.popover;
@@ -911,10 +911,10 @@ impl RaceView {
             None => f.file.path.clone(),
         };
         let tag = match f.file.status {
-            wraithgrid_git::DiffStatus::Modified => None,
-            wraithgrid_git::DiffStatus::Added => Some(t!("added")),
-            wraithgrid_git::DiffStatus::Deleted => Some(t!("deleted")),
-            wraithgrid_git::DiffStatus::Renamed => Some(t!("renamed")),
+            beekumi_git::DiffStatus::Modified => None,
+            beekumi_git::DiffStatus::Added => Some(t!("added")),
+            beekumi_git::DiffStatus::Deleted => Some(t!("deleted")),
+            beekumi_git::DiffStatus::Renamed => Some(t!("renamed")),
         };
         let name_text = format!("{}{}", f.dir, f.name);
         let dir_len = f.dir.len();
@@ -1533,7 +1533,7 @@ impl Render for RaceView {
         let p = pal(cx);
         let sha7: String = self.race.base.sha.chars().take(7).collect();
         let ago = {
-            let s = ((wraithgrid_usage::now_ms() - self.race.created_at) / 1000).max(0);
+            let s = ((beekumi_usage::now_ms() - self.race.created_at) / 1000).max(0);
             match s {
                 0..=59 => t!("just now").to_string(),
                 60..=3599 => t!("{s}m ago", s = s / 60),

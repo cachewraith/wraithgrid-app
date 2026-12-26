@@ -11,14 +11,14 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use beekumi_core::agent_cli::AgentCli;
+use beekumi_core::config::Machine;
+use beekumi_core::host::client::{HostEvent, MismatchChoice};
+use beekumi_core::host::protocol::SpawnRequest;
+use beekumi_core::spawn::SpawnSpec;
+use beekumi_remote::*;
 use serde_json::json;
 use support::{pipe_pair, read_frame, FakeHost, FakeSsh};
-use wraithgrid_core::agent_cli::AgentCli;
-use wraithgrid_core::config::Machine;
-use wraithgrid_core::host::client::{HostEvent, MismatchChoice};
-use wraithgrid_core::host::protocol::SpawnRequest;
-use wraithgrid_core::spawn::SpawnSpec;
-use wraithgrid_remote::*;
 
 #[test]
 fn lists_host_names_without_patterns_or_comments() {
@@ -40,7 +40,7 @@ fn lists_host_names_without_patterns_or_comments() {
 fn ends_ssh_options_before_the_host() {
     let args = ssh_args("build", None);
     let dashes = args.iter().position(|a| a == "--").unwrap();
-    assert_eq!(args[dashes..], ["--", "build", "wraithgrid", "host-stdio"]);
+    assert_eq!(args[dashes..], ["--", "build", HOST_STDIO]);
     let bridge = ["x".to_string(), "stdio".to_string()];
     assert_eq!(
         ssh_args("build", Some(&bridge))[dashes + 1..],
@@ -77,7 +77,7 @@ fn spec(pane_id: &str, cwd: &str) -> SpawnSpec {
         pane_id: pane_id.into(),
         cli: AgentCli::Claude,
         shell: false,
-        config_dir: Some("~/.wraithgrid/accounts/work".into()),
+        config_dir: Some("~/.beekumi/accounts/work".into()),
         cwd: cwd.into(),
         args: vec!["--verbose".into()],
         resume: false,
@@ -86,7 +86,7 @@ fn spec(pane_id: &str, cwd: &str) -> SpawnSpec {
     }
 }
 
-/// A machine without the Rust host: ssh runs `wraithgrid host-stdio`, i.e. `run_bridge` in
+/// A machine without the Rust host: ssh runs `beekumi host-stdio`, i.e. `run_bridge` in
 /// front of a host it starts on first use. Returns the window's host, that host, and how
 /// often it was started.
 fn linked() -> (RemoteHost, Arc<FakeHost>, Arc<AtomicUsize>, Arc<FakeSsh>) {
@@ -163,12 +163,9 @@ fn starts_the_remote_host_signs_in_for_the_gui_and_resolves_panes_there() {
             live: 1
         })
     );
-    // No Rust host for Darwin: plain `wraithgrid host-stdio`.
+    // No Rust host for Darwin: plain `beekumi host-stdio`.
     let opened = &ssh.opens.lock().unwrap()[0];
-    assert_eq!(
-        opened[opened.len() - 3..],
-        ["me@build.local", "wraithgrid", "host-stdio"]
-    );
+    assert_eq!(opened[opened.len() - 2..], ["me@build.local", HOST_STDIO]);
 }
 
 #[test]
@@ -222,7 +219,7 @@ fn a_linux_machine_gets_a_plan_for_the_copied_rust_host() {
         move |r, w| server.serve(r, w)
     };
     let ssh = Arc::new(FakeSsh::new(
-        "Linux x86_64\n__WRAITHGRID_HOST_PRESENT__\n",
+        "Linux x86_64\n__BEEKUMI_HOST_PRESENT__\n",
         far,
     ));
     let gui = remote(ssh.clone(), Events::default());
@@ -230,12 +227,12 @@ fn a_linux_machine_gets_a_plan_for_the_copied_rust_host() {
     let plan = &server.frames_of("plan")[0]["plan"];
     assert_eq!(plan["paneId"], "p1");
     assert_eq!(plan["candidates"], json!(["claude"]));
-    assert_eq!(plan["env"]["set"]["WRAITHGRID_PANE"], "p1");
+    assert_eq!(plan["env"]["set"]["BEEKUMI_PANE"], "p1");
     assert!(server.frames_of("spawn").is_empty());
     let opened = ssh.opens.lock().unwrap()[0].clone();
     assert_eq!(
         opened[opened.len() - 3..],
-        [".wraithgrid/bin/wraithgrid-host-2.0.0", "stdio", "2.0.0"]
+        [".beekumi/bin/beekumi-host-2.0.0", "stdio", "2.0.0"]
     );
     // The machine is prepared once; a new link reuses the copy.
     gui.detach();
@@ -256,10 +253,10 @@ fn says_why_a_machine_could_not_be_reached() {
     let why = "ssh: connect to host build.local port 22: Connection refused";
     assert_eq!(
         unreachable("Darwin arm64\n").spawn(&spec("p1", "~")),
-        Err(format!("Could not reach build (me@build.local): {why}. It needs ssh with a key or agent, and Wraithgrid installed there with wraithgrid on PATH."))
+        Err(format!("Could not reach build (me@build.local): {why}. It needs ssh with a key or agent, and Beekumi installed there with beekumi on PATH."))
     );
     assert_eq!(
-        unreachable("Linux x86_64\n__WRAITHGRID_HOST_PRESENT__\n").probe(),
+        unreachable("Linux x86_64\n__BEEKUMI_HOST_PRESENT__\n").probe(),
         Err(format!(
             "Could not reach build (me@build.local): {why}. It needs ssh with a key or agent."
         ))

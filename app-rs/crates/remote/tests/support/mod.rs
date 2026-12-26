@@ -7,10 +7,10 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::{Arc, Mutex};
 
+use beekumi_core::host::client::{Reader, Writer};
+use beekumi_core::host::protocol::PROTOCOL_VERSION;
+use beekumi_remote::{SshLink, SshRun, SshRunner, StderrTail};
 use serde_json::{json, Value};
-use wraithgrid_core::host::client::{Reader, Writer};
-use wraithgrid_core::host::protocol::PROTOCOL_VERSION;
-use wraithgrid_remote::{SshLink, SshRun, SshRunner, StderrTail};
 
 /// Two OS pipes as one duplex link: (this end, the far end).
 pub fn pipe_pair() -> ((Reader, Writer), (Reader, Writer)) {

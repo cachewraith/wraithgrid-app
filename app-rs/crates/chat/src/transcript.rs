@@ -3,13 +3,13 @@
 //! (`projects/<encoded folder>/<session id>.jsonl`), so another account can only resume it
 //! once the file is in its dir too: this copies it (the original stays with the first
 //! account), and the chat then restarts as the other account with `--resume <id>`. Checked
-//! with claude 2.1.306: a copied transcript resumes and carries on. Only between Wraithgrid's
+//! with claude 2.1.306: a copied transcript resumes and carries on. Only between Beekumi's
 //! own account dirs; session ids are plain tokens.
 
+use beekumi_i18n::{mark, t, tr};
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
-use wraithgrid_i18n::{mark, t, tr};
 
 use crate::types::is_valid_session_id;
 
@@ -17,7 +17,7 @@ use crate::types::is_valid_session_id;
 pub type CopyResult = Result<(), String>;
 
 const NOT_AN_ID: &str = mark!("Not a conversation id.");
-const OUTSIDE: &str = mark!("Only accounts in Wraithgrid’s own folder can be switched.");
+const OUTSIDE: &str = mark!("Only accounts in Beekumi’s own folder can be switched.");
 const SAME: &str = mark!("This chat already runs as that account.");
 const NOT_FOUND: &str = mark!("This conversation’s file was not found.");
 

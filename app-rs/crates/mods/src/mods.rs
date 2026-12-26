@@ -1,9 +1,10 @@
 //! Mods are claude plugins (port of `src/main/mods.ts` and `src/shared/mods.ts`): installed
-//! ones live in an account's config dir. Wraithgrid never reads a config dir itself, so the
+//! ones live in an account's config dir. Beekumi never reads a config dir itself, so the
 //! list and every enable/disable go through the account's own `claude plugin` command, run
 //! with that account's CLAUDE_CONFIG_DIR. Everything claude prints is checked before it is
 //! shown, and every id is checked before it can reach a command line.
 
+use beekumi_i18n::{mark, t, tr};
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -12,7 +13,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::thread;
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::{mark, t, tr};
 
 use regex::Regex;
 use serde::Serialize;
@@ -70,9 +70,9 @@ pub static MARKETPLACE_NAME: LazyLock<Regex> =
     LazyLock::new(|| re(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,119}$"));
 /// A git revision safe to put in a page address.
 static REV: LazyLock<Regex> = LazyLock::new(|| re(r"^[A-Za-z0-9._/-]+$"));
-/// A folder Download made: `~/.wraithgrid/mods/<name>`.
+/// A folder Download made: `~/.beekumi/mods/<name>`.
 static DOWNLOADED: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"^~[\\/]\.wraithgrid[\\/]mods[\\/]([A-Za-z0-9_][A-Za-z0-9_.-]{0,119})[\\/]?$")
+    re(r"^~[\\/]\.(?:beekumi|wraithgrid)[\\/]mods[\\/]([A-Za-z0-9_][A-Za-z0-9_.-]{0,119})[\\/]?$")
 });
 
 /// One installed mod (a claude plugin), as the account's own `claude plugin list` reports it.
@@ -150,7 +150,7 @@ pub fn mod_name_of(id: &str) -> &str {
     }
 }
 
-/// The mod name of a mod folder Wraithgrid downloaded (`~/.wraithgrid/mods/<name>`, as
+/// The mod name of a mod folder Beekumi downloaded (`~/.beekumi/mods/<name>`, as
 /// Settings keeps it), or None for a folder of the user's own.
 pub fn downloaded_mod_name(dir: &str) -> Option<&str> {
     Some(DOWNLOADED.captures(dir)?.get(1)?.as_str())
@@ -970,17 +970,17 @@ mod tests {
         );
         assert_eq!((mod_name_of("@x"), marketplace_of("@x")), ("@x", ""));
         assert_eq!(
-            downloaded_mod_name("~/.wraithgrid/mods/burn-meter"),
+            downloaded_mod_name("~/.beekumi/mods/burn-meter"),
             Some("burn-meter")
         );
         assert_eq!(
-            downloaded_mod_name("~\\.wraithgrid\\mods\\burn-meter\\"),
+            downloaded_mod_name("~\\.beekumi\\mods\\burn-meter\\"),
             Some("burn-meter")
         );
         assert_eq!(downloaded_mod_name("~/mods/tally"), None);
-        assert_eq!(downloaded_mod_name("~/.wraithgrid/mods/a/b"), None);
-        assert_eq!(downloaded_mod_name("~/.wraithgrid/mods/.."), None);
-        assert_eq!(downloaded_mod_name("/home/x/.wraithgrid/mods/m"), None);
+        assert_eq!(downloaded_mod_name("~/.beekumi/mods/a/b"), None);
+        assert_eq!(downloaded_mod_name("~/.beekumi/mods/.."), None);
+        assert_eq!(downloaded_mod_name("/home/x/.beekumi/mods/m"), None);
     }
 
     #[test]

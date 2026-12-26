@@ -1,4 +1,4 @@
-//! What a new Wraithgrid worktree gets before its agent starts (#168, port of
+//! What a new Beekumi worktree gets before its agent starts (#168, port of
 //! `src/shared/worktree-setup.ts` + `src/main/worktree-setup.ts`): files the repo never commits
 //! (`.env*`) copied over from the main checkout, and the install command its lockfile suggests.
 //! The command itself runs in the app (desktop-rs ipc/git.rs), like a preview's dev server.

@@ -1,4 +1,4 @@
-//! Everything Wraithgrid knows about each agent CLI, in one table (`src/shared/agent-clis.ts`),
+//! Everything Beekumi knows about each agent CLI, in one table (`src/shared/agent-clis.ts`),
 //! so supporting a new CLI is one entry here instead of branches across the app.
 
 use std::sync::OnceLock;
@@ -294,6 +294,53 @@ pub fn with_resume_args(cli: AgentCli, args: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// Whether args say themselves which conversation runs, or run something else (a subcommand,
+/// a prompt): no session id is put beside them.
+pub fn picks_session(args: &[String]) -> bool {
+    let own = [
+        "-c",
+        "-r",
+        "-p",
+        "--print",
+        "--continue",
+        "--resume",
+        "--session-id",
+        "--fork-session",
+        "--from-pr",
+        "--teleport",
+    ];
+    args.first().is_some_and(|a| !a.starts_with('-'))
+        || args
+            .iter()
+            .any(|a| a == "resume" || own.contains(&a.split('=').next().unwrap_or(a)))
+}
+
+/// A pane's args with its own conversation `id`: carried on when it is `saved`, else begun under
+/// that id (claude). None when the CLI can't, or the args pick a conversation themselves.
+pub fn with_session_args(
+    cli: AgentCli,
+    args: &[String],
+    id: &str,
+    saved: bool,
+) -> Option<Vec<String>> {
+    if picks_session(args) {
+        return None;
+    }
+    let flag = match (cli, saved) {
+        (AgentCli::Claude, true) => "--resume",
+        (AgentCli::Claude, false) => "--session-id",
+        (AgentCli::Codex, true) => "resume",
+        _ => return None,
+    };
+    Some(
+        [flag, id]
+            .iter()
+            .map(|s| s.to_string())
+            .chain(args.iter().cloned())
+            .collect(),
+    )
+}
+
 /// Codex falls back to the project's CLAUDE.md when there is no AGENTS.md
 /// (`project_doc_fallback_filenames`). A global `-c` override, so it goes before any
 /// subcommand and after `with_resume_args`, which reads a leading `-c` as claude's continue.
@@ -314,6 +361,33 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn a_pane_carries_on_its_own_conversation() {
+        let with = |cli, args: &[&str], saved| with_session_args(cli, &s(args), "id1", saved);
+        assert_eq!(
+            with(AgentCli::Claude, &["--model", "x"], true),
+            Some(s(&["--resume", "id1", "--model", "x"]))
+        );
+        assert_eq!(
+            with(AgentCli::Claude, &[], false),
+            Some(s(&["--session-id", "id1"]))
+        );
+        assert_eq!(
+            with(AgentCli::Codex, &["--search"], true),
+            Some(s(&["resume", "id1", "--search"]))
+        );
+        assert_eq!(with(AgentCli::Codex, &[], false), None);
+        assert_eq!(with(AgentCli::Gemini, &[], true), None);
+        for own in [
+            &["-c"][..],
+            &["--resume=abc"],
+            &["mcp", "list"],
+            &["-r", "x"],
+        ] {
+            assert_eq!(with(AgentCli::Claude, own, true), None, "{own:?}");
+        }
     }
 
     #[test]

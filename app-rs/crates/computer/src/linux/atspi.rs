@@ -31,7 +31,7 @@ const CELLS: i32 = 200;
 const VALUE_MAX: i32 = 2_000;
 
 const NO_ELEMENTS: &str = "This app doesn't describe its elements (no AT-SPI), so its password \
-    fields can't be told apart: Wraithgrid can't use it.";
+    fields can't be told apart: Beekumi can't use it.";
 
 const BUSY: &str = "The app doesn't answer: it is busy or hangs.";
 

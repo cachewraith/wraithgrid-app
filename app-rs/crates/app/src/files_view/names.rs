@@ -1,14 +1,14 @@
 //! New files and folders, renaming, and the way to the system's trash (#277): a line over the
 //! tree asks for the name, or whether to delete, and says why when it doesn't work.
 
+use beekumi_i18n::t;
 use std::path::PathBuf;
-use wraithgrid_i18n::t;
 
+use beekumi_files::{ops, place};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_files::{ops, place};
 
 use super::{FilesView, Spot};
 use crate::changes::ui::{self, z, Btn, Pal};

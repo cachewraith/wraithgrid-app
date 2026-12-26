@@ -8,15 +8,15 @@
 //! pane id has no dot.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
+use beekumi_chat::compose::{Quote, QUOTES_MAX};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::json;
-use wraithgrid_chat::compose::{Quote, QUOTES_MAX};
 
 use super::ChatView;
 use crate::a11y::A11y as _;
@@ -99,7 +99,7 @@ pub fn save_draft(dir: &Path, pane_id: &str, d: &Draft) {
         "quotes": d.quotes.iter().map(|q| json!({"text": q.text, "trimmed": q.trimmed})).collect::<Vec<_>>(),
     });
     if let Err(e) = write_atomic(&file, &data.to_string()) {
-        eprintln!("[wraithgrid] could not save the draft of {pane_id}: {e}");
+        eprintln!("[beekumi] could not save the draft of {pane_id}: {e}");
     }
 }
 
@@ -148,7 +148,7 @@ fn write_stash(dir: &Path, list: &[Stashed]) {
         .map(|s| json!({"id": s.id, "text": s.text, "at": s.at}))
         .collect();
     if let Err(e) = write_atomic(&file, &serde_json::Value::from(data).to_string()) {
-        eprintln!("[wraithgrid] could not save the stash: {e}");
+        eprintln!("[beekumi] could not save the stash: {e}");
     }
 }
 
@@ -289,7 +289,7 @@ impl ChatView {
                 self.drafts.stash = Some((read_stash(&self.views_dir), 0));
             }
         } else {
-            push_stash(&self.views_dir, &text, wraithgrid_usage::now_ms());
+            push_stash(&self.views_dir, &text, beekumi_usage::now_ms());
             self.x.history = Default::default();
             self.set_box(String::new(), None, window, cx);
         }
@@ -345,7 +345,7 @@ impl ChatView {
     pub(super) fn stash_menu(&self, max_h: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (list, at) = self.drafts.stash.as_ref()?;
         let theme = cx.theme().clone();
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let group = SharedString::from("stash-row");
         let rows = list.iter().enumerate().map(|(i, s)| {
             let (pick, del) = (s.id.clone(), s.id.clone());

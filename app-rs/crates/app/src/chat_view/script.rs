@@ -1,6 +1,6 @@
-//! Debug builds only: `WRAITHGRID_CHAT_SCRIPT` drives a chat for headless screenshots, as
+//! Debug builds only: `BEEKUMI_CHAT_SCRIPT` drives a chat for headless screenshots, as
 //! `seconds:command` steps split by `;` (e.g. `6:find=orders;7:next;9:files`), in the chat
-//! named by `WRAITHGRID_CHAT_SCRIPT_PANE` (every chat when unset). Commands: `find=<text>`,
+//! named by `BEEKUMI_CHAT_SCRIPT_PANE` (every chat when unset). Commands: `find=<text>`,
 //! `next`, `prev`, `continue=<account id>` (Continue as…), `type=<text>` (`+` for a space), `send=<text>`, `stash`, `save=pdf:<path>` (the chat
 //! saved as a document, `docx`/`md` too), `quote=<text>`, `files` (the last
 //! turn's files open), `viewdiff` (its View diff), `openfile=<path:line>`, `close-window`, `approve`, `deny`, `focus` (the box), `learn` ("Save what
@@ -15,9 +15,9 @@
 
 use std::time::Duration;
 
+use beekumi_chat::compose::Quote;
+use beekumi_chat::{ApprovalDecision, ChatItem};
 use gpui_kit::*;
-use wraithgrid_chat::compose::Quote;
-use wraithgrid_chat::{ApprovalDecision, ChatItem};
 
 use super::ChatView;
 
@@ -26,10 +26,10 @@ impl ChatView {
         if !cfg!(debug_assertions) {
             return;
         }
-        let Ok(script) = std::env::var("WRAITHGRID_CHAT_SCRIPT") else {
+        let Ok(script) = std::env::var("BEEKUMI_CHAT_SCRIPT") else {
             return;
         };
-        if std::env::var("WRAITHGRID_CHAT_SCRIPT_PANE").is_ok_and(|p| p != self.pane_id) {
+        if std::env::var("BEEKUMI_CHAT_SCRIPT_PANE").is_ok_and(|p| p != self.pane_id) {
             return;
         }
         let steps: Vec<(f64, String)> = script
@@ -142,7 +142,7 @@ impl ChatView {
             "close-window" => window.remove_window(),
             // A file named in the chat, clicked: `openfile=src/a.rs:12`.
             "openfile" => {
-                if let Some(target) = wraithgrid_files::link::target(arg) {
+                if let Some(target) = beekumi_files::link::target(arg) {
                     cx.emit(super::ChatViewEvent::OpenFile { target, near: None });
                 }
             }
@@ -177,7 +177,7 @@ impl ChatView {
             // The box's Saved menu; Enter in the `/` menu.
             "saved" => self.debug_saved_menu(),
             "pick" => self.accept_menu(window, cx),
-            _ => eprintln!("[wraithgrid] chat script: unknown step {cmd}"),
+            _ => eprintln!("[beekumi] chat script: unknown step {cmd}"),
         }
         cx.notify();
     }

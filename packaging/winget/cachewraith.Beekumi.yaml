@@ -1,7 +1,7 @@
 # winget version manifest. Submit the three files in this folder to microsoft/winget-pkgs under
-# manifests/c/cachewraith/Wraithgrid/<version>/ (wingetcreate can do it). Filled in by
+# manifests/c/cachewraith/Beekumi/<version>/ (wingetcreate can do it). Filled in by
 # scripts/update-packaging.sh.
-PackageIdentifier: cachewraith.Wraithgrid
+PackageIdentifier: cachewraith.Beekumi
 PackageVersion: 1.9.0
 DefaultLocale: en-US
 ManifestType: version

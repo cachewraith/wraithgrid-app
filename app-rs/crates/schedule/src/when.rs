@@ -4,12 +4,12 @@
 //! Every function takes the time zone, so the app passes `chrono::Local` and tests a fixed
 //! zone; local times resolve the way JavaScript's `Date` does (see [`local_ms`]).
 
+use beekumi_core::config::ScheduleWhen;
+use beekumi_i18n::{day, t, weekday};
 use chrono::{
     DateTime, Datelike, MappedLocalTime, NaiveDate, NaiveDateTime, Offset, TimeDelta, TimeZone,
     Timelike,
 };
-use wraithgrid_core::config::ScheduleWhen;
-use wraithgrid_i18n::{day, t, weekday};
 
 /// `TIME_PATTERN`: `HH:mm`, 00:00–23:59.
 pub fn is_time(s: &str) -> bool {

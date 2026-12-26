@@ -1,9 +1,9 @@
 //! The changed files one by one, for the Changes panel: the list, a commit of only the chosen
 //! ones, and one file's changes thrown away (port of the same part of `src/main/git.ts`).
 
+use beekumi_i18n::t;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use wraithgrid_i18n::t;
 
 use serde::{Deserialize, Serialize};
 

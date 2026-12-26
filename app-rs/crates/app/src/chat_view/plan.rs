@@ -3,13 +3,13 @@
 //! with Copy and Save; approving it is the approval bar over the box (Approve / Keep planning).
 
 use crate::tokens::cpx;
+use beekumi_chat::present::{tool_state, ToolState};
+use beekumi_chat::{ToolItem, ToolPreview};
+use beekumi_i18n::t;
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::present::{tool_state, ToolState};
-use wraithgrid_chat::{ToolItem, ToolPreview};
-use wraithgrid_i18n::t;
 
 use super::cards::CardHost as _;
 use super::ChatView;
@@ -91,7 +91,7 @@ pub fn plan_is_long(plan: &str) -> bool {
 
 /// `plan-<chat title>.md`; `plan.md` when the title leaves nothing.
 pub fn plan_file_name(title: &str) -> String {
-    let slug = wraithgrid_core::paths::slugify(title).replace('_', "-");
+    let slug = beekumi_core::paths::slugify(title).replace('_', "-");
     let mut out = String::new();
     for c in slug.chars() {
         if !(c == '-' && out.ends_with('-')) {
@@ -124,8 +124,8 @@ impl ChatView {
             .items
             .iter()
             .find_map(|i| match i {
-                wraithgrid_chat::ChatItem::User { text, .. } => Some(
-                    wraithgrid_chat::compose::split_quotes(text)
+                beekumi_chat::ChatItem::User { text, .. } => Some(
+                    beekumi_chat::compose::split_quotes(text)
                         .1
                         .split_whitespace()
                         .take(6)
@@ -344,8 +344,8 @@ impl ChatView {
 mod tests {
     use super::*;
     // `gpui_kit::*` has a `test` of its own.
+    use beekumi_chat::ToolKind;
     use core::prelude::v1::test;
-    use wraithgrid_chat::ToolKind;
 
     fn exit_plan(preview: &str) -> ToolItem {
         ToolItem {

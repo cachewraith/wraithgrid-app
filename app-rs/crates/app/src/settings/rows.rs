@@ -15,9 +15,9 @@ use super::{
     switch, z, Field, SettingsEvent, SettingsLink, SettingsView,
 };
 use crate::a11y::A11y as _;
-use wraithgrid_core::paths::{config_file_path, contract_home, current_user_data_dir, home_dir};
-use wraithgrid_core::types::*;
-use wraithgrid_i18n::{mark, t, tr};
+use beekumi_core::paths::{config_file_path, contract_home, current_user_data_dir, home_dir};
+use beekumi_core::types::*;
+use beekumi_i18n::{mark, t, tr};
 
 const PINS_MAX: usize = 20;
 const BACKUP_MAX: u64 = 256 * 1024;
@@ -616,26 +616,26 @@ impl SettingsView {
             }
             Hand::Cli => row(
                 t!("Command line"),
-                t!("Lets the wraithgrid command, and agents in your panes, list panes and chats, read them, send them messages, wait for them and open new ones. Allowing a tool stays with you, in the window. Only your user can connect; nothing listens on the network."),
+                t!("Lets the beekumi command, and agents in your panes, list panes and chats, read them, send them messages, wait for them and open new ones. Allowing a tool stays with you, in the window. Only your user can connect; nothing listens on the network."),
                 cx,
             )
             .child(switch(
                 "cli",
-                t!("Allow wraithgrid commands"),
+                t!("Allow beekumi commands"),
                 s.cli_access,
                 |s, v| s.cli_access = v,
                 cx,
             ))
             .child(hint_owned(
-                format!("wraithgrid list, read <pane or chat>, send <pane or chat> <text>, wait <pane or chat> --until idle, new, new --chat <text>, split <pane>, stop. {}", t!("Run wraithgrid help for details.")),
+                format!("beekumi list, read <pane or chat>, send <pane or chat> <text>, wait <pane or chat> --until idle, new, new --chat <text>, split <pane>, stop. {}", t!("Run beekumi help for details.")),
                 cx,
             ))
             .into_any_element(),
             Hand::Computer => {
-                let here = wraithgrid_computer::support::here();
+                let here = beekumi_computer::support::here();
                 row(
                     t!("Computer use"),
-                    t!("Agents in chats can ask to see and control another app on this computer: read its window, click, type and scroll. You allow each app by name, for one chat; access ends with the chat or a switch of account. Password managers, system settings, permission prompts, terminals, browsers and Wraithgrid itself are never allowed. A sign shows on the screen meanwhile, moving the mouse or typing interrupts it, and Ctrl+Alt+Esc stops it."),
+                    t!("Agents in chats can ask to see and control another app on this computer: read its window, click, type and scroll. You allow each app by name, for one chat; access ends with the chat or a switch of account. Password managers, system settings, permission prompts, terminals, browsers and Beekumi itself are never allowed. A sign shows on the screen meanwhile, moving the mouse or typing interrupts it, and Ctrl+Alt+Esc stops it."),
                     cx,
                 )
                 .when(here.is_ok() || s.computer_use, |d| {
@@ -659,7 +659,7 @@ impl SettingsView {
             Hand::Web => self.web_row(window, cx),
             Hand::Integrations => row(
                 t!("Issue trackers"),
-                t!("GitHub issues need nothing here: they are read through gh. Linear and Jira need a token you make there. It goes to your system keyring, or where there is none, to a file only your user account can read. It is sent only to that tracker, never to Wraithgrid's server, and is left out of exported settings."),
+                t!("GitHub issues need nothing here: they are read through gh. Linear and Jira need a token you make there. It goes to your system keyring, or where there is none, to a file only your user account can read. It is sent only to that tracker, never to Beekumi's server, and is left out of exported settings."),
                 cx,
             )
             .child(self.integrations.clone())
@@ -668,7 +668,7 @@ impl SettingsView {
                 self.bots.update(cx, |b, _| b.sync(&self.config));
                 row(
                     t!("Messengers"),
-                    t!("Write to a bot of your own, and a chat here works on it and answers there. Each conversation is one chat in the sidebar; when it is done, fails or waits for you, the bot says so, also when you went on with the chat here. This works while Wraithgrid runs, in the tray too. Messages, answers and files pass through the messenger's servers, where the company can read them: they are not end-to-end encrypted."),
+                    t!("Write to a bot of your own, and a chat here works on it and answers there. Each conversation is one chat in the sidebar; when it is done, fails or waits for you, the bot says so, also when you went on with the chat here. This works while Beekumi runs, in the tray too. Messages, answers and files pass through the messenger's servers, where the company can read them: they are not end-to-end encrypted."),
                     cx,
                 )
                 .child(self.bots.clone())
@@ -676,7 +676,7 @@ impl SettingsView {
             }
             Hand::Machines => row(
                 t!("Machines"),
-                t!("Run a workspace's panes on another computer over ssh: right-click the workspace, then Run on. Its agents keep running there when you disconnect or quit. The other computer needs Wraithgrid installed (wraithgrid on PATH) and ssh with a key or agent."),
+                t!("Run a workspace's panes on another computer over ssh: right-click the workspace, then Run on. Its agents keep running there when you disconnect or quit. The other computer needs Beekumi installed (beekumi on PATH) and ssh with a key or agent."),
                 cx,
             )
             .child(self.machines.clone())
@@ -798,7 +798,7 @@ impl SettingsView {
 
     pub(super) fn export(&mut self, cx: &mut Context<Self>) {
         let text = logic::export_settings(&self.config.settings);
-        let pick = cx.prompt_for_new_path(&home_dir(), Some("wraithgrid-settings.json"));
+        let pick = cx.prompt_for_new_path(&home_dir(), Some("beekumi-settings.json"));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = pick.await else {
                 return;
@@ -862,7 +862,7 @@ impl SettingsView {
 /// What "Copy details" puts on the clipboard.
 fn system_details() -> String {
     format!(
-        "Wraithgrid {}\n{} {}",
+        "Beekumi {}\n{} {}",
         crate::runtime::APP_VERSION,
         std::env::consts::OS,
         std::env::consts::ARCH

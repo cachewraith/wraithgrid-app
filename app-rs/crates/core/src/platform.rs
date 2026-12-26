@@ -2,10 +2,10 @@
 //! window chrome per desktop, shells, PATH lookups, the login-shell PATH probe and how a
 //! binary is started in a pty. Plain functions of (os, env) so they are testable anywhere.
 
+use beekumi_i18n::t;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::t;
 
 use crate::pane_env::Os;
 
@@ -373,7 +373,7 @@ pub fn check_binary(
 fn run_version(bin: &Path, os: Os, comspec: Option<&str>) -> Result<String, String> {
     let (file, args) =
         spawn_command_for(os, &bin.to_string_lossy(), &["--version".into()], comspec)?;
-    let mut cmd = wraithgrid_process::background(file);
+    let mut cmd = beekumi_process::background(file);
     match args {
         Args::List(a) => {
             cmd.args(a);
@@ -518,7 +518,7 @@ pub fn spawn_command_for(
 
 // ---- Login-shell environment --------------------------------------------------------
 
-pub const ENV_MARK: &str = "__WRAITHGRID_ENV__";
+pub const ENV_MARK: &str = "__BEEKUMI_ENV__";
 
 /// Pulls PATH out of the probe's output framed by markers (shell noise before or after is
 /// ignored): either `printenv PATH` (one line) or an `env -0` dump (NUL-separated).
@@ -571,8 +571,8 @@ pub fn login_probe_args(shell: &str) -> Vec<String> {
 
 /// Runs a probe with a timeout; its stdout, or '' on any failure.
 fn run_probe(file: &str, args: &[String], timeout: Duration) -> String {
-    let mut command = wraithgrid_process::background(file);
-    // Its own session: an interactive shell started under `wraithgrid &` would otherwise
+    let mut command = beekumi_process::background(file);
+    // Its own session: an interactive shell started under `beekumi &` would otherwise
     // reach for the terminal and get the whole process group, app included, stopped.
     #[cfg(unix)]
     // SAFETY: setsid is async-signal-safe and touches no memory of ours.
@@ -585,7 +585,7 @@ fn run_probe(file: &str, args: &[String], timeout: Duration) -> String {
     let child = command
         .args(args)
         // Lets a user's rc file skip slow setup, as with VSCODE_RESOLVING_ENVIRONMENT.
-        .env("WRAITHGRID_RESOLVING_ENVIRONMENT", "1")
+        .env("BEEKUMI_RESOLVING_ENVIRONMENT", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

@@ -2,10 +2,10 @@
 //! conversation, and a command refused for want of an approval), its args, its model list and
 //! its tool cards. (The `AGENT_CLI_SPECS` checks belong to the app, not here.)
 
+use beekumi_chat::agy::usage_of;
+use beekumi_chat::thread::{ChatItem, ChatStatus, ChatThread};
+use beekumi_chat::*;
 use serde_json::{json, Value};
-use wraithgrid_chat::agy::usage_of;
-use wraithgrid_chat::thread::{ChatItem, ChatStatus, ChatThread};
-use wraithgrid_chat::*;
 
 /// Real agy 1.4.4 output (tool list and home path taken out).
 fn load(name: &str) -> Vec<Value> {

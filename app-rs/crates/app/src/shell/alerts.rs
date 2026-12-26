@@ -4,15 +4,15 @@
 //! terminal agent that needs a sign-in (`notifyLogin`), a click on a notification showing its
 //! pane or the update (2.16 `sys/notify.rs`).
 
+use beekumi_i18n::t;
 use std::collections::{BTreeMap, HashSet};
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::t;
 
+use beekumi_chat::ChatStatus;
+use beekumi_core::prefs::{number, text};
+use beekumi_usage::auto_switch::peak_use;
+use beekumi_usage::model::AccountLimits;
 use gpui_kit::*;
-use wraithgrid_chat::ChatStatus;
-use wraithgrid_core::prefs::{number, text};
-use wraithgrid_usage::auto_switch::peak_use;
-use wraithgrid_usage::model::AccountLimits;
 
 use super::Shell;
 use crate::sounds::{self, NotifyKind, SoundEvent};
@@ -111,7 +111,7 @@ impl Shell {
     ) {
         let p = sounds::prefs(&self.config().settings.prefs);
         let warn_at = number(&p, "warnAt");
-        let at = wraithgrid_usage::now_ms();
+        let at = beekumi_usage::now_ms();
         let minutes = sounds::local_minutes();
         for (id, l) in next {
             let c = self.config();
@@ -179,7 +179,7 @@ pub(super) struct Notices {
     login: HashSet<String>,
     /// A notification clicked while there was no window: the pane to show once it opens.
     reveal: Option<String>,
-    /// A `wraithgrid://` link a launch brought while there was no window (links.rs).
+    /// A `beekumi://` link a launch brought while there was no window (links.rs).
     pub(super) link: Option<String>,
     /// Started in the tray (`startInTray`) and not opened yet: it stays with nothing running.
     pub(super) tray_waiting: bool,

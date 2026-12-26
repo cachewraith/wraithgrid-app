@@ -1,4 +1,4 @@
-//! The `/` menu in the chat box, ported from `src/renderer/lib/slash.ts`: Wraithgrid's own
+//! The `/` menu in the chat box, ported from `src/renderer/lib/slash.ts`: Beekumi's own
 //! commands, then the CLI's skills and commands (from its own list); the ones that only work in
 //! the CLI's screen are left out, as chats have no terminal view (#110). codex skills are named
 //! as `$name` instead, and also open from a `$` word (#96). An `@` word lists the project's
@@ -7,9 +7,9 @@
 //! Carets are byte offsets into the text (what a Rust text field holds); the TS used UTF-16
 //! indices. A caret inside a character is moved back to its start.
 
+use beekumi_i18n::t;
 use std::collections::HashSet;
 use std::sync::LazyLock;
-use wraithgrid_i18n::t;
 
 use regex::Regex;
 
@@ -41,7 +41,7 @@ impl SlashGroup {
     /// The group's heading in the menu.
     pub fn label(self) -> &'static str {
         match self {
-            SlashGroup::App => "Wraithgrid",
+            SlashGroup::App => "Beekumi",
             SlashGroup::Skill => t!("Skills and commands"),
             SlashGroup::Builtin => t!("Built in"),
             SlashGroup::Saved => "Saved",
@@ -107,7 +107,7 @@ fn app(name: &str, description: &str, aliases: &[&str]) -> SlashItem {
     }
 }
 
-/// Handled by Wraithgrid itself; the CLI's commands of the same name are hidden.
+/// Handled by Beekumi itself; the CLI's commands of the same name are hidden.
 pub fn app_commands() -> Vec<SlashItem> {
     vec![
         app(
@@ -328,7 +328,7 @@ pub fn rank_slash(items: &[SlashItem], query: &str, limit: usize) -> Vec<SlashIt
 }
 
 /// The `/` menu with the user's saved items in it (#279), under their own heading after
-/// Wraithgrid's for a bare `/`. They only add to it: a name some command has too ranks after that
+/// Beekumi's for a bare `/`. They only add to it: a name some command has too ranks after that
 /// command, and none is pushed off the end. A CLI that hasn't said what it has (qwen and agy
 /// never do) may know the name typed: `unlisted` says so, and `/name` itself then comes first.
 pub fn rank_with_saved(

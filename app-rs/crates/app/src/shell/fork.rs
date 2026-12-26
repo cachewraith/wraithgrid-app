@@ -2,11 +2,11 @@
 //! the conversation up to a reply as its view, a divider where its own begins, and a seed its
 //! first message carries; the original is not changed.
 
+use beekumi_chat::views::save_view;
+use beekumi_chat::{ChatItem, ChatThread, ItemLevel};
+use beekumi_core::types::PaneView;
+use beekumi_i18n::t;
 use gpui_kit::*;
-use wraithgrid_chat::views::save_view;
-use wraithgrid_chat::{ChatItem, ChatThread, ItemLevel};
-use wraithgrid_core::types::PaneView;
-use wraithgrid_i18n::t;
 
 use super::Shell;
 use crate::chat_view::{
@@ -79,7 +79,7 @@ impl Shell {
             ItemLevel::Divider,
             &fork_divider(
                 &title,
-                &wraithgrid_usage::format::local_hhmm(wraithgrid_usage::now_ms()),
+                &beekumi_usage::format::local_hhmm(beekumi_usage::now_ms()),
             ),
         );
         let seed = fork_seed(&items, FORK_SEED_HEADER);
@@ -87,13 +87,13 @@ impl Shell {
             self.select_workspace(ws_id.clone(), cx);
         }
         let id = self.add_pane(Some(ws_id), account, cwd, args, false, true, cx);
-        let views = wraithgrid_core::paths::current_user_data_dir().join("chats");
+        let views = beekumi_core::paths::current_user_data_dir().join("chats");
         let saved = with_seed_field(
             &thread.serialize(),
             Some(seed.as_str()).filter(|s| !s.is_empty()),
         );
         if let Err(e) = save_view(&views, &id, &saved) {
-            eprintln!("[wraithgrid] could not save the fork's view: {e}");
+            eprintln!("[beekumi] could not save the fork's view: {e}");
         }
         let fid = id.clone();
         self.update(cx, |c| {

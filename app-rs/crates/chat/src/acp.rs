@@ -11,9 +11,9 @@ pub mod clis;
 mod settings;
 pub mod tools;
 
+use beekumi_i18n::t;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use wraithgrid_i18n::t;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{json, Value};
@@ -171,8 +171,8 @@ impl AcpAdapter {
                 "protocolVersion": VERSION,
                 "clientCapabilities": caps,
                 "clientInfo": {
-                    "name": "wraithgrid",
-                    "title": "Wraithgrid",
+                    "name": "beekumi",
+                    "title": "Beekumi",
                     "version": "1",
                 },
             });
@@ -649,7 +649,7 @@ impl AcpAdapter {
             out.replies.push(json!({
                 "jsonrpc": "2.0",
                 "id": id,
-                "error": { "code": NO_METHOD, "message": "Not supported by Wraithgrid" }
+                "error": { "code": NO_METHOD, "message": "Not supported by Beekumi" }
             }));
             return;
         }

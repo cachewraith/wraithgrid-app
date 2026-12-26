@@ -11,9 +11,9 @@
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
+use beekumi_core::memory::{file_stem, normalize_folder};
+use beekumi_core::store::write_file_atomic;
 use serde::{Deserialize, Serialize};
-use wraithgrid_core::memory::{file_stem, normalize_folder};
-use wraithgrid_core::store::write_file_atomic;
 
 use crate::diff::{DiffFile, DiffLine, DiffLineKind, LineNos};
 use crate::runner::GitRunner;

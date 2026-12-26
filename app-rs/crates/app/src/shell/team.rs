@@ -3,16 +3,16 @@
 //! `team/<role>` worktree, or in the project folder) with their first message, laying the team
 //! out as a grid, and stopping it. Asks first when an agent may not run or is still working.
 
+use beekumi_i18n::t;
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
+use beekumi_chat::ItemLevel;
+use beekumi_core::config::{Pane, TeamAgent};
+use beekumi_core::layout::auto_grid;
+use beekumi_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
+use beekumi_core::types::{PaneView, TEAM_MAX};
+use beekumi_git::{add_worktree, GitCli, WorktreeFrom};
 use gpui_kit::*;
-use wraithgrid_chat::ItemLevel;
-use wraithgrid_core::config::{Pane, TeamAgent};
-use wraithgrid_core::layout::auto_grid;
-use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
-use wraithgrid_core::types::{PaneView, TEAM_MAX};
-use wraithgrid_git::{add_worktree, GitCli, WorktreeFrom};
 
 use super::team_dialog::{TeamAnswer, TeamAsk, TeamDialog, WarnRow};
 use super::{Modal, Shell};
@@ -152,7 +152,7 @@ impl Shell {
             .filter(|a| only.as_ref().is_none_or(|o| &a.id == o))
             .collect();
         let steps = plan_team(&team, &c.accounts, &ws.panes);
-        let warnings = team_warnings(&steps, &self.limits.read(), wraithgrid_usage::now_ms());
+        let warnings = team_warnings(&steps, &self.limits.read(), beekumi_usage::now_ms());
         if !force && !warnings.is_empty() {
             // A row per agent that may not run (`StartTeamDialog`).
             let rows: Vec<WarnRow> = warnings

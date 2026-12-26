@@ -13,7 +13,7 @@ import sys
 import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PANE = os.environ.get("WRAITHGRID_PANE", "none")
+PANE = os.environ.get("BEEKUMI_PANE", "none")
 SECRET = "hunter2"
 log = open(os.path.join(os.environ.get("FAKE_AGENT_DIR", "."), f"agent-{PANE}.log"), "a")
 lock = threading.Lock()
@@ -44,7 +44,7 @@ def answer(text):
 
 class Mcp:
     def __init__(self, config):
-        exe = json.load(open(config))["mcpServers"]["wraithgrid"]["command"]
+        exe = json.load(open(config))["mcpServers"]["beekumi"]["command"]
         self.p = subprocess.Popen([exe, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.n = 0
         self.ask("initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "fake"})
@@ -72,9 +72,9 @@ def ref(text, pattern):
 
 def fill_in(m):
     text, _, _ = m.tool("apps")
-    check("Wraithgrid itself is never allowed", re.search(r"wraithgrid.*never|never.*wraithgrid", text, re.I | re.S), text)
-    text, err, _ = m.tool("allow", app="wraithgrid")
-    check("asking for Wraithgrid is refused", err and "Wraithgrid itself" in text, text)
+    check("Beekumi itself is never allowed", re.search(r"beekumi.*never|never.*beekumi", text, re.I | re.S), text)
+    text, err, _ = m.tool("allow", app="beekumi")
+    check("asking for Beekumi is refused", err and "Beekumi itself" in text, text)
     text, err, _ = m.tool("allow", app="computer-form")
     check("the user allowed the form", not err, text)
     if err:

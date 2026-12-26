@@ -2,14 +2,14 @@
 //! empty: without it ⌘Q, ⌘H, ⌘M and ⌃⌘F do nothing, and Edit's items never reach the preview's
 //! web page. There is no ⌘W item: it would close the window with every pane in it.
 
+use beekumi_i18n::t;
 use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use gpui_kit::*;
-use wraithgrid_i18n::t;
 
 use crate::shell::Lead;
 
 gpui_kit::actions!(
-    wraithgrid,
+    beekumi,
     [
         AboutApp,
         HideApp,
@@ -24,14 +24,14 @@ gpui_kit::actions!(
 
 fn menus() -> Vec<Menu> {
     vec![
-        Menu::new("Wraithgrid").items([
-            MenuItem::action(t!("About Wraithgrid"), AboutApp),
+        Menu::new("Beekumi").items([
+            MenuItem::action(t!("About Beekumi"), AboutApp),
             MenuItem::separator(),
-            MenuItem::action(t!("Hide Wraithgrid"), HideApp),
+            MenuItem::action(t!("Hide Beekumi"), HideApp),
             MenuItem::action(t!("Hide Others"), HideOthers),
             MenuItem::action(t!("Show All"), ShowAll),
             MenuItem::separator(),
-            MenuItem::action(t!("Quit Wraithgrid"), QuitApp),
+            MenuItem::action(t!("Quit Beekumi"), QuitApp),
         ]),
         Menu::new(t!("Edit")).items([
             MenuItem::os_action("Undo", Undo, OsAction::Undo),

@@ -1,15 +1,15 @@
 //! Voice typing (#194; desktop-rs `ipc/voice.rs`), the app-wide side: one microphone and one
-//! speech model for every chat box. The engine is `wraithgrid-voice` (shared with the Tauri app:
-//! the model in `~/.wraithgrid/models`, Whisper on this computer). The recording's level, live
+//! speech model for every chat box. The engine is `beekumi-voice` (shared with the Tauri app:
+//! the model in `~/.beekumi/models`, Whisper on this computer). The recording's level, live
 //! words and time limit are kept here for the box that started it to read on its tick
 //! (`chat_view/voice.rs`); the blocking calls run on the background executor.
 
+use beekumi_i18n::t;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use wraithgrid_i18n::t;
 
+use beekumi_voice::{self as engine, Engine, Live, Recording};
 use gpui_kit::*;
-use wraithgrid_voice::{self as engine, Engine, Live, Recording};
 
 #[derive(Default)]
 pub struct VoiceHub {
@@ -158,7 +158,7 @@ impl VoiceHub {
         let hub = self.clone();
         let end = |hub: &Self, r: Result<(), String>| {
             if let Err(e) = &r {
-                eprintln!("wraithgrid: voice: {e}");
+                eprintln!("beekumi: voice: {e}");
             }
             *hub.failed.lock().unwrap() = r.err();
             hub.downloading.store(false, Ordering::SeqCst);

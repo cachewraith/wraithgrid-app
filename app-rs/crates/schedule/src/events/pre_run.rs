@@ -2,13 +2,13 @@
 //! in the project's folder. What happened reaches it as environment variables only; nothing of
 //! the event is ever put into the line.
 
+use beekumi_i18n::t;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
-use wraithgrid_core::preview::{shell_launch, DevServer, PreviewEvent};
+use beekumi_core::preview::{shell_launch, DevServer, PreviewEvent};
 
 pub const TIME_MAX: Duration = Duration::from_secs(2 * 60);
 
@@ -63,7 +63,7 @@ mod tests {
     fn go(command: &str, title: &str, limit: Duration) -> Result<(), String> {
         let dir = tempfile::tempdir().unwrap();
         let base = std::env::vars().collect();
-        let event = [("WRAITHGRID_EVENT_TITLE".to_string(), title.to_string())];
+        let event = [("BEEKUMI_EVENT_TITLE".to_string(), title.to_string())];
         run(command, dir.path(), &base, &event, limit)
     }
 
@@ -80,7 +80,7 @@ mod tests {
     #[test]
     fn a_title_is_a_value_and_never_runs() {
         let title = "$(touch pwned); `touch pwned`; touch pwned";
-        let line = format!("test \"$WRAITHGRID_EVENT_TITLE\" = '{title}' && test ! -e pwned");
+        let line = format!("test \"$BEEKUMI_EVENT_TITLE\" = '{title}' && test ! -e pwned");
         assert_eq!(go(&line, title, Duration::from_secs(20)), Ok(()));
     }
 }

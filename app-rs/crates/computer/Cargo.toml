@@ -1,5 +1,5 @@
 [package]
-name = "wraithgrid-computer"
+name = "beekumi-computer"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
@@ -7,9 +7,9 @@ publish.workspace = true
 description = "Computer use: an agent sees and controls the desktop apps the user allowed (#289)"
 
 [dependencies]
-wraithgrid-i18n = { path = "../i18n" }
+beekumi-i18n = { path = "../i18n" }
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
-wraithgrid-core = { path = "../core" }
+beekumi-core = { path = "../core" }
 
 # Both already in the lock through GPUI.
 [target.'cfg(target_os = "linux")'.dependencies]

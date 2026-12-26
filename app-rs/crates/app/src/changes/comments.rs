@@ -1,23 +1,23 @@
 //! Comments on diff lines (#272): the + beside a line and the lines chosen with it (by dragging
 //! or with the arrow keys), the comments under their lines, and the bar that puts them all in a
 //! chat's message box as one message. What a comment is, where its lines went and the message
-//! are `wraithgrid_git::comments`; this only draws and keeps the choice. They belong to the
+//! are `beekumi_git::comments`; this only draws and keeps the choice. They belong to the
 //! folder: a chat, its account or its CLI may change, the comments stay.
 
+use beekumi_i18n::t;
 use std::collections::HashMap;
-use wraithgrid_i18n::t;
 
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use wraithgrid_core::paths::{current_user_data_dir, home_dir};
-use wraithgrid_git::comments::{
+use beekumi_core::paths::{current_user_data_dir, home_dir};
+use beekumi_git::comments::{
     lines_label, load, message, on_side, pick, place_of, plain_path, save, spot, track, widen, At,
     Comment, Side, State, Track, View,
 };
-use wraithgrid_git::{DiffLineKind, GitCli};
+use beekumi_git::{DiffLineKind, GitCli};
 
 use super::diff::{push_card, FileView, Row, RowKind, SplitRow, Src};
 use super::ui::{self, z, Btn, Pal};
@@ -602,7 +602,7 @@ impl ChangesPanel {
             return;
         };
         let comment = Comment {
-            id: wraithgrid_core::ids::new_id("dc"),
+            id: beekumi_core::ids::new_id("dc"),
             at: view.at(s.side),
             path,
             start: picked.start,
@@ -1214,8 +1214,8 @@ impl Comments {
 mod tests {
     use super::super::diff::{file_card, FileView};
     use super::*;
+    use beekumi_git::parse_patch;
     use core::prelude::v1::test;
-    use wraithgrid_git::parse_patch;
 
     fn file() -> FileView {
         let patch = "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10,4 +10,5 @@\n one\n-old two\n-old three\n+new two\n+new three\n+new four\n five\n";

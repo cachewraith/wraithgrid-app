@@ -2,9 +2,9 @@
 //! token in the address, so no error here carries one: the network's own errors come down to
 //! `NoAnswer`, and what a server says is cleaned of the token (`text::scrub`).
 
+use beekumi_i18n::t;
 use std::sync::Arc;
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
 pub enum Body<'a> {
     None,
@@ -145,7 +145,7 @@ fn multipart(
     name: &str,
     bytes: &[u8],
 ) -> (String, Vec<u8>) {
-    let edge = format!("wraithgrid-{}", crate::text::random_id());
+    let edge = format!("beekumi-{}", crate::text::random_id());
     let mut out = Vec::with_capacity(bytes.len() + 512);
     for (k, v) in fields {
         out.extend_from_slice(
@@ -174,7 +174,7 @@ pub fn ureq_http(req: &Request) -> Result<Response, NoAnswer> {
         .http_status_as_error(false)
         .max_redirects(0)
         .https_only(!here)
-        .user_agent("Wraithgrid");
+        .user_agent("Beekumi");
     if here {
         config = config.proxy(None);
     }

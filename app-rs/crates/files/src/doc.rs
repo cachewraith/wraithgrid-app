@@ -2,12 +2,12 @@
 //! whether it changed on disk since, and saving it without ever writing over a change the user
 //! has not seen or through a link out of the project unasked.
 
+use beekumi_i18n::t;
 use std::fs;
 use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
-use wraithgrid_i18n::t;
 
 use crate::place;
 use crate::text::{self, Encoding, Format};
@@ -451,7 +451,7 @@ fn beside(path: &Path, before: &fs::Metadata) -> Option<(PathBuf, fs::File)> {
 
 /// What the file on disk (`theirs`) and the text here (`mine`) differ in, as git would write
 /// it: removed lines are only on disk, added ones only here.
-pub fn compare(theirs: &str, mine: &str, name: &str) -> Option<wraithgrid_git::DiffFile> {
+pub fn compare(theirs: &str, mine: &str, name: &str) -> Option<beekumi_git::DiffFile> {
     let diff = similar::TextDiff::configure()
         .timeout(std::time::Duration::from_secs(1))
         .diff_lines(theirs, mine);
@@ -463,7 +463,7 @@ pub fn compare(theirs: &str, mine: &str, name: &str) -> Option<wraithgrid_git::D
     if body.is_empty() {
         return None;
     }
-    wraithgrid_git::parse_patch(&format!("diff --git a/{name} b/{name}\n{body}"))
+    beekumi_git::parse_patch(&format!("diff --git a/{name} b/{name}\n{body}"))
         .into_iter()
         .next()
 }

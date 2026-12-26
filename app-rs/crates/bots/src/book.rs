@@ -8,13 +8,13 @@
 //! It is not config.json: who may drive this computer's agents must never travel in a settings
 //! export, and a settings import must never add someone.
 
+use beekumi_i18n::t;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
-use wraithgrid_i18n::t;
 
+use beekumi_core::store::write_file_atomic;
 use serde::{Deserialize, Serialize};
-use wraithgrid_core::store::write_file_atomic;
 
 use crate::text::line;
 use crate::{Button, Place, Press, Who};
@@ -200,7 +200,7 @@ pub(crate) struct Ask {
     /// What the message said, for when its buttons go.
     pub text: String,
     /// The agent's questions; empty: a tool approval.
-    pub questions: Vec<wraithgrid_chat::ChatQuestion>,
+    pub questions: Vec<beekumi_chat::ChatQuestion>,
     pub answers: Vec<(String, String)>,
 }
 
@@ -419,7 +419,7 @@ impl Book {
             t!("The bot\u{2019}s file is damaged. Disconnect it, then connect it again.")
         })?;
         if saved.v != 1 {
-            return Err(t!("A newer Wraithgrid wrote the bot\u{2019}s file. Update, or disconnect it and connect it again.").into());
+            return Err(t!("A newer Beekumi wrote the bot\u{2019}s file. Update, or disconnect it and connect it again.").into());
         }
         Ok(Some(Book::with(file, saved)))
     }

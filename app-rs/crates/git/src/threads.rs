@@ -3,8 +3,8 @@
 //! What the user typed and every id go in as `-f name=value` variables, never into the query,
 //! and never with `-F`, which would read a value like `@file` as a file.
 
+use beekumi_i18n::t;
 use std::path::Path;
-use wraithgrid_i18n::t;
 
 use serde_json::Value;
 

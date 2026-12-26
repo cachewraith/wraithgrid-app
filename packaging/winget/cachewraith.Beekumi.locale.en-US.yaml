@@ -1,9 +1,9 @@
-PackageIdentifier: cachewraith.Wraithgrid
+PackageIdentifier: cachewraith.Beekumi
 PackageVersion: 1.9.0
 PackageLocale: en-US
 Publisher: cachewraith
 PublisherUrl: https://github.com/cachewraith
-PackageName: Wraithgrid
+PackageName: Beekumi
 PackageUrl: https://github.com/cachewraith/wraithgrid
 License: MIT
 LicenseUrl: https://github.com/cachewraith/wraithgrid/blob/main/LICENSE

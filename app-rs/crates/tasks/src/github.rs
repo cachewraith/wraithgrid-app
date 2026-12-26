@@ -1,11 +1,11 @@
 //! GitHub issues in the common list, through the user's own `gh` (crates/git): no token is ever
 //! asked for or kept (DECISIONS, 2026-10-19).
 
+use beekumi_i18n::t;
 use std::path::{Path, PathBuf};
-use wraithgrid_i18n::t;
 
-use wraithgrid_core::task_link::{TaskLink, TaskSource};
-use wraithgrid_git::{
+use beekumi_core::task_link::{TaskLink, TaskSource};
+use beekumi_git::{
     issue_list, issue_set_closed, issue_view, issue_view_in, GhState, GitRunner, IssueRow,
     IssueView,
 };
@@ -167,8 +167,8 @@ impl<R: GitRunner + Send> Tracker for Github<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use beekumi_git::GitError;
     use std::sync::{Arc, Mutex};
-    use wraithgrid_git::GitError;
 
     #[derive(Clone, Default)]
     struct Fake(Arc<Mutex<Vec<String>>>);

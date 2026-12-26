@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use wraithgrid_i18n::Lang;
+use beekumi_i18n::Lang;
 
 use crate::update::{download, sha256_file, DownloadProgress};
 

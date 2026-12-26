@@ -10,24 +10,24 @@
 //! separate events (`OpenAccounts`, `PinFolders`, `PaletteCommand`, `CreateRemoteProject`).
 
 use crate::tokens::cpx;
+use beekumi_i18n::{t, tn};
 use std::time::Duration;
-use wraithgrid_i18n::{t, tn};
 
+use beekumi_core::agent_cli::AgentCli;
+use beekumi_core::args::{format_args, parse_args};
+use beekumi_core::config::Config;
+use beekumi_core::config::Pane;
+use beekumi_core::git_url::{normalize_clone_url, repo_label};
+use beekumi_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
+use beekumi_core::shortcuts::binding_hint;
+use beekumi_core::types::{PaneView, ShortcutId};
+use beekumi_git::{
+    add_worktree, clone_repo, repo_dir_name, valid_branch_name, GitCli, WorktreeFrom,
+};
 use gpui_kit::component::input::{self, Input, InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_core::agent_cli::AgentCli;
-use wraithgrid_core::args::{format_args, parse_args};
-use wraithgrid_core::config::Config;
-use wraithgrid_core::config::Pane;
-use wraithgrid_core::git_url::{normalize_clone_url, repo_label};
-use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
-use wraithgrid_core::shortcuts::binding_hint;
-use wraithgrid_core::types::{PaneView, ShortcutId};
-use wraithgrid_git::{
-    add_worktree, clone_repo, repo_dir_name, valid_branch_name, GitCli, WorktreeFrom,
-};
 
 use crate::a11y::A11y as _;
 use crate::folder_picker::Picking;
@@ -256,6 +256,8 @@ struct AccountChoice {
     cli: AgentCli,
     config_dir: String,
     signed_in: bool,
+    /// Its new panes can be chats, so there is a choice between the chat and the CLI.
+    chat: bool,
 }
 
 fn account_choices(config: &Config) -> Vec<AccountChoice> {
@@ -268,6 +270,7 @@ fn account_choices(config: &Config) -> Vec<AccountChoice> {
             cli: a.cli,
             config_dir: a.config_dir.clone(),
             signed_in: a.signed_in,
+            chat: a.signed_in && config.opens_chat(a.cli),
         })
         .collect()
 }
@@ -350,12 +353,12 @@ fn folder_button(
     } else {
         folder.trim()
     };
-    let (name, parent) = wraithgrid_core::folders::split_folder(shown);
+    let (name, parent) = beekumi_core::folders::split_folder(shown);
     np_folder(
         "np-folder",
         t!("Folder {shown}. Change", shown = shown),
         name,
-        wraithgrid_core::folders::middle_truncate(&parent, 48),
+        beekumi_core::folders::middle_truncate(&parent, 48),
         branch,
         bad,
         true,
@@ -462,7 +465,7 @@ fn check_folder<T: 'static>(
             .await;
         let f = folder.clone();
         let listed = cx
-            .background_spawn(async move { wraithgrid_core::folders::list_folder(&f, &home_dir()) })
+            .background_spawn(async move { beekumi_core::folders::list_folder(&f, &home_dir()) })
             .await;
         let check = match listed.result {
             Ok(l) => FolderCheck {
@@ -537,6 +540,8 @@ pub enum NewPaneEvent {
         account: Option<String>,
         cwd: String,
         args: Vec<String>,
+        /// A chat, else the CLI itself in a terminal.
+        chat: bool,
         /// The project's "Work on a new branch" to remember (#162); None from the Git menu.
         worktree_panes: Option<bool>,
     },
@@ -551,6 +556,8 @@ pub struct NewPaneDialog {
     account: Option<String>,
     /// "Open a plain shell instead".
     shell: bool,
+    /// "Open as": the CLI itself in a terminal, not a chat.
+    as_cli: bool,
     folder: Entity<InputState>,
     args: Entity<InputState>,
     /// Recent folders, home as `~`.
@@ -564,7 +571,7 @@ pub struct NewPaneDialog {
     /// Opened from the Git menu for a pane (`branchFrom`): not remembered for the project.
     branch_from: bool,
     /// Settings → Git: what a suggested branch starts with (`branchPrefix`) and where new
-    /// worktrees go (`worktreeFolder`, empty for `~/.wraithgrid/worktrees`).
+    /// worktrees go (`worktreeFolder`, empty for `~/.beekumi/worktrees`).
     branch_prefix: String,
     worktree_folder: String,
     /// The project runs on another machine: its folder is there, so nothing is checked here
@@ -684,6 +691,7 @@ impl NewPaneDialog {
             focus: ModalFocus::new(),
             accounts: account_choices(config),
             shell: config.accounts.is_empty(),
+            as_cli: !config.new_as_chat(),
             account,
             folder: folder_state,
             args: args_state,
@@ -728,6 +736,7 @@ impl NewPaneDialog {
             .filter(|id| config.account(id).is_some())
         {
             self.shell = false;
+            self.as_cli = pane.view == PaneView::Terminal;
             self.account = Some(id.clone());
         }
         let home = home_dir().to_string_lossy().into_owned();
@@ -797,6 +806,7 @@ impl NewPaneDialog {
         } else {
             self.account.clone()
         };
+        let chat = !self.as_cli;
         let worktree_panes = (!self.branch_from && !self.remote).then_some(self.worktree);
         if self.remote {
             // The folder is on the other machine: its host says if it is missing.
@@ -804,6 +814,7 @@ impl NewPaneDialog {
                 account,
                 cwd: folder,
                 args,
+                chat,
                 worktree_panes,
             });
         }
@@ -847,6 +858,7 @@ impl NewPaneDialog {
                         account,
                         cwd,
                         args,
+                        chat,
                         worktree_panes,
                     }),
                     Err(e) => this.fail(e, cx),
@@ -869,7 +881,7 @@ impl NewPaneDialog {
 
     /// `worktreeRootLabel`: the chosen worktree folder without a trailing slash, or the usual.
     fn worktree_root_label(&self) -> String {
-        wraithgrid_core::paths::worktree_root_label(&self.worktree_folder)
+        beekumi_core::paths::worktree_root_label(&self.worktree_folder)
     }
 
     /// What Start will run, as the Electron dialog shows it.
@@ -983,7 +995,7 @@ impl Render for NewPaneDialog {
             .enumerate()
             .map(|(i, f)| {
                 let folder = f.clone();
-                let (name, parent) = wraithgrid_core::folders::split_folder(f);
+                let (name, parent) = beekumi_core::folders::split_folder(f);
                 div()
                     .id(SharedString::from(format!("recent-{i}")))
                     .a11y_button(f.clone())
@@ -1003,7 +1015,7 @@ impl Render for NewPaneDialog {
                             .truncate()
                             .text_size(cpx(12.))
                             .text_color(theme.muted_foreground)
-                            .child(wraithgrid_core::folders::middle_truncate(&parent, 56)),
+                            .child(beekumi_core::folders::middle_truncate(&parent, 56)),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.set_folder(folder.clone(), window, cx);
@@ -1028,6 +1040,7 @@ impl Render for NewPaneDialog {
         .collect::<Vec<_>>()
         .join(" · ");
         let busy = self.busy;
+        let cli = self.chat_or_cli();
         // A branch of its own needs a git folder on this machine.
         let placed =
             !self.remote && (self.worktree || check.as_ref().is_some_and(|c| c.branch.is_some()));
@@ -1116,6 +1129,7 @@ impl Render for NewPaneDialog {
                     .child(label(t!("Account"), cx))
                     .child(accounts),
             )
+            .children(cli.map(|cli| self.view_option(cli, cx)))
             .child(folder_field)
             .when(placed, |d| d.child(self.place_option(cx)))
             .child(div().flex().child(more))
@@ -1159,6 +1173,8 @@ impl Render for NewPaneDialog {
                     "start",
                     if self.busy {
                         t!("Creating worktree…")
+                    } else if self.as_cli && cli.is_some() {
+                        t!("Open the CLI")
                     } else if !self.shell {
                         t!("Start chat")
                     } else {
@@ -1268,6 +1284,57 @@ impl NewPaneDialog {
                 .font_family(crate::terminal::mono(cx))
                 .child(self.will_run(cx)),
         )
+    }
+
+    /// The picked account's CLI, when it can be opened as a chat or as itself. A machine's
+    /// project only has terminals.
+    fn chat_or_cli(&self) -> Option<AgentCli> {
+        let id = self
+            .account
+            .as_ref()
+            .filter(|_| !self.shell && !self.remote)?;
+        let account = self.accounts.iter().find(|a| &a.id == id)?;
+        account.chat.then_some(account.cli)
+    }
+
+    /// "Open as": Beekumi's chat, or the CLI's own screen in a terminal.
+    fn view_option(&self, cli: AgentCli, cx: &mut Context<Self>) -> Div {
+        let on = self.as_cli;
+        let seg = |id: &'static str, text: String, as_cli: bool, cx: &mut Context<Self>| {
+            crate::settings::screen::seg_item(id, text, on == as_cli, cx).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.as_cli = as_cli;
+                    cx.notify();
+                },
+            ))
+        };
+        let name = cli.spec().provider_label;
+        div()
+            .flex()
+            .flex_col()
+            .gap(cpx(6.))
+            .child(label(t!("Open as"), cx))
+            .child(
+                div().flex().child(
+                    crate::settings::screen::seg_track(cx)
+                        .id("np-view")
+                        .role(Role::RadioGroup)
+                        .aria_label(t!("Open as"))
+                        .child(seg("np-chat", t!("Chat").into(), false, cx))
+                        .child(seg("np-cli", t!("{name} CLI", name = name), true, cx)),
+                ),
+            )
+            .child(hint(
+                if on {
+                    t!("{name}'s own screen, in a terminal tab.", name = name)
+                } else {
+                    t!(
+                        "Beekumi's view of the conversation, with {name} behind it.",
+                        name = name
+                    )
+                },
+                cx,
+            ))
     }
 
     /// Where the chat works: the folder itself, or a git worktree on a branch of its own
@@ -1432,7 +1499,7 @@ pub enum PaletteCommand {
     /// "Search in all chats…" (`dialogs/chat_search.rs`, #278).
     SearchChats,
     /// "Layout: 3×2 grid": the active project's panes into a preset (#227).
-    Layout(wraithgrid_core::layout::Preset),
+    Layout(beekumi_core::layout::Preset),
     /// "Run action: {name}": a project action in a new terminal (#226).
     RunAction {
         workspace: String,
@@ -1457,8 +1524,8 @@ pub enum PaletteCommand {
 }
 
 /// A preset's icon in `icons.tsx` (`PRESET_ICON`).
-pub(crate) fn preset_icon(p: wraithgrid_core::layout::Preset) -> &'static str {
-    use wraithgrid_core::layout::Preset;
+pub(crate) fn preset_icon(p: beekumi_core::layout::Preset) -> &'static str {
+    use beekumi_core::layout::Preset;
     match p {
         Preset::One => "Preset1",
         Preset::Two => "Preset2",
@@ -1619,7 +1686,7 @@ fn hint_for(action: &Does, keys: &[(ShortcutId, String)]) -> String {
 
 /// The active project's actions (`CommandPalette.tsx`): each opens a terminal in its folder that
 /// runs the command.
-fn action_items(ws: &wraithgrid_core::config::Workspace) -> Vec<Item> {
+fn action_items(ws: &beekumi_core::config::Workspace) -> Vec<Item> {
     ws.actions
         .iter()
         .map(|a| {
@@ -1796,7 +1863,7 @@ impl Palette {
             }
         }
         let dark = crate::theme::resolve(config, crate::theme::system_dark(window)).mode
-            == wraithgrid_themes::ThemeName::Dark;
+            == beekumi_themes::ThemeName::Dark;
         items.push(cmd(t!("New pane…"), Does::Run(PaletteAction::NewPane)));
         items.push(cmd(
             t!("New terminal"),
@@ -1887,7 +1954,7 @@ impl Palette {
             },
             Does::Command(PaletteCommand::SetTheme { dark: !dark }),
         ));
-        for p in wraithgrid_core::layout::Preset::ALL {
+        for p in beekumi_core::layout::Preset::ALL {
             items.push(cmd(
                 &t!("Layout: {label}", label = p.label()),
                 Does::Command(PaletteCommand::Layout(p)),
@@ -2494,11 +2561,11 @@ fn tied_line(names: &[String]) -> String {
     );
     match names.len() {
         1 => t!(
-            "{list} runs in this window, not in the background, and stops when Wraithgrid quits.",
+            "{list} runs in this window, not in the background, and stops when Beekumi quits.",
             list = list
         ),
         _ => t!(
-            "{list} run in this window, not in the background, and stop when Wraithgrid quits.",
+            "{list} run in this window, not in the background, and stop when Beekumi quits.",
             list = list
         ),
     }
@@ -2531,11 +2598,11 @@ impl Render for QuitDialog {
             }))
             .child(header(message, cx.listener(|_, _, _, cx| cx.emit(QuitEvent::Cancel)), cx))
             .child(div().text_size(rems(0.8125)).text_color(theme.muted_foreground).child(
-                t!("Keep them running in the background, and Wraithgrid shows them again, screen and all, next time it opens. Or stop them now."),
+                t!("Keep them running in the background, and Beekumi shows them again, screen and all, next time it opens. Or stop them now."),
             ))
             .when(!self.tied.is_empty(), |d| {
                 let why = if self.older {
-                    t!("The background host is from an older Wraithgrid: Stop agents and quit replaces it.")
+                    t!("The background host is from an older Beekumi: Stop agents and quit replaces it.")
                 } else {
                     ""
                 };
@@ -2604,7 +2671,7 @@ pub enum NewProjectEvent {
         folder: String,
         account: Option<String>,
         start_chat: bool,
-        /// A `wraithgrid://clone` link's question, for the first chat's box (never sent).
+        /// A `beekumi://clone` link's question, for the first chat's box (never sent).
         prompt: Option<String>,
     },
     /// The folder picker's pins changed: save them (`settings.pinnedFolders`).
@@ -2624,7 +2691,7 @@ pub struct CreateRemoteProject {
 
 /// New project (`NewProjectDialog.tsx`): a folder, a name (the folder's by default), the
 /// account its chats use, the machine it runs on, and whether to start a chat right away; or a
-/// Git repository to clone, filled in by a `wraithgrid://clone` link (#252).
+/// Git repository to clone, filled in by a `beekumi://clone` link (#252).
 pub struct NewProjectDialog {
     /// The chosen folder, set by the picker (`np-folder`); `last_folder` what was last seen.
     folder: Entity<InputState>,
@@ -2660,7 +2727,7 @@ pub struct NewProjectDialog {
 impl NewProjectDialog {
     pub fn new(config: &Config, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let folder = cx.new(|cx| InputState::new(window, cx).placeholder("~/code/my-project"));
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("e.g. wraithgrid")));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("e.g. beekumi")));
         let repo = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("https://github.com/owner/repo.git or owner/repo")
@@ -2756,11 +2823,11 @@ impl NewProjectDialog {
         cx.notify();
     }
 
-    /// Filled in from a `wraithgrid://clone` link: the repository, its branch and question.
+    /// Filled in from a `beekumi://clone` link: the repository, its branch and question.
     /// Nothing is cloned until Clone and create.
     pub fn fill_from_link(
         &mut self,
-        link: &wraithgrid_core::deep_link::CloneLink,
+        link: &beekumi_core::deep_link::CloneLink,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -2884,7 +2951,7 @@ impl NewProjectDialog {
         let base = if folder.is_empty() {
             String::new()
         } else {
-            wraithgrid_core::paths::base_name(&folder)
+            beekumi_core::paths::base_name(&folder)
         };
         let typed = self.name.read(cx).value().trim().to_string();
         if !base.is_empty() && (typed.is_empty() || typed == self.suggested) {
@@ -3060,7 +3127,7 @@ impl NewProjectDialog {
             dir,
             t!(
                 "in {dir}",
-                dir = wraithgrid_core::folders::middle_truncate(&parent, 48)
+                dir = beekumi_core::folders::middle_truncate(&parent, 48)
             ),
             None,
             false,
@@ -3898,9 +3965,9 @@ mod tests {
 
     #[test]
     fn each_project_action_is_a_run_row() {
-        let mut ws = wraithgrid_core::config::default_config().active().clone();
+        let mut ws = beekumi_core::config::default_config().active().clone();
         assert!(action_items(&ws).is_empty());
-        ws.actions.push(wraithgrid_core::config::ProjectAction {
+        ws.actions.push(beekumi_core::config::ProjectAction {
             id: "x1".into(),
             name: "Dev server".into(),
             command: "npm run dev".into(),
@@ -3977,16 +4044,16 @@ mod tests {
 
     #[test]
     fn fuzzy() {
-        assert!(super::fuzzy_match("WraithGrid · org-info", "grid org"));
-        assert!(!super::fuzzy_match("WraithGrid · org-info", "wgo"));
+        assert!(super::fuzzy_match("Beekumi · org-info", "kumi org"));
+        assert!(!super::fuzzy_match("Beekumi · org-info", "bko"));
         assert!(super::fuzzy_match("Close pane", "close p"));
-        // Words, not scattered letters: "site" isn't in "Wraithgrid Website" as a word part.
+        // Words, not scattered letters: "site" isn't in "Beekumi Website" as a word part.
         assert!(super::fuzzy_match(
             "Preview: open for Site test",
             "open for site"
         ));
         assert!(!super::fuzzy_match(
-            "Preview: open for Wraithgrid Website",
+            "Preview: open for Beekumi Website",
             "for site test"
         ));
         assert!(!super::fuzzy_match("shell", "zsh"));
@@ -3998,7 +4065,7 @@ mod tests {
         use chrono::TimeZone;
         let at = chrono::Utc.with_ymd_and_hms(2026, 11, 5, 9, 42, 0).unwrap();
         assert_eq!(super::suggest_branch(at), "task-1105-0942");
-        assert!(wraithgrid_git::valid_branch_name(&super::suggest_branch(
+        assert!(beekumi_git::valid_branch_name(&super::suggest_branch(
             chrono::Local::now()
         )));
     }
@@ -4012,7 +4079,7 @@ mod tests {
         assert_eq!(
             line(&["the side chat of “A”"]),
             "The side chat of “A” runs in this window, not in the background, and stops when \
-             Wraithgrid quits."
+             Beekumi quits."
         );
         assert!(line(&["“A”", "“B”"]).starts_with("“A” and “B” run in"));
         assert!(line(&["1", "2", "3", "4", "5"]).starts_with("1, 2, 3 and 2 more run in"));

@@ -1,24 +1,24 @@
 //! Editing in the Files tab (#277): saving in the file's own encoding and line ends, and what is
 //! asked first: a file that changed on disk meanwhile (reload, keep mine, compare), one that is
 //! gone, a link that leaves the project, a letter the encoding has no room for. Nothing on disk
-//! is written over without the user having seen it (`wraithgrid_files::doc::save` decides).
+//! is written over without the user having seen it (`beekumi_files::doc::save` decides).
 
+use beekumi_i18n::t;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
+use beekumi_files::doc::{self, OnDisk, Save, Saved, Then};
+use beekumi_files::drafts::{self, Draft};
+use beekumi_files::text::{self, Encoding};
+use beekumi_git::DiffLineKind;
 use gpui_kit::component::input::Rope;
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_files::doc::{self, OnDisk, Save, Saved, Then};
-use wraithgrid_files::drafts::{self, Draft};
-use wraithgrid_files::text::{self, Encoding};
-use wraithgrid_git::DiffLineKind;
 
 use super::{tab_of, Doc, FilesView, Kind, Shown, Spot, TextDoc, Views};
 use crate::changes::diff::FileView;
@@ -121,7 +121,7 @@ struct Restored(HashSet<PathBuf>);
 impl Global for Restored {}
 
 fn drafts_file() -> PathBuf {
-    wraithgrid_core::paths::current_user_data_dir().join("files-unsaved.json")
+    beekumi_core::paths::current_user_data_dir().join("files-unsaved.json")
 }
 
 /// Keeps what is not saved for the next run. Called as the app quits, so it waits for the disk.
@@ -157,7 +157,7 @@ fn write_drafts(ticket: u64, mut now: Vec<(PathBuf, Vec<Draft>)>) {
     now.retain(|(root, _)| written.get(root).is_none_or(|t| *t < ticket));
     written.extend(now.iter().map(|(root, _)| (root.clone(), ticket)));
     if let Err(e) = drafts::keep(&drafts_file(), now) {
-        eprintln!("[wraithgrid] unsaved files: {e}");
+        eprintln!("[beekumi] unsaved files: {e}");
     }
 }
 

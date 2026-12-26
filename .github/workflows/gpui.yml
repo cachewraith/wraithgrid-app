@@ -63,7 +63,7 @@ jobs:
       - name: The sample plugins install from the catalog
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
         shell: bash
-        run: cargo test -p wraithgrid-plugins --locked -- --ignored
+        run: cargo test -p beekumi-plugins --locked -- --ignored
       # On Windows the smoke test runs the built host over its named pipe with ConPTY panes.
       - name: Host (host-rs) fmt, clippy, test
         if: ${{ !cancelled() }}
@@ -102,13 +102,13 @@ jobs:
       - name: Build the host and the app
         run: |
           cargo build --release --locked --manifest-path host-rs/Cargo.toml
-          cargo build --release --locked --manifest-path app-rs/Cargo.toml -p wraithgrid
+          cargo build --release --locked --manifest-path app-rs/Cargo.toml -p beekumi
       # whisper.cpp (voice typing) must be the fixed x86-64 baseline (.cargo/config.toml), not the
       # runner's AVX-512: the only AVX-512 allowed is crc32fast's, run after a CPU check.
       - name: No AVX-512 from whisper.cpp
         shell: bash
         run: |
-          n=$(objdump -d --no-show-raw-insn app-rs/target/release/wraithgrid | grep -cE '%zmm[0-9]' || true)
+          n=$(objdump -d --no-show-raw-insn app-rs/target/release/beekumi | grep -cE '%zmm[0-9]' || true)
           echo "AVX-512 instructions in the app: $n"
           test "$n" -lt 100
       - name: Starts (headless, fresh profile)
@@ -116,8 +116,8 @@ jobs:
         run: |
           sudo apt-get install -y xvfb
           ud=$(mktemp -d)
-          WRAITHGRID_USER_DATA_DIR=$ud WRAITHGRID_SERVER_URL=http://127.0.0.1:9 \
-            LIBGL_ALWAYS_SOFTWARE=1 timeout 20 xvfb-run -a app-rs/target/release/wraithgrid \
+          BEEKUMI_USER_DATA_DIR=$ud BEEKUMI_SERVER_URL=http://127.0.0.1:9 \
+            LIBGL_ALWAYS_SOFTWARE=1 timeout 20 xvfb-run -a app-rs/target/release/beekumi \
             >start.log 2>&1 || true
           cat start.log
           ! grep -q panicked start.log
@@ -141,7 +141,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: inputs.release_tag == ''
         with:
-          name: wraithgrid-gpui-linux-packages
+          name: beekumi-gpui-linux-packages
           path: app-rs/target/dist/*
           retention-days: 14
 
@@ -162,7 +162,7 @@ jobs:
       - name: Build the host and the app
         run: |
           cargo build --release --locked --manifest-path host-rs/Cargo.toml
-          cargo build --release --locked --manifest-path app-rs/Cargo.toml -p wraithgrid
+          cargo build --release --locked --manifest-path app-rs/Cargo.toml -p beekumi
       - name: Package
         run: app-rs/packaging/windows/package.sh
       - name: Starts on a PC without the Visual C++ runtime
@@ -182,7 +182,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: inputs.release_tag == ''
         with:
-          name: wraithgrid-gpui-windows-package
+          name: beekumi-gpui-windows-package
           path: app-rs/target/dist/*
           retention-days: 14
 
@@ -201,7 +201,7 @@ jobs:
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           scripts/build-mac-host.sh
           for t in aarch64-apple-darwin x86_64-apple-darwin; do
-            cargo build --release --locked --manifest-path app-rs/Cargo.toml -p wraithgrid --target "$t"
+            cargo build --release --locked --manifest-path app-rs/Cargo.toml -p beekumi --target "$t"
           done
       - name: Package
         run: app-rs/packaging/macos/package.sh x64 arm64
@@ -219,6 +219,6 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: inputs.release_tag == ''
         with:
-          name: wraithgrid-gpui-macos-packages
+          name: beekumi-gpui-macos-packages
           path: app-rs/target/dist/*
           retention-days: 14

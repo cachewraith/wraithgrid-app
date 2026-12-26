@@ -1,5 +1,5 @@
 [package]
-name = "wraithgrid-voice"
+name = "beekumi-voice"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
@@ -10,9 +10,10 @@ publish.workspace = true
 # .cargo/config.toml keeps it off -march=native), and the model's download + hash check.
 
 [dependencies]
-wraithgrid-i18n = { path = "../i18n" }
+beekumi-home = { path = "../home" }
+beekumi-i18n = { path = "../i18n" }
 cpal = "=0.18.2"
 whisper-rs = "=0.16.0"
 ureq = { version = "=3.5.1", default-features = false, features = ["rustls"] }
 sha2 = "=0.11.1"
-wraithgrid-core = { path = "../core" }
+beekumi-core = { path = "../core" }

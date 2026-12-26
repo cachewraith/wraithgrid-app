@@ -3,12 +3,12 @@
 
 use std::path::Path;
 
+use beekumi_core::config::Pane;
+use beekumi_core::paths::{home_dir, resolve_user_path};
+use beekumi_core::types::PaneView;
+use beekumi_files::link::{self, Target};
+use beekumi_i18n::t;
 use gpui_kit::*;
-use wraithgrid_core::config::Pane;
-use wraithgrid_core::paths::{home_dir, resolve_user_path};
-use wraithgrid_core::types::PaneView;
-use wraithgrid_files::link::{self, Target};
-use wraithgrid_i18n::t;
 
 use super::Shell;
 use crate::changes::{ChangesPanel, PaneInfo, Prefs};
@@ -220,11 +220,7 @@ impl Shell {
             .unwrap_or(pane)
     }
 
-    pub(super) fn pane_info(
-        &self,
-        pane: &Pane,
-        ws: &wraithgrid_core::config::Workspace,
-    ) -> PaneInfo {
+    pub(super) fn pane_info(&self, pane: &Pane, ws: &beekumi_core::config::Workspace) -> PaneInfo {
         PaneInfo {
             id: pane.id.clone(),
             title: pane.title.clone(),

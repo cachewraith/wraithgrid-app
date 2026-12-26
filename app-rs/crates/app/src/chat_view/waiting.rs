@@ -5,14 +5,14 @@
 //! failed leaves the rest to the user. The rows share the `.cqueue` look with Send later.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{t, tn};
 use std::sync::Arc;
-use wraithgrid_i18n::{t, tn};
 
+use beekumi_chat::composer::{joins_turn, turn_failed, waits_its_turn};
+use beekumi_chat::live::Unsent;
+use beekumi_chat::{ChatImage, ChatThread};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::composer::{joins_turn, turn_failed, waits_its_turn};
-use wraithgrid_chat::live::Unsent;
-use wraithgrid_chat::{ChatImage, ChatThread};
 
 use super::ChatView;
 use crate::page::{btn, Btn};
@@ -292,7 +292,7 @@ impl ChatView {
 #[cfg(test)]
 mod tests {
     use super::{became_idle, WaitQueue};
-    use wraithgrid_chat::{ChatEvent, ChatThread, NoticeLevel};
+    use beekumi_chat::{ChatEvent, ChatThread, NoticeLevel};
 
     fn push(q: &mut WaitQueue, text: &str) {
         q.push(text.into(), Vec::new(), Vec::new());
@@ -388,7 +388,7 @@ mod tests {
 
     #[test]
     fn what_waits_is_the_same_in_another_window_and_the_users_when_an_image_is_gone() {
-        use wraithgrid_chat::live::Unsent;
+        use beekumi_chat::live::Unsent;
         let mut q = WaitQueue::default();
         q.push("a".into(), Vec::new(), vec!["x.rs".into()]);
         q.hold();

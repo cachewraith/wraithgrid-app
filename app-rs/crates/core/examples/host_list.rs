@@ -1,13 +1,13 @@
 //! Connects to the running host for the real user-data dir and lists its panes (read-only).
-//! `cargo run -p wraithgrid-core --example host_list`
+//! `cargo run -p beekumi-core --example host_list`
+use beekumi_core::host::client::*;
+use beekumi_core::host::paths::current_host_paths;
+use beekumi_core::host::protocol::ClientFrame;
 use std::sync::Arc;
 use std::time::Duration;
-use wraithgrid_core::host::client::*;
-use wraithgrid_core::host::paths::current_host_paths;
-use wraithgrid_core::host::protocol::ClientFrame;
 
 fn main() {
-    let user_data = wraithgrid_core::paths::current_user_data_dir();
+    let user_data = beekumi_core::paths::current_user_data_dir();
     let paths = current_host_paths(&user_data);
     println!(
         "user data: {}\nsocket: {} (exists: {})",

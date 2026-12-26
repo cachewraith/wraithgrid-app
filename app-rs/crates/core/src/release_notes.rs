@@ -4,8 +4,8 @@
 //! offline), the notes of every release a check found kept in userData/release-notes.json
 //! (capped) for after the update, and the version that ran last ("updated from").
 
+use beekumi_i18n::t;
 use std::path::Path;
-use wraithgrid_i18n::t;
 
 use regex::Regex;
 use serde_json::{json, Value};
@@ -420,10 +420,7 @@ pub fn notice_once(
         json!({ "lastNotified": latest.version }).to_string() + "\n",
     );
     Some((
-        t!(
-            "Wraithgrid {version} is available",
-            version = latest.version
-        ),
+        t!("Beekumi {version} is available", version = latest.version),
         t!(
             "You have {current}. Click to update from Settings.",
             current = current

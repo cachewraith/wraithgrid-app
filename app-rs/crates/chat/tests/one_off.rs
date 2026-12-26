@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use beekumi_chat::one_off::{ask, OneOffError};
+use beekumi_chat::*;
 use serde_json::{json, Value};
-use wraithgrid_chat::one_off::{ask, OneOffError};
-use wraithgrid_chat::*;
 
 /// One test at a time: a script being written while another test forks can't be run ("Text file
 /// busy").

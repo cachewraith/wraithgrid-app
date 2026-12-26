@@ -181,7 +181,7 @@ pub fn play(sound: &str, event: SoundEvent, volume: i64) {
     };
     std::thread::spawn(move || {
         let file = std::env::temp_dir().join(format!(
-            "wraithgrid-sound-{}-{:?}.wav",
+            "beekumi-sound-{}-{:?}.wav",
             std::process::id(),
             std::thread::current().id()
         ));
@@ -234,12 +234,12 @@ fn minutes(hhmm: &str) -> Option<u32> {
 
 /// The options with their defaults filled in (`parse_prefs`).
 pub fn prefs(raw: &Map<String, Value>) -> Map<String, Value> {
-    wraithgrid_core::prefs::parse_prefs(Some(&Value::Object(raw.clone())))
+    beekumi_core::prefs::parse_prefs(Some(&Value::Object(raw.clone())))
 }
 
 /// Inside the quiet hours (`now`: minutes since local midnight), which may cross midnight.
 pub fn is_quiet(p: &Map<String, Value>, now: u32) -> bool {
-    use wraithgrid_core::prefs::text;
+    use beekumi_core::prefs::text;
     let (Some(from), Some(to)) = (minutes(text(p, "quietFrom")), minutes(text(p, "quietTo")))
     else {
         return false;
@@ -263,7 +263,7 @@ pub fn may_notify(
     now: u32,
     window_focused: bool,
 ) -> bool {
-    use wraithgrid_core::prefs::flag;
+    use beekumi_core::prefs::flag;
     if !notify_panes {
         return false;
     }
@@ -287,7 +287,7 @@ pub fn may_notify(
 /// for an approval or nears its limit, while the window is in front; the kind's switch and the
 /// quiet hours count, "background only" and the popups' own switch don't.
 pub fn may_toast(kind: NotifyKind, p: &Map<String, Value>, now: u32, window_focused: bool) -> bool {
-    if !wraithgrid_core::prefs::flag(p, "inAppToasts") || !window_focused {
+    if !beekumi_core::prefs::flag(p, "inAppToasts") || !window_focused {
         return false;
     }
     if matches!(kind, NotifyKind::Scheduled | NotifyKind::Login) {
@@ -307,9 +307,7 @@ pub fn may_sound(kind: NotifyKind, notify_panes: bool, p: &Map<String, Value>, n
 /// Update alerts `notify`): only where its bar can't be seen (the window in the background),
 /// and never in the quiet hours. Once per version is the caller's (`notice_once`).
 pub fn may_notify_update(p: &Map<String, Value>, now: u32, window_focused: bool) -> bool {
-    wraithgrid_core::prefs::text(p, "updateAlerts") == "notify"
-        && !window_focused
-        && !is_quiet(p, now)
+    beekumi_core::prefs::text(p, "updateAlerts") == "notify" && !window_focused && !is_quiet(p, now)
 }
 
 /// `crossedLimit`: the reading went past `warn_at` percent.

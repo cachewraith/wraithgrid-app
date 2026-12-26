@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::tokens::{radius, FILL, FILL2, PRESS, R2, RAIL};
-use wraithgrid_i18n::t;
+use beekumi_i18n::t;
 
 /// The folded rail closed: no button of it is pointed at any more.
 pub(super) fn let_go() {

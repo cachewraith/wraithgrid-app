@@ -537,7 +537,7 @@ fn resolved(id: &str, built_in: bool, drawn: ThemeFile, palette: TerminalPalette
 }
 
 /// The active theme for the settings: reads the user's themes from `themes_dir`
-/// (~/.wraithgrid/themes, see `themes_root`) and resolves the one to draw.
+/// (~/.beekumi/themes, see `themes_root`) and resolves the one to draw.
 pub fn resolve_active_theme(
     settings: &ThemeSettings,
     system_dark: bool,

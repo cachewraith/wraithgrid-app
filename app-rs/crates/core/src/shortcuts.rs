@@ -8,7 +8,7 @@
 
 use crate::config::ShortcutSetting;
 use crate::types::{ShortcutId, ShortcutWhen};
-use wraithgrid_i18n::t;
+use beekumi_i18n::t;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {

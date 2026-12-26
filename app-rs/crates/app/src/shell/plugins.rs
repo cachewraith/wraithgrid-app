@@ -1,4 +1,4 @@
-//! Plugins in the window (#290, ADR 0007, `wraithgrid-plugins`): they are started here, told what
+//! Plugins in the window (#290, ADR 0007, `beekumi-plugins`): they are started here, told what
 //! the window shows (`World`) and what happens in it, and what one asks for is done here: a
 //! notice, a link, a text by the open chat's box. Each runs on a thread of its own; what it says
 //! comes as a job, between two frames.
@@ -8,22 +8,22 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use beekumi_chat::said::{said, SAID_MAX};
+use beekumi_chat::{views, ChatStatus, ChatThread};
+use beekumi_core::config::Config;
+use beekumi_core::paths::{
+    current_user_data_dir, home_dir, new_worktrees_root, resolve_user_path, worktrees_root,
+};
+use beekumi_core::types::PaneView;
+use beekumi_i18n::t;
+use beekumi_plugins::{
+    Chat, Desk, Entry, Event, Happened, Installed, Message, Node, Out, Plugins, Project, Source,
+    Tool, World,
+};
 use futures::channel::mpsc::{unbounded, UnboundedSender};
 use futures::StreamExt as _;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
-use wraithgrid_chat::said::{said, SAID_MAX};
-use wraithgrid_chat::{views, ChatStatus, ChatThread};
-use wraithgrid_core::config::Config;
-use wraithgrid_core::paths::{
-    current_user_data_dir, home_dir, new_worktrees_root, resolve_user_path, worktrees_root,
-};
-use wraithgrid_core::types::PaneView;
-use wraithgrid_i18n::t;
-use wraithgrid_plugins::{
-    Chat, Desk, Entry, Event, Happened, Installed, Message, Node, Out, Plugins, Project, Source,
-    Tool, World,
-};
 
 use super::{Modal, Shell};
 use crate::chat_view::plugins::PluginCommand;
@@ -156,6 +156,7 @@ fn never(c: &Config) -> Vec<PathBuf> {
         ".config/opencode",
         ".local/share/opencode",
         ".config/github-copilot",
+        ".beekumi",
         ".wraithgrid",
         ".ssh",
         ".gnupg",
@@ -177,7 +178,7 @@ fn never(c: &Config) -> Vec<PathBuf> {
     .collect();
     out.push(current_user_data_dir());
     out.extend((c.accounts.iter()).map(|a| resolve_user_path(&a.config_dir, &home)));
-    let vars = wraithgrid_core::agent_cli::config_dir_vars();
+    let vars = beekumi_core::agent_cli::config_dir_vars();
     out.extend((vars.iter()).filter_map(|v| std::env::var_os(v).map(PathBuf::from)));
     out.retain(|p| p.is_absolute() && *p != home);
     out
@@ -195,7 +196,7 @@ impl Shell {
     fn plugin_world(&self, cx: &App) -> World {
         let c = self.config();
         let home = home_dir();
-        let chosen = wraithgrid_core::prefs::text(&c.settings.prefs, "worktreeFolder");
+        let chosen = beekumi_core::prefs::text(&c.settings.prefs, "worktreeFolder");
         let mut open = vec![worktrees_root(&home)];
         open.extend(new_worktrees_root(&home, chosen).ok());
         open.dedup();
@@ -211,7 +212,7 @@ impl Shell {
         });
         World {
             app: crate::runtime::APP_VERSION.into(),
-            language: wraithgrid_i18n::lang().code().into(),
+            language: beekumi_i18n::lang().code().into(),
             dark: cx.theme().mode.is_dark(),
             projects: (c.workspaces.iter())
                 .map(|w| Project {
@@ -238,7 +239,7 @@ impl Shell {
             jobs,
             chats: data.join("chats"),
         });
-        let fetch = Box::new(wraithgrid_themes::ureq_fetch);
+        let fetch = Box::new(beekumi_themes::ureq_fetch);
         let plugins = Plugins::open(
             data.join("plugins"),
             crate::runtime::APP_VERSION,
@@ -314,7 +315,7 @@ impl Shell {
         let plugins = hub.read(cx).plugins.clone();
         let (before, now) = (plugins.world(), self.plugin_world(cx));
         let project = self.config().active_workspace.clone();
-        let at = wraithgrid_usage::now_ms();
+        let at = beekumi_usage::now_ms();
         let mut events = Vec::new();
         if hub.read(cx).project != project {
             events.push(Happened {
@@ -372,7 +373,7 @@ impl Shell {
             event,
             chat: Some(pane_id.to_string()),
             project: ws.id.clone(),
-            at: wraithgrid_usage::now_ms(),
+            at: beekumi_usage::now_ms(),
         };
         // It may read the answer: the saved view has it once it is written.
         let view = self.chats.get(pane_id);
@@ -569,7 +570,7 @@ fn take_themes(plugins: &Plugins) -> bool {
         t.theme.author = Some(plugin);
         t
     });
-    wraithgrid_themes::set_plugin_themes(named.collect())
+    beekumi_themes::set_plugin_themes(named.collect())
 }
 
 /// Whether a plugin comes from a folder on this computer.
@@ -580,18 +581,25 @@ pub fn is_local(p: &Installed) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{messages, never};
+    use beekumi_chat::ChatThread;
     use core::prelude::v1::test;
-    use wraithgrid_chat::ChatThread;
 
     #[test]
     fn account_folders_and_our_own_data_are_never_reached() {
-        let c = wraithgrid_core::config::default_config();
-        let home = wraithgrid_core::paths::home_dir();
+        let c = beekumi_core::config::default_config();
+        let home = beekumi_core::paths::home_dir();
         let all = never(&c);
-        for p in [".claude", ".codex", ".wraithgrid", ".ssh", ".gnupg"] {
+        for p in [
+            ".claude",
+            ".codex",
+            ".beekumi",
+            ".wraithgrid",
+            ".ssh",
+            ".gnupg",
+        ] {
             assert!(all.contains(&home.join(p)), "{p}");
         }
-        assert!(all.contains(&wraithgrid_core::paths::current_user_data_dir()));
+        assert!(all.contains(&beekumi_core::paths::current_user_data_dir()));
         assert!(!all.contains(&home));
     }
 
@@ -600,7 +608,7 @@ mod tests {
         let mut t = ChatThread::new();
         t.add_user_message("hello", 0, 1);
         t.add_notice(
-            wraithgrid_chat::ItemLevel::Info,
+            beekumi_chat::ItemLevel::Info,
             "Continued as work@example.com",
         );
         let all = messages(&t);

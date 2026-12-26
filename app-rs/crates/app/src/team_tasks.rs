@@ -2,11 +2,11 @@
 //! the coordinator is doing, and a plain row per task with its state. A row shows its agent's
 //! chat; a done one offers to merge its branch, which the user confirms.
 
+use beekumi_i18n::t;
+use beekumi_team::{Board, End, State, Task};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_i18n::t;
-use wraithgrid_team::{Board, End, State, Task};
 
 use crate::a11y::A11y as _;
 use crate::page::{btn, pal, section_head, z, Btn};
@@ -50,7 +50,7 @@ fn run_line(b: &Board) -> (String, bool) {
         Some(End::Finished) => (t!("Finished").into(), false),
         Some(End::Stopped) => (t!("Stopped").into(), false),
         Some(End::NoCoordinator) => (t!("Ended: {who}'s chat was closed", who = who), false),
-        Some(End::Quit) => (t!("Ended: Wraithgrid was closed").into(), false),
+        Some(End::Quit) => (t!("Ended: Beekumi was closed").into(), false),
         None if !b.trouble.is_empty() => (format!("{who}: {}", b.trouble), true),
         None if b.tasks.is_empty() => (t!("{who} is planning", who = who), false),
         None => (t!("{who} coordinates", who = who), false),
@@ -218,8 +218,8 @@ pub fn tasks_view(
 
 #[cfg(test)]
 mod tests {
+    use beekumi_team::{Board, End};
     use serde_json::json;
-    use wraithgrid_team::{Board, End};
 
     use super::{can_merge, note_of, run_line};
 

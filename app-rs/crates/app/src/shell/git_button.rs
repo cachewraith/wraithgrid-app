@@ -2,26 +2,26 @@
 //! (`store.ts`): the focused pane's branch and changed count, and its menu (Show changes,
 //! Commit… / Pull / Push asked in the Changes panel, Switch branch…, a new pane on a new or an
 //! existing branch); the pane header's branch chip; the palette's git commands; and, when the
-//! last pane on a Wraithgrid worktree closes, whether to remove its folder.
+//! last pane on a Beekumi worktree closes, whether to remove its folder.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{t, tn};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
-use wraithgrid_i18n::{t, tn};
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
-use wraithgrid_core::config::{Config, Pane, Workspace};
-use wraithgrid_core::paths::{
+use beekumi_core::config::{Config, Pane, Workspace};
+use beekumi_core::paths::{
     contract_home, home_dir, is_strictly_inside, resolve_user_path, worktree_root_label,
     worktrees_root,
 };
-use wraithgrid_core::types::{PaneView, ShortcutId};
-use wraithgrid_git::{
+use beekumi_core::types::{PaneView, ShortcutId};
+use beekumi_git::{
     check_worktree, git_status, is_own_worktree, remove_worktree, GitCli, GitStatus, WorktreeCheck,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
 
 use super::icons::{small, z, Glyph};
 use super::menu::MenuItem;
@@ -49,14 +49,13 @@ pub(super) enum MenuAction {
     OpenBranch,
 }
 
-/// A folder Wraithgrid made with "Work on a new branch" (saved home-relative).
+/// A folder Beekumi made with "Work on a new branch" (saved home-relative).
 fn is_worktree_cwd(cwd: &str) -> bool {
-    cwd.replace('\\', "/")
-        .starts_with("~/.wraithgrid/worktrees/")
+    beekumi_home::tail(&cwd.replace('\\', "/")).is_some_and(|t| t.starts_with("worktrees/"))
 }
 
 /// `maybeWorktreeCwd`: a folder that may be a worktree in the folder chosen in Settings,
-/// `<chosen>/<repo>/<branch>`; the dialog then asks git whether Wraithgrid made it.
+/// `<chosen>/<repo>/<branch>`; the dialog then asks git whether Beekumi made it.
 fn maybe_worktree_cwd(cwd: &str, chosen: &str, home: &str) -> bool {
     if chosen.trim().is_empty() {
         return false;
@@ -110,9 +109,9 @@ pub(super) fn merge_heads(
 }
 
 impl Shell {
-    /// Where new worktrees go (`worktreeFolder`; empty for ~/.wraithgrid/worktrees).
+    /// Where new worktrees go (`worktreeFolder`; empty for ~/.beekumi/worktrees).
     pub(super) fn worktree_folder(&self) -> String {
-        wraithgrid_core::prefs::text(&self.config().settings.prefs, "worktreeFolder").to_string()
+        beekumi_core::prefs::text(&self.config().settings.prefs, "worktreeFolder").to_string()
     }
 
     pub(super) fn pane_by_id(&self, id: &str) -> Option<(&Workspace, &Pane)> {
@@ -458,7 +457,7 @@ impl Shell {
         let running = self.states.get(&pane_id).is_some_and(|s| s == "running")
             || matches!(
                 self.chat_states.get(&pane_id),
-                Some(wraithgrid_chat::ChatStatus::Running)
+                Some(beekumi_chat::ChatStatus::Running)
             );
         let dir = resolve_user_path(&cwd, &home_dir());
         let chosen = self.worktree_folder();
@@ -597,7 +596,7 @@ impl Shell {
             .map(|(_, p)| (p.cwd.clone(), p.title.clone()))
     }
 
-    /// The last pane on a Wraithgrid worktree closed (`closePane`): Settings → "When the last
+    /// The last pane on a Beekumi worktree closed (`closePane`): Settings → "When the last
     /// chat on a worktree closes" (`worktreeOnDelete`) keeps the folder, asks, or removes it
     /// when everything in it is committed (else it asks; git is never forced). A removed one
     /// is forgotten. True when the folder may go, so closing offers no Undo.
@@ -621,7 +620,7 @@ impl Shell {
         // One in the folder chosen in Settings may be the user's own: git says whether it is ours.
         let home = home_dir().to_string_lossy().into_owned();
         let maybe = known || maybe_worktree_cwd(&cwd, &self.worktree_folder(), &home);
-        let on_delete = wraithgrid_core::prefs::text(&c.settings.prefs, "worktreeOnDelete");
+        let on_delete = beekumi_core::prefs::text(&c.settings.prefs, "worktreeOnDelete");
         let ask = on_delete != "remove";
         if used || !maybe || on_delete == "keep" {
             return false;
@@ -692,7 +691,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// Debug builds: `WRAITHGRID_OPEN=git-menu|git-branches|git-open|git-new-pane|git-commit|
+    /// Debug builds: `BEEKUMI_OPEN=git-menu|git-branches|git-open|git-new-pane|git-commit|
     /// git-push` opens that part of the Git flow once the first git poll is in.
     pub(super) fn open_git_from_env(
         &mut self,
@@ -739,7 +738,7 @@ pub(super) enum RemoveWorktreeEvent {
     Removed,
 }
 
-/// Asked after closing the last pane on a Wraithgrid worktree (`RemoveWorktreeDialog.tsx`):
+/// Asked after closing the last pane on a Beekumi worktree (`RemoveWorktreeDialog.tsx`):
 /// keep its folder, or remove it. The branch and its commits always stay; uncommitted files are
 /// named before they are lost.
 pub(super) struct RemoveWorktreeDialog {
@@ -751,8 +750,8 @@ pub(super) struct RemoveWorktreeDialog {
     busy: bool,
 }
 
-/// A Wraithgrid worktree folder: its real path under ~/.wraithgrid/worktrees, or one made in the
-/// folder chosen in Settings (its git dir says Wraithgrid made it), else None. The path goes to
+/// A Beekumi worktree folder: its real path under ~/.beekumi/worktrees, or one made in the
+/// folder chosen in Settings (its git dir says Beekumi made it), else None. The path goes to
 /// git, so dunce keeps it plain on Windows (git cannot use std's \\?\C:\ form).
 fn own_worktree(cwd: &str) -> Option<PathBuf> {
     let home = home_dir();
@@ -768,7 +767,7 @@ impl RemoveWorktreeDialog {
         cx.spawn(async move |this, cx| {
             let check = cx
                 .background_spawn(async move {
-                    let dir = own_worktree(&folder).ok_or(t!("Not a Wraithgrid worktree."))?;
+                    let dir = own_worktree(&folder).ok_or(t!("Not a Beekumi worktree."))?;
                     check_worktree(&GitCli::default(), &dir).map(|c| (dir, c))
                 })
                 .await;
@@ -950,9 +949,9 @@ impl Render for RemoveWorktreeDialog {
 mod tests {
     #[test]
     fn heads_of_other_projects_stay_until_their_folder_leaves_the_config() {
+        use beekumi_git::GitStatus;
         use std::collections::HashMap;
-        use wraithgrid_git::GitStatus;
-        let mut config = wraithgrid_core::config::default_config();
+        let mut config = beekumi_core::config::default_config();
         let mut ws = config.workspaces[0].clone();
         ws.panes = ["/a", "/b"]
             .map(|cwd| {
@@ -979,13 +978,11 @@ mod tests {
     }
 
     #[test]
-    fn only_folders_under_the_worktrees_root_count_as_wraithgrid_worktrees() {
-        assert!(super::is_worktree_cwd("~/.wraithgrid/worktrees/api/feat-x"));
-        assert!(super::is_worktree_cwd("~\\.wraithgrid\\worktrees\\api\\x"));
+    fn only_folders_under_the_worktrees_root_count_as_beekumi_worktrees() {
+        assert!(super::is_worktree_cwd("~/.beekumi/worktrees/api/feat-x"));
+        assert!(super::is_worktree_cwd("~\\.beekumi\\worktrees\\api\\x"));
         assert!(!super::is_worktree_cwd("~/code/api"));
-        assert!(!super::is_worktree_cwd(
-            "/home/a/.wraithgrid/worktrees/api/x"
-        ));
+        assert!(!super::is_worktree_cwd("/home/a/.beekumi/worktrees/api/x"));
     }
 
     #[test]

@@ -1,24 +1,25 @@
-//! Tokens the user gives Wraithgrid for other services (#276: Linear and Jira; #288: bots), the
+//! Tokens the user gives Beekumi for other services (#276: Linear and Jira; #288: bots), the
 //! first third-party secrets the app keeps. Each is kept under a name in the system keyring
 //! (Secret Service, macOS Keychain, Windows Credential Manager); where there is none, in a file
 //! only the user can read (`<userData>/secrets/<name>`, 0600), and the settings page says so
 //! (`Place`). A secret is never in config.json, a settings export, a log or a `Debug` print, and
-//! never goes to Wraithgrid's server: only this crate writes it down.
+//! never goes to Beekumi's server: only this crate writes it down.
 //!
 //! Every call may wait on the system (even on its "unlock your keyring" dialog): never call it
 //! on the UI thread.
 
+use beekumi_i18n::t;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
-use wraithgrid_i18n::t;
 
 mod keyring;
 
 /// Windows Credential Manager takes 2560 bytes; the tokens we keep are far shorter.
 pub const SECRET_MAX: usize = 2048;
 /// The keyring's service name; the entry's own name is beside it.
-const SERVICE: &str = "wraithgrid";
+const SERVICE: &str = "beekumi";
+const OLD_SERVICE: &str = "wraithgrid";
 const DIR: &str = "secrets";
 
 /// A token. It has no `Display` and no `Serialize`, and its `Debug` shows nothing of it.
@@ -67,7 +68,7 @@ impl Place {
     pub fn words(self) -> &'static str {
         match self {
             Place::Keyring => t!("The token is in your system keyring."),
-            Place::File => t!("No system keyring was used: the token is in a file only your user account can read, in Wraithgrid\u{2019}s data folder."),
+            Place::File => t!("No system keyring was used: the token is in a file only your user account can read, in Beekumi\u{2019}s data folder."),
         }
     }
 }
@@ -95,11 +96,11 @@ pub struct Store {
 }
 
 impl Store {
-    /// The store of this process's user-data folder. A folder set by `WRAITHGRID_USER_DATA_DIR`
+    /// The store of this process's user-data folder. A folder set by `BEEKUMI_USER_DATA_DIR`
     /// (a test copy) never meets the user's real keyring: its secrets are files.
     pub fn open() -> Store {
-        let dir = wraithgrid_core::paths::current_user_data_dir();
-        let own = std::env::var_os("WRAITHGRID_USER_DATA_DIR").is_some_and(|v| !v.is_empty());
+        let dir = beekumi_core::paths::current_user_data_dir();
+        let own = std::env::var_os("BEEKUMI_USER_DATA_DIR").is_some_and(|v| !v.is_empty());
         if own {
             Store::with(&dir, None)
         } else {
@@ -198,7 +199,7 @@ impl Store {
             dir.mode(0o700);
         }
         dir.create(&self.dir)
-            .and_then(|()| wraithgrid_core::store::write_file_atomic(file, secret.expose()))
+            .and_then(|()| beekumi_core::store::write_file_atomic(file, secret.expose()))
             .map_err(|e| t!("Could not save the token ({e}).", e = e))
     }
 }

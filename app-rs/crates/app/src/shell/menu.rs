@@ -4,8 +4,8 @@
 //! Enter picks, Esc or Tab closes; then the keyboard goes back to the focused pane.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::rc::Rc;
-use wraithgrid_i18n::t;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

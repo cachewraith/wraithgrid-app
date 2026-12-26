@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use wraithgrid_core::config::is_id;
-use wraithgrid_core::store::write_file_atomic;
+use beekumi_core::config::is_id;
+use beekumi_core::store::write_file_atomic;
 
 use crate::board::Board;
 

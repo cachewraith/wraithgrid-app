@@ -21,4 +21,5 @@ pub use remote_bin::{
 pub use spec::{parse_spawn_spec, spawn_spec_json};
 pub use ssh::{
     ssh_args, ssh_config_hosts, ssh_program, SshLink, SshRun, SshRunner, StderrTail, SystemSsh,
+    HOST_STDIO,
 };

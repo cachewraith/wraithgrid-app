@@ -1,6 +1,6 @@
-//! Tools Wraithgrid offers the agents it runs (#281): actions in the app itself, like using the
-//! project's preview page. Two ways in, one call: `wraithgrid mcp`, an MCP server a CLI starts
-//! for its own process (`register.rs`), and `wraithgrid <set> <action>` for the CLIs without one
+//! Tools Beekumi offers the agents it runs (#281): actions in the app itself, like using the
+//! project's preview page. Two ways in, one call: `beekumi mcp`, an MCP server a CLI starts
+//! for its own process (`register.rs`), and `beekumi <set> <action>` for the CLIs without one
 //! (`client.rs`). Both pass the call through the background host as an `ask` named [`ASK_NAME`];
 //! the window checks who asks (`access.rs`), then does it.
 //!
@@ -22,8 +22,10 @@ use serde_json::{json, Map, Value};
 /// The `ask` a tool call goes to the window as.
 pub const ASK_NAME: &str = "agentTool";
 /// The pane a process runs in, and the secret that proves it (`key.rs`).
-pub const PANE_VAR: &str = "WRAITHGRID_PANE";
-pub const KEY_VAR: &str = "WRAITHGRID_TOOL_KEY";
+pub const PANE_VAR: &str = "BEEKUMI_PANE";
+/// Set beside it: scripts written while the app was called Wraithgrid.
+pub const OLD_PANE_VAR: &str = "WRAITHGRID_PANE";
+pub const KEY_VAR: &str = "BEEKUMI_TOOL_KEY";
 /// The set the MCP server asks for the names of the sets that are on for its pane.
 pub const META_SET: &str = "tools";
 
@@ -39,7 +41,7 @@ pub struct Tool {
 
 /// A group of tools the user turns on together.
 pub struct ToolSet {
-    /// In the tools' MCP names (`preview_click`) and on the command line (`wraithgrid preview`).
+    /// In the tools' MCP names (`preview_click`) and on the command line (`beekumi preview`).
     pub id: &'static str,
     pub tools: &'static [Tool],
     /// The command line's words as (tool, arguments, file to write a picture to).
@@ -47,7 +49,7 @@ pub struct ToolSet {
     pub cli_help: &'static str,
 }
 
-/// What `wraithgrid <set> …` asks for.
+/// What `beekumi <set> …` asks for.
 #[derive(Debug, PartialEq)]
 pub struct CliCall {
     pub tool: String,
@@ -146,7 +148,7 @@ impl ToolReply {
         if v["ok"] != json!(true) {
             let error = s(v, "error");
             return ToolReply::fail(if error.is_empty() {
-                "Wraithgrid refused it.".into()
+                "Beekumi refused it.".into()
             } else {
                 error
             });

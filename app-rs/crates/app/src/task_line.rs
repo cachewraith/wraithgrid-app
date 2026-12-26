@@ -4,15 +4,15 @@
 //! on under another account or CLI.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::path::PathBuf;
-use wraithgrid_i18n::t;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use wraithgrid_core::task_link::{TaskLink, TaskSource};
-use wraithgrid_git::GitCli;
-use wraithgrid_tasks::{Fail, Github, Integrations, Move, Stage, Status, Tracker};
+use beekumi_core::task_link::{TaskLink, TaskSource};
+use beekumi_git::GitCli;
+use beekumi_tasks::{Fail, Github, Integrations, Move, Stage, Status, Tracker};
 
 use crate::a11y::A11y as _;
 use crate::page::{pal, z};

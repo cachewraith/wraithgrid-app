@@ -1,16 +1,16 @@
 //! Wire format between the pty host and its clients: newline-delimited JSON. The host is
 //! `host-rs`. The chat frames of version 2 are in chats.rs.
 
+use beekumi_i18n::{mark, t};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use wraithgrid_i18n::{mark, t};
 
 /// Bump on any change a client of the previous version would not understand.
 pub const PROTOCOL_VERSION: i64 = 2;
 /// What the user is told where an older host can't do something: run a chat (ADR 0006), or pass
 /// on what an agent asks the window (ADR 0008).
 pub const OLDER_HOST: &str = mark!(
-    "The background host is from an older Wraithgrid. Quit Wraithgrid, \
+    "The background host is from an older Beekumi. Quit Beekumi, \
      stopping its agents, and open it again."
 );
 /// An older version with the same pane frames, but no chats (ADR 0006).

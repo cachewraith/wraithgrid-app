@@ -3,20 +3,20 @@
 //! before the CLI gets it; opened again it first reads what came meanwhile, and only then
 //! takes anything from the user, says the turn ended or lets the next message go.
 
+use beekumi_i18n::{mark, tr};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::{mark, tr};
 
+use beekumi_chat::hosted::{chat_of, Checkpoint, Joined};
+use beekumi_chat::live::{with_live, Restored, Unsent};
+use beekumi_chat::views::save_view;
+use beekumi_chat::{
+    chat_adapter_for, interrupted_events, now_ms, ChatEvent, ChatItem, ChatLaunch, ChatSession,
+};
 use futures::channel::{mpsc, oneshot};
 use futures::StreamExt as _;
 use gpui_kit::*;
 use serde_json::Value;
-use wraithgrid_chat::hosted::{chat_of, Checkpoint, Joined};
-use wraithgrid_chat::live::{with_live, Restored, Unsent};
-use wraithgrid_chat::views::save_view;
-use wraithgrid_chat::{
-    chat_adapter_for, interrupted_events, now_ms, ChatEvent, ChatItem, ChatLaunch, ChatSession,
-};
 
 use super::waiting::WaitQueue;
 use super::{ChatView, ChatViewEvent};
@@ -26,8 +26,7 @@ const BATCH: usize = 200;
 /// While an answer streams the view is saved this often: the host keeps every line since.
 const STREAM_SAVE: Duration = Duration::from_secs(10);
 
-const CUT_OFF: &str =
-    mark!("The agent was stopped while Wraithgrid was closed, before it finished.");
+const CUT_OFF: &str = mark!("The agent was stopped while Beekumi was closed, before it finished.");
 
 type Waits = Vec<Box<dyn FnOnce() + Send>>;
 
@@ -118,7 +117,7 @@ impl ChatView {
             return false;
         };
         // Only to list models with; the CLI itself runs.
-        let program = wraithgrid_core::agent_cli::AgentCli::parse(&self.setup.cli)
+        let program = beekumi_core::agent_cli::AgentCli::parse(&self.setup.cli)
             .and_then(|c| crate::runtime::chat_program(c, &mut self.setup.env).ok());
         let launch = program.map(|p| {
             let mut l = ChatLaunch::new(p, self.setup.cwd.clone());
@@ -149,7 +148,7 @@ impl ChatView {
     pub(super) fn open_session(
         &mut self,
         launch: ChatLaunch,
-        adapter: Box<dyn wraithgrid_chat::ChatAdapter>,
+        adapter: Box<dyn beekumi_chat::ChatAdapter>,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         self.hosted.last_sent = None;
@@ -353,7 +352,7 @@ impl ChatView {
     pub(super) fn keep_waiting(
         &mut self,
         text: String,
-        images: Vec<(wraithgrid_chat::ChatImage, std::sync::Arc<Image>)>,
+        images: Vec<(beekumi_chat::ChatImage, std::sync::Arc<Image>)>,
         files: Vec<String>,
         cx: &mut Context<Self>,
     ) {
@@ -363,7 +362,7 @@ impl ChatView {
             self.hosted.typed.push(id);
         }
         self.save();
-        let dir = wraithgrid_chat::views::attachments_dir(&self.views_dir, &self.pane_id);
+        let dir = beekumi_chat::views::attachments_dir(&self.views_dir, &self.pane_id);
         let Some(dir) = dir.filter(|_| !copies.is_empty()) else {
             return;
         };
@@ -371,7 +370,7 @@ impl ChatView {
             let copies = cx
                 .background_executor()
                 .spawn(async move {
-                    wraithgrid_chat::attach::store_images(&dir, &mut copies);
+                    beekumi_chat::attach::store_images(&dir, &mut copies);
                     copies
                 })
                 .await;
@@ -476,7 +475,7 @@ impl ChatView {
         let saved = save_view(&self.views_dir, &self.pane_id, &view);
         self.hosted.saved_at.set(Some(Instant::now()));
         if let Err(e) = &saved {
-            eprintln!("[wraithgrid] could not save chat {}: {e}", self.pane_id);
+            eprintln!("[beekumi] could not save chat {}: {e}", self.pane_id);
         }
         if let Some(s) = &self.session {
             if let Some(at) = at.as_ref().filter(|_| saved.is_ok()) {

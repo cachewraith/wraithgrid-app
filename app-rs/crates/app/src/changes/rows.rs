@@ -2,11 +2,11 @@
 //! confirm, and the body's lines (unified, or split old | new, with line numbers drawn beside
 //! the code), the plain lists of files without a diff, and the notes between.
 
+use beekumi_i18n::t;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_i18n::t;
 
-use wraithgrid_git::{DiffLineKind, DiffStatus};
+use beekumi_git::{DiffLineKind, DiffStatus};
 
 use super::diff::{expand_tabs, FileView, Plain, Row, RowKind, SplitRow, SplitSide, Src};
 use super::ui::{self, z, Btn, Pal};
@@ -577,7 +577,7 @@ impl ChangesPanel {
     /// `.df-x`: discard (or delete a new file), shown when the card is hovered.
     fn discard_button(
         &self,
-        c: &wraithgrid_git::GitChange,
+        c: &beekumi_git::GitChange,
         group: &SharedString,
         i: usize,
         p: &Pal,

@@ -1,7 +1,7 @@
 //! The saved keymap as plain chords, for the views that show or match them.
-use wraithgrid_core::config::ShortcutSetting;
-use wraithgrid_core::shortcuts::{keymap, Binding, Entry};
-use wraithgrid_core::types::ShortcutId;
+use beekumi_core::config::ShortcutSetting;
+use beekumi_core::shortcuts::{keymap, Binding, Entry};
+use beekumi_core::types::ShortcutId;
 
 pub const MAC: bool = cfg!(target_os = "macos");
 

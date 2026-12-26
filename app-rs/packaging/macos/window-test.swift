@@ -2,7 +2,7 @@
 // menu bar's keys, the Dock's reopen; what macOS says about the window decides each check, and
 // screenshots are kept to look at. Run by .github/workflows/mac-window.yml, always on scratch
 // profiles, never on a user's.
-// Usage: window-test <Wraithgrid.app> <folder for screenshots>
+// Usage: window-test <Beekumi.app> <folder for screenshots>
 // The terminal (or runner) needs Accessibility and Screen Recording.
 import AppKit
 import ApplicationServices
@@ -83,10 +83,10 @@ final class Run {
         FileManager.default.createFile(atPath: log, contents: nil)
         let out = FileHandle(forWritingAtPath: log)!
         var env = ProcessInfo.processInfo.environment
-        env["WRAITHGRID_USER_DATA_DIR"] = dir
-        env["WRAITHGRID_SERVER_URL"] = server
-        env["WRAITHGRID_MAC_LIGHTS"] = lights
-        process.executableURL = URL(fileURLWithPath: app + "/Contents/MacOS/Wraithgrid")
+        env["BEEKUMI_USER_DATA_DIR"] = dir
+        env["BEEKUMI_SERVER_URL"] = server
+        env["BEEKUMI_MAC_LIGHTS"] = lights
+        process.executableURL = URL(fileURLWithPath: app + "/Contents/MacOS/Beekumi")
         process.environment = env
         process.standardOutput = out
         process.standardError = out
@@ -302,7 +302,7 @@ for theme in ["dark", "light"] {
         for (title, items) in menus { print("  menu \(title): \(items.joined(separator: ", "))") }
         check(menus.flatMap { $0.1 }.filter { $0.contains("Full Screen") && !$0.contains("Tile") }.count == 1,
               "one Full Screen item")
-        for name in ["Wraithgrid", "Edit", "Window"] {
+        for name in ["Beekumi", "Edit", "Window"] {
             check(menus.contains { $0.0 == name && !$0.1.isEmpty }, "the menu bar has \(name)")
         }
         // Nothing runs: the close button quits.

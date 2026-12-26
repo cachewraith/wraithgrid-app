@@ -58,7 +58,7 @@ pub struct ConfigStore {
 
 impl ConfigStore {
     pub fn new(file: PathBuf) -> Self {
-        Self::with_log(file, Box::new(|msg| eprintln!("[wraithgrid] {msg}")))
+        Self::with_log(file, Box::new(|msg| eprintln!("[beekumi] {msg}")))
     }
 
     pub fn with_log(file: PathBuf, log: Box<dyn Fn(&str) + Send>) -> Self {

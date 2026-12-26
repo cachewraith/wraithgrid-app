@@ -2,8 +2,8 @@
 //! messages the recorder sent and allows what is asked, at the same points.
 #![allow(dead_code)]
 
+use beekumi_chat::*;
 use serde_json::Value;
-use wraithgrid_chat::*;
 
 pub const CLIS: [(&str, &str); 6] = [
     ("claude", "claude-chat"),

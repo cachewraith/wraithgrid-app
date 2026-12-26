@@ -84,7 +84,7 @@ impl ChatView {
                         .text_size(cpx(12.))
                         .text_color(fa)
                         .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
-                        .child(wraithgrid_chat::present::format_duration(h.ms as f64)),
+                        .child(beekumi_chat::present::format_duration(h.ms as f64)),
                 )
             })
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&key, cx)))

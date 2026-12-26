@@ -1,7 +1,7 @@
 //! What a saved view keeps besides the conversation, so another window goes on where this one
 //! was (ADR 0006): the session's checkpoint with the parts of the thread that are otherwise
 //! never saved (`live`), and the messages that had not gone to the CLI (`unsent`). An older
-//! Wraithgrid ignores both.
+//! Beekumi ignores both.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

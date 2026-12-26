@@ -27,8 +27,7 @@
   "Signal {s}.": "Sinal {s}.",
   "Ask a side question in a separate chat beside this one": "Fazer uma pergunta à parte em outro chat ao lado deste",
   "Save a note to this folder's memory; new chats start with it": "Salvar uma nota na memória desta pasta; novos chats começam com ela",
-  "Only PNG, JPEG, GIF and WebP images can be sent.": "Só imagens PNG, JPEG, GIF e WebP podem ser enviadas.",
-  "That image is too big to send.": "Essa imagem é grande demais para enviar.",
+  "That image can't be read, or is too big to send.": "Não foi possível ler essa imagem, ou ela é grande demais para enviar.",
   "This model has no effort setting.": "Este modelo não tem ajuste de esforço.",
   "Report": "Relatar",
   "Still attaching images — send again in a moment.": "Ainda anexando imagens — envie de novo em instantes.",
@@ -52,7 +51,7 @@
     "one": "Você pode anexar até {max} imagens ou arquivos — {n} ficou de fora",
     "other": "Você pode anexar até {max} imagens ou arquivos — {n} ficaram de fora"
   },
-  "Not sent: another message waits in this chat. Send or cancel that one in Wraithgrid first.": "Não enviado: outra mensagem espera neste chat. Envie ou cancele essa no Wraithgrid primeiro.",
+  "Not sent: another message waits in this chat. Send or cancel that one in Beekumi first.": "Não enviado: outra mensagem espera neste chat. Envie ou cancele essa no Beekumi primeiro.",
   "Fork from here": "Bifurcar daqui",
   "Fork from here: a new chat that knows the conversation up to this reply": "Bifurcar daqui: um novo chat que conhece a conversa até esta resposta",
   "Remember for this folder": "Lembrar nesta pasta",
@@ -230,7 +229,7 @@
   "Choose another folder…": "Escolher outra pasta…",
   "All chats": "Todos os chats",
   "Earlier chats here": "Chats anteriores aqui",
-  "The agent was stopped while Wraithgrid was closed, before it finished.": "O agente foi interrompido enquanto o Wraithgrid estava fechado, antes de terminar.",
+  "The agent was stopped while Beekumi was closed, before it finished.": "O agente foi interrompido enquanto o Beekumi estava fechado, antes de terminar.",
   "New messages": "Novas mensagens",
   "Jump to latest": "Ir para o fim",
   "Remembered for this folder · {n} note | Remembered for this folder · {n} notes": {

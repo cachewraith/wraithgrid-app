@@ -1,16 +1,16 @@
 //! A coordinated team's two asks (#282). "Start the team?": the goal, every account the run
 //! will use, its limits. "Merge …?": what a branch would bring into the project's.
 
+use beekumi_i18n::{t, tn};
 use std::path::PathBuf;
-use wraithgrid_i18n::{t, tn};
 
+use beekumi_core::paths::{home_dir, resolve_user_path};
+use beekumi_git::{head_commit, merge_team_branch, team_work, GitCli, TeamWork};
+use beekumi_team::{Limits, MINUTES, STOP_AT, TASKS};
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_core::paths::{home_dir, resolve_user_path};
-use wraithgrid_git::{head_commit, merge_team_branch, team_work, GitCli, TeamWork};
-use wraithgrid_team::{Limits, MINUTES, STOP_AT, TASKS};
 
 use crate::a11y::A11y as _;
 use crate::dialogs::ModalFocus;
@@ -321,7 +321,7 @@ impl Render for RunDialog {
             .child(limits)
             .child(quiet(
                 t!("Each agent asks before it uses a tool as set for it; the coordinator may ask to \
-                 run the wraithgrid command. Nothing is merged until you say so."),
+                 run the beekumi command. Nothing is merged until you say so."),
                 cx,
             ))
             .when_some(self.problem.clone(), |d, e| {

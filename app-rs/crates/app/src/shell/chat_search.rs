@@ -1,8 +1,8 @@
 //! "Search in all chats" (#278): the window's side of `dialogs/chat_search.rs`. A result opens
 //! its chat, from History when it was closed, with find on the match.
 
+use beekumi_core::types::PaneView;
 use gpui_kit::*;
-use wraithgrid_core::types::PaneView;
 
 use super::{Modal, Shell};
 use crate::dialogs::{ChatSearch, ChatSearchEvent};
@@ -49,7 +49,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let has = |w: &&wraithgrid_core::config::Workspace| {
+        let has = |w: &&beekumi_core::config::Workspace| {
             w.panes.iter().any(|p| p.id == pane) || w.history.iter().any(|h| h.pane.id == pane)
         };
         let (id, found) = (pane.to_string(), at.cloned());

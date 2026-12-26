@@ -39,7 +39,7 @@
   "Starting, quitting, the sidebar and folders.": "启动、退出、侧边栏和文件夹。",
   "Starting": "启动",
   "Open at login": "登录时打开",
-  "Starts Wraithgrid when you sign in.": "登录电脑时启动 Wraithgrid。",
+  "Starts Beekumi when you sign in.": "登录电脑时启动 Beekumi。",
   "Start in the tray": "启动到托盘",
   "The tray icon opens the window. Where there is no tray, the window opens.": "点击托盘图标打开窗口。没有托盘时会直接打开窗口。",
   "While agents run": "智能体运行时",

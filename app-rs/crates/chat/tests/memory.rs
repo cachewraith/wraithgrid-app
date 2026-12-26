@@ -2,8 +2,8 @@
 //! every start, codex as a new thread's developer instructions, agy ahead of a new
 //! conversation's first message. Nothing goes when there is none.
 
+use beekumi_chat::*;
 use serde_json::{json, Value};
-use wraithgrid_chat::*;
 
 const MEMORY: &str = "Project memory (\u{2026}):\n- uses bun";
 

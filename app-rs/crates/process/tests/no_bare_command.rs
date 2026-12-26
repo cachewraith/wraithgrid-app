@@ -1,5 +1,5 @@
 //! Guard for #269: a program started with a bare `Command::new` flashes a console window on
-//! Windows. Use `wraithgrid_process::background`, or list the site below and say why.
+//! Windows. Use `beekumi_process::background`, or list the site below and say why.
 
 use std::path::Path;
 
@@ -87,7 +87,7 @@ fn every_background_program_is_started_without_a_console() {
     }
     assert!(
         found.is_empty(),
-        "use wraithgrid_process::background (or allow the site, with why): {found:#?}"
+        "use beekumi_process::background (or allow the site, with why): {found:#?}"
     );
 }
 

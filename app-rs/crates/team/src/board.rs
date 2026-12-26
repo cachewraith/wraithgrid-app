@@ -146,7 +146,7 @@ pub enum End {
     Stopped,
     /// The coordinator's chat was closed.
     NoCoordinator,
-    /// Wraithgrid quit.
+    /// Beekumi quit.
     Quit,
 }
 
@@ -577,7 +577,7 @@ impl Board {
             End::Finished => "a task it waits for failed",
             End::Stopped => "Stopped with the team",
             End::NoCoordinator => "The coordinator's chat was closed",
-            End::Quit => "Wraithgrid was closed",
+            End::Quit => "Beekumi was closed",
         };
         let mut acts = vec![];
         for i in 0..self.tasks.len() {

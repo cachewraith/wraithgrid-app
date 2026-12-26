@@ -1,15 +1,15 @@
 //! Sign in without a terminal (`LoginDialog.tsx` + `Logins` in login.ts): the CLI's own login
 //! runs over pipes in the account's folder; this shows its link, takes the code the page may
 //! show (claude) or shows the one-time code to type there (codex), and says who is signed in
-//! at the end. Tokens never pass through Wraithgrid. Add account embeds the same body in its
+//! at the end. Tokens never pass through Beekumi. Add account embeds the same body in its
 //! own dialog (`LoginBody` in 2.16), so who signed in (email, plan) is reported with the event.
 
+use beekumi_i18n::t;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use wraithgrid_i18n::t;
 
 use futures::StreamExt as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -20,10 +20,10 @@ use gpui_kit::*;
 use crate::a11y::A11y as _;
 use crate::dialogs::{hold_backdrop, ModalFocus};
 use crate::page::{z, Btn};
-use wraithgrid_core::agent_cli::AgentCli;
-use wraithgrid_core::config::{Account, Config};
-use wraithgrid_core::login::{last_line, login_service, login_url, AuthStatus, LoginFlow};
-use wraithgrid_core::pane_env::Os;
+use beekumi_core::agent_cli::AgentCli;
+use beekumi_core::config::{Account, Config};
+use beekumi_core::login::{last_line, login_service, login_url, AuthStatus, LoginFlow};
+use beekumi_core::pane_env::Os;
 
 const OUTPUT_MAX: usize = 64_000;
 
@@ -51,9 +51,9 @@ pub struct LoginSpawn {
 /// The sign-in for `account`, when its CLI signs in over pipes and its binary is found
 /// (`settings.cliPaths`, else PATH; claude as the mods pick it). None: sign in in a terminal.
 pub fn login_spawn(config: &Config, account: &Account) -> Option<LoginSpawn> {
-    let flow = wraithgrid_core::login::login_flow(account.cli)?;
+    let flow = beekumi_core::login::login_flow(account.cli)?;
     let env = crate::runtime::spawn_env();
-    let home = wraithgrid_core::paths::home_dir();
+    let home = beekumi_core::paths::home_dir();
     let program = if account.cli == AgentCli::Claude {
         crate::mods_glue::claude_binary(config, &env)
     } else {
@@ -62,16 +62,16 @@ pub fn login_spawn(config: &Config, account: &Account) -> Option<LoginSpawn> {
             .cli_paths
             .iter()
             .find(|(cli, p)| *cli == account.cli && !p.trim().is_empty())
-            .map(|(_, p)| wraithgrid_core::paths::resolve_user_path(p.trim(), &home))
+            .map(|(_, p)| beekumi_core::paths::resolve_user_path(p.trim(), &home))
             .or_else(|| {
-                wraithgrid_core::platform::find_on_path(
+                beekumi_core::platform::find_on_path(
                     account.cli.spec().bin,
                     |k| env.get(k).cloned(),
                     Os::current(),
                 )
             })
     }?;
-    let env = wraithgrid_core::pane_env::build_pane_env(wraithgrid_core::pane_env::PaneEnvInput {
+    let env = beekumi_core::pane_env::build_pane_env(beekumi_core::pane_env::PaneEnvInput {
         base: &env,
         shell: false,
         cli: account.cli,
@@ -169,7 +169,7 @@ impl LoginDialog {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut cmd = wraithgrid_process::background(&self.program);
+        let mut cmd = beekumi_process::background(&self.program);
         cmd.args(args)
             .current_dir(&self.cwd)
             .env_clear()

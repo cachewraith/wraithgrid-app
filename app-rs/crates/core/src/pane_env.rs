@@ -8,7 +8,7 @@ use std::path::Path;
 use crate::agent_cli::{config_dir_vars, AgentCli};
 use crate::paths::{expand_home, resolve_user_path};
 
-/// Variables that describe the terminal Wraithgrid was started from, not the pane. Inherited,
+/// Variables that describe the terminal Beekumi was started from, not the pane. Inherited,
 /// they make claude size itself wrong (COLUMNS/LINES) or act as if it ran inside VS Code,
 /// tmux, kitty or Windows Terminal (keybindings, IDE hooks, graphics), breaking its screen.
 pub const TERMINAL_VARS: &[&str] = &[
@@ -110,7 +110,7 @@ pub fn pane_env_plan(shell: bool, cli: AgentCli, config_dir: Option<&str>, os: O
         set.insert(var.into(), dir.into());
     }
     let mut drop: Vec<String> = TERMINAL_VARS.iter().map(|s| s.to_string()).collect();
-    // An agent pane sees only its own account's config dir, never one Wraithgrid inherited.
+    // An agent pane sees only its own account's config dir, never one Beekumi inherited.
     if !shell {
         drop.extend(config_dir_vars().into_iter().map(String::from));
     }
@@ -196,7 +196,7 @@ pub fn plugin_dirs_value(
 
 pub struct PaneEnvInput<'a> {
     pub base: &'a BTreeMap<String, String>,
-    /// Plain shell panes never get a config dir from Wraithgrid.
+    /// Plain shell panes never get a config dir from Beekumi.
     pub shell: bool,
     pub cli: AgentCli,
     /// The account's config dir, possibly starting with `~`.
@@ -296,13 +296,8 @@ mod tests {
             ("CLAUDE_CONFIG_DIR", "/inherited"),
             ("LANG", "de_DE.UTF-8"),
         ]);
-        let env = env_for(
-            false,
-            AgentCli::Claude,
-            Some("~/.wraithgrid/accounts/a"),
-            &b,
-        );
-        let account_dir = Path::new(HOME).join(".wraithgrid/accounts/a");
+        let env = env_for(false, AgentCli::Claude, Some("~/.beekumi/accounts/a"), &b);
+        let account_dir = Path::new(HOME).join(".beekumi/accounts/a");
         assert_eq!(
             Path::new(env.get("CLAUDE_CONFIG_DIR").unwrap()),
             account_dir

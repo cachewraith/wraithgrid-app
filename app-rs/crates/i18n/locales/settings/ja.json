@@ -39,7 +39,7 @@
   "Starting, quitting, the sidebar and folders.": "起動、終了、サイドバー、フォルダーの設定。",
   "Starting": "起動",
   "Open at login": "ログイン時に開く",
-  "Starts Wraithgrid when you sign in.": "コンピューターにログインすると Wraithgrid が起動します。",
+  "Starts Beekumi when you sign in.": "コンピューターにログインすると Beekumi が起動します。",
   "Start in the tray": "トレイで起動",
   "The tray icon opens the window. Where there is no tray, the window opens.": "トレイのアイコンからウィンドウを開きます。トレイがない環境ではウィンドウが開きます。",
   "While agents run": "エージェントの実行中",

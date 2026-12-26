@@ -11,16 +11,16 @@
 //! come on the connection's reader thread. With no host that can run chats, the CLI becomes a
 //! child of this process, as before.
 
+use beekumi_i18n::{mark, t, tr};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
-use wraithgrid_i18n::{mark, t, tr};
 
+use beekumi_core::host::chats::{ChatMsg, ChatOpen, ChatRefused, ChatSink};
+use beekumi_core::host::client::PaneHost;
 use serde_json::{json, Value};
-use wraithgrid_core::host::chats::{ChatMsg, ChatOpen, ChatRefused, ChatSink};
-use wraithgrid_core::host::client::PaneHost;
 
 use crate::adapter::ChatAdapter;
 use crate::json::{now_ms, random_token, to_base36};
@@ -327,7 +327,7 @@ impl ChatSession {
             match host.chat_attach(&chat, from, sink(&me)) {
                 Ok(()) => {}
                 Err(ChatRefused::Kept(why)) => {
-                    // Its host runs, and this Wraithgrid can't talk to it: not a second CLI on
+                    // Its host runs, and this Beekumi can't talk to it: not a second CLI on
                     // the same conversation, unless the user says so.
                     let Some(sh) = me.upgrade() else { return };
                     let mut s = sh.lock();
@@ -580,7 +580,7 @@ fn heard(sh: &Arc<Shared>, m: ChatMsg) {
         }
         ChatMsg::Ended { taken } => {
             if taken {
-                s.stderr = t!("This chat is open in another Wraithgrid window.").into();
+                s.stderr = t!("This chat is open in another Beekumi window.").into();
             }
             s.tree_over();
             ended(sh, s, (!taken).then_some(0), None, now_ms());

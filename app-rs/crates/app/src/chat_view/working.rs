@@ -4,16 +4,16 @@
 //! icons the chat draws.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
+use beekumi_chat::{now_ms, ChatItem};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::{now_ms, ChatItem};
 
 use super::transcript::TEXT_QUIET_MS;
 use super::ChatView;
@@ -253,7 +253,7 @@ impl ChatView {
 /// chat and its side chat (#239); `key` keeps their animations apart.
 pub(super) fn working_row(
     key: &str,
-    thread: &wraithgrid_chat::ChatThread,
+    thread: &beekumi_chat::ChatThread,
     (cli, name): (&str, &str),
     cx: &App,
 ) -> AnyElement {
@@ -284,7 +284,7 @@ pub(super) fn working_row(
                 div()
                     .text_size(cpx(12.))
                     .text_color(crate::theme::faint(cx))
-                    .child(wraithgrid_chat::present::format_duration(elapsed as f64)),
+                    .child(beekumi_chat::present::format_duration(elapsed as f64)),
             )
         })
         .into_any_element()

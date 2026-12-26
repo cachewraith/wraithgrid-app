@@ -1,6 +1,6 @@
-//! `wraithgrid-host stdio <appVersion>` (ADR 0004 phase 5): the remote end of a machine
-//! connection when the window ships this binary over ssh instead of needing Wraithgrid
-//! installed there. Like `wraithgrid host-stdio` (src/main/host-bridge.ts) it joins the ssh
+//! `beekumi-host stdio <appVersion>` (ADR 0004 phase 5): the remote end of a machine
+//! connection when the window ships this binary over ssh instead of needing Beekumi
+//! installed there. Like `beekumi host-stdio` (src/main/host-bridge.ts) it joins the ssh
 //! channel to this machine's background host, starting one if none runs, and puts in the
 //! host's token itself: ssh already proved who the user is. `plan` frames (remote-plan.ts)
 //! become `create` frames, resolved on this machine by plan.rs.
@@ -30,11 +30,23 @@ pub struct HostFiles {
 }
 
 /// This machine's user-data dir for remote panes: its own, so it never meets the host of a
-/// Wraithgrid installed here (which may be another version).
+/// Beekumi installed here (which may be another version).
 pub fn user_data(home: &Path) -> PathBuf {
-    match std::env::var("WRAITHGRID_USER_DATA_DIR") {
+    match std::env::var("BEEKUMI_USER_DATA_DIR") {
         Ok(d) if !d.is_empty() => PathBuf::from(d),
-        _ => home.join(".wraithgrid").join("remote"),
+        // Where a Wraithgrid (the app's name until 2026-12) already keeps its panes here, so do we:
+        // its running agents are found again.
+        _ => {
+            let (new, old) = (
+                home.join(".beekumi/remote"),
+                home.join(".wraithgrid/remote"),
+            );
+            if !new.is_dir() && old.is_dir() {
+                old
+            } else {
+                new
+            }
+        }
     }
 }
 
@@ -48,7 +60,12 @@ pub fn host_files(user_data: &Path) -> HostFiles {
     let short: String = hash.iter().take(6).map(|b| format!("{b:02x}")).collect();
     // SAFETY: getuid cannot fail.
     let uid = unsafe { libc::getuid() };
-    let dir = base.join(format!("wraithgrid-{uid}-{short}"));
+    // As `socket_name` in app-rs/crates/home: a host from before the rename is found again.
+    let old = user_data
+        .components()
+        .any(|c| c.as_os_str() == "wraithgrid" || c.as_os_str() == ".wraithgrid");
+    let name = if old { "wraithgrid" } else { "beekumi" };
+    let dir = base.join(format!("{name}-{uid}-{short}"));
     HostFiles {
         socket: dir.join("host.sock"),
         token: dir.join("host.token"),
@@ -83,7 +100,7 @@ fn start_host(f: &HostFiles, app_version: &str) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let err = log.try_clone().map_err(|e| e.to_string())?;
     let mut cmd = Command::new(exe);
-    cmd.env("WRAITHGRID_HOST", settings.to_string())
+    cmd.env("BEEKUMI_HOST", settings.to_string())
         .current_dir(plan::home())
         .stdin(Stdio::null())
         .stdout(log)
@@ -143,14 +160,14 @@ pub fn main(app_version: String) -> i32 {
     {
         Ok(rt) => rt,
         Err(e) => {
-            eprintln!("wraithgrid-host stdio: {e}");
+            eprintln!("beekumi-host stdio: {e}");
             return 1;
         }
     };
     match rt.block_on(run(app_version)) {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("wraithgrid-host stdio: {e}");
+            eprintln!("beekumi-host stdio: {e}");
             1
         }
     }
@@ -271,11 +288,18 @@ mod tests {
 
     #[test]
     fn host_paths_match_the_window() {
-        // createHash('sha256').update('/home/u/.config/wraithgrid').digest('hex').slice(0, 12)
+        // createHash('sha256').update('/home/u/.config/beekumi').digest('hex').slice(0, 12)
+        let f = host_files(Path::new("/home/u/.config/beekumi"));
+        let name = f.dir.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("beekumi-"));
+        assert!(name.ends_with("-c9a76c895bf3"), "{name}");
+        assert_eq!(f.socket, f.dir.join("host.sock"));
+        // The host of a Wraithgrid, the app's name until 2026-12.
         let f = host_files(Path::new("/home/u/.config/wraithgrid"));
         let name = f.dir.file_name().unwrap().to_string_lossy().into_owned();
-        assert!(name.starts_with("wraithgrid-"));
-        assert!(name.ends_with("-aafbc6ae9fca"), "{name}");
-        assert_eq!(f.socket, f.dir.join("host.sock"));
+        assert!(
+            name.starts_with("wraithgrid-") && name.ends_with("-aafbc6ae9fca"),
+            "{name}"
+        );
     }
 }

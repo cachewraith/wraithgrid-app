@@ -3,8 +3,8 @@
 //! [`ClaudeAdapter`] and rewrites only what differs. Shapes checked against qwen 0.30.6
 //! (tests/fixtures/qwen-chat.ndjson, captured with a local stand-in for the model).
 
+use beekumi_i18n::t;
 use std::collections::HashMap;
-use wraithgrid_i18n::t;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};

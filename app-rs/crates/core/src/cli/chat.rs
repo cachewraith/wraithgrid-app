@@ -1,4 +1,4 @@
-//! The chats' half of `wraithgrid <command>` (#283). Chats run in the window, so every request
+//! The chats' half of `beekumi <command>` (#283). Chats run in the window, so every request
 //! goes to it through the host; with the window closed the command says which chats that leaves
 //! out. Nothing here can answer an approval: the user does that in the window.
 
@@ -27,11 +27,11 @@ pub(super) enum Chats {
 /// The host's reasons for no answer from the window, in the command's words.
 fn why(error: &str) -> String {
     if error == "Invalid command" {
-        "the open Wraithgrid window is an older version; restart Wraithgrid".into()
+        "the open Beekumi window is an older version; restart Beekumi".into()
     } else if error.contains("not open") || error.contains("window closed") {
-        "the Wraithgrid window is closed; open it".into()
+        "the Beekumi window is closed; open it".into()
     } else if error.contains("did not answer") {
-        "the Wraithgrid window did not answer".into()
+        "the Beekumi window did not answer".into()
     } else {
         error.trim_end_matches('.').to_string()
     }
@@ -172,11 +172,11 @@ pub(super) fn wait(
             };
         }
         if chat.state == "exited" {
-            return failed("The chat's agent stopped with an error; see it in Wraithgrid.");
+            return failed("The chat's agent stopped with an error; see it in Beekumi.");
         }
         if now >= end {
             let on = match &chat.waiting {
-                Some(w) => format!(" (the user has to answer it in Wraithgrid: {w})"),
+                Some(w) => format!(" (the user has to answer it in Beekumi: {w})"),
                 None => String::new(),
             };
             return Err(CliError::Failed(
@@ -195,9 +195,9 @@ mod tests {
     #[test]
     fn says_why_the_window_cannot_be_asked() {
         assert!(why("Invalid command").contains("older version"));
-        assert!(why("Wraithgrid is not open. Start it to add panes.").contains("is closed"));
-        assert!(why("The Wraithgrid window closed.").contains("is closed"));
-        assert!(why("The Wraithgrid window did not answer.").contains("did not answer"));
+        assert!(why("Beekumi is not open. Start it to add panes.").contains("is closed"));
+        assert!(why("The Beekumi window closed.").contains("is closed"));
+        assert!(why("The Beekumi window did not answer.").contains("did not answer"));
         assert_eq!(why("Host connection closed"), "Host connection closed");
     }
 

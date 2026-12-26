@@ -3,15 +3,15 @@
 //! token is only in crates/secrets. That file is not config.json, so a settings export has
 //! neither the tokens nor the addresses.
 
+use beekumi_i18n::t;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use wraithgrid_i18n::t;
 
+use beekumi_core::store::write_file_atomic;
+use beekumi_core::task_link::{TaskLink, TaskSource};
+use beekumi_secrets::{Place, Secret, Store};
 use serde_json::{json, Value};
 use url::{Host, Url};
-use wraithgrid_core::store::write_file_atomic;
-use wraithgrid_core::task_link::{TaskLink, TaskSource};
-use wraithgrid_secrets::{Place, Secret, Store};
 
 use crate::http::{Fail, Http};
 use crate::{line, Jira, Linear, Service, NAME_MAX};
@@ -141,7 +141,7 @@ impl Integrations {
     /// This user's, over the real keyring and network.
     pub fn open() -> Integrations {
         Integrations::with(
-            &wraithgrid_core::paths::current_user_data_dir(),
+            &beekumi_core::paths::current_user_data_dir(),
             Store::open(),
             Arc::new(crate::http::ureq_http),
         )
@@ -330,7 +330,7 @@ mod tests {
     use super::*;
     use crate::http::fake::Fake;
     use crate::http::NoAnswer;
-    use wraithgrid_secrets::KeyringError;
+    use beekumi_secrets::KeyringError;
     use TaskSource::*;
 
     fn at(dir: &Path, f: &Fake) -> Integrations {
@@ -510,7 +510,7 @@ mod tests {
 
     /// Keeps a secret, and won't let it go.
     struct Locked;
-    impl wraithgrid_secrets::Keyring for Locked {
+    impl beekumi_secrets::Keyring for Locked {
         fn set(&self, _: &str, _: &Secret) -> Result<(), KeyringError> {
             Ok(())
         }

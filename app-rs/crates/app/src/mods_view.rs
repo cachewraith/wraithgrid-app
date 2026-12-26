@@ -1,12 +1,12 @@
 //! Mods (`ModsView.tsx`): the claude accounts' mods (claude plugins) as one list, switched,
 //! updated, uninstalled and handed to every account at once; finding one in the marketplaces
 //! or on claudemod.com; the marketplaces themselves; and mod folders every claude pane loads.
-//! The work is the `wraithgrid-mods` crate's `ModManager`, run off the UI thread through each
+//! The work is the `beekumi-mods` crate's `ModManager`, run off the UI thread through each
 //! account's own `claude plugin` commands.
 
+use beekumi_i18n::{t, tn};
 use std::collections::HashMap;
 use std::sync::Arc;
-use wraithgrid_i18n::{t, tn};
 
 use crate::a11y::A11y as _;
 use crate::switch::Switch;
@@ -17,14 +17,13 @@ use gpui_kit::*;
 
 use crate::settings::screen::{self as ui, field, hair, z, Btn};
 use crate::settings::SettingsPatch;
-use wraithgrid_core::config::Config;
-use wraithgrid_core::paths::{contract_home, home_dir};
-use wraithgrid_mods::catalog::{
-    clone_mod, download_dir, format_installs, installed_everywhere, merge_mods, pull_mod,
-    search_mods, MergedMod,
+use beekumi_core::config::Config;
+use beekumi_core::paths::{contract_home, home_dir};
+use beekumi_mods::catalog::{
+    clone_mod, format_installs, installed_everywhere, merge_mods, pull_mod, search_mods, MergedMod,
 };
-use wraithgrid_mods::mods::{downloaded_mod_name, marketplace_of, mod_name_of, ClaudeCli};
-use wraithgrid_mods::{
+use beekumi_mods::mods::{downloaded_mod_name, marketplace_of, mod_name_of, ClaudeCli};
+use beekumi_mods::{
     AccountMods, CatalogMod, CommunityCatalog, FailedAccount, MarketplaceList, ModChange, ModDeps,
     ModManager,
 };
@@ -115,8 +114,8 @@ fn with_deps<R>(config: &Config, f: impl FnOnce(&ModDeps<'_>) -> R) -> R {
     let env = crate::runtime::spawn_env();
     let claude = crate::mods_glue::claude_binary(config, &env).map(ClaudeCli::new);
     let accounts = crate::mods_glue::accounts(config);
-    let env_for = |a: &wraithgrid_mods::Account| crate::mods_glue::env_for(config, &env, a);
-    let log = |m: &str| eprintln!("[wraithgrid] mods: {m}");
+    let env_for = |a: &beekumi_mods::Account| crate::mods_glue::env_for(config, &env, a);
+    let log = |m: &str| eprintln!("[beekumi] mods: {m}");
     let deps = ModDeps {
         accounts: &accounts,
         claude: claude.as_ref().map(|c| c as _),
@@ -159,7 +158,7 @@ impl ModsView {
     pub fn new(config: Config, cx: &mut Context<Self>) -> Self {
         let manager = Arc::new(ModManager::new(
             home_dir(),
-            CommunityCatalog::new(wraithgrid_mods::mod_community::ureq_fetch),
+            CommunityCatalog::new(beekumi_mods::mod_community::ureq_fetch),
         ));
         let mut view = ModsView {
             focus: cx.focus_handle(),
@@ -280,7 +279,7 @@ impl ModsView {
         self.config
             .accounts
             .iter()
-            .filter(|a| a.cli == wraithgrid_core::agent_cli::AgentCli::Claude)
+            .filter(|a| a.cli == beekumi_core::agent_cli::AgentCli::Claude)
             .map(|a| (a.id.clone(), a.name.clone()))
             .collect()
     }
@@ -1003,7 +1002,8 @@ impl ModsView {
                 .config
                 .settings
                 .mod_dirs
-                .contains(&download_dir(&m.name))
+                .iter()
+                .any(|d| downloaded_mod_name(d) == Some(m.name.as_str()))
             {
                 2
             } else {
@@ -1389,13 +1389,13 @@ impl Render for ModsView {
         .pb(z(6.));
         let plugins = div()
             .id("mods-plugins")
-            .a11y_button(t!("Plugins for Wraithgrid’s own window are under Plugins"))
+            .a11y_button(t!("Plugins for Beekumi’s own window are under Plugins"))
             .mb(z(18.))
             .text_size(z(13.))
             .text_color(ui::mu(cx))
             .cursor_pointer()
             .hover(|s| s.text_color(theme.foreground))
-            .child(t!("Plugins for Wraithgrid’s own window are under Plugins"))
+            .child(t!("Plugins for Beekumi’s own window are under Plugins"))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(ModsRequest::Plugins)));
         let column = div()
             .flex()
@@ -1490,7 +1490,7 @@ impl Render for ModsView {
             .child(
                 section(
                     t!("Copy and notifications"),
-                    t!("What a mod asks the terminal for, Wraithgrid carries out.").into(),
+                    t!("What a mod asks the terminal for, Beekumi carries out.").into(),
                     cx,
                 )
                 .child(hint_line(

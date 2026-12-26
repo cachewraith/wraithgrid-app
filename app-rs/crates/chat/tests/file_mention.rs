@@ -5,15 +5,15 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use wraithgrid_chat::files::*;
-use wraithgrid_chat::slash::{file_query, split_mentions, TextPart, WordQuery};
+use beekumi_chat::files::*;
+use beekumi_chat::slash::{file_query, split_mentions, TextPart, WordQuery};
 
 fn not_repo(_: &[&str], _: &Path) -> Result<String, GitFailure> {
     Err(GitFailure::Failed)
 }
 
 fn now() -> i64 {
-    wraithgrid_chat::now_ms()
+    beekumi_chat::now_ms()
 }
 
 fn project() -> (tempfile::TempDir, PathBuf) {

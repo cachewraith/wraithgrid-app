@@ -9,10 +9,10 @@
 //! against the requests claude 2.1.355 and codex-cli 0.164.0 send. agy and qwen can't be started
 //! that way: refused.
 
+use beekumi_i18n::t;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::t;
 
 use crate::adapter::{chat_adapter_for, ArgsOptions};
 use crate::session::{ChatLaunch, ChatSession};

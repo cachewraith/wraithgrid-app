@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use beekumi_themes::{FetchFn, FetchResponse};
 use serde_json::{json, Value};
-use wraithgrid_themes::{FetchFn, FetchResponse};
 
 use super::*;
 
@@ -821,7 +821,7 @@ fn this_crate_knows_no_account() {
     let used = toml.lines().filter(|l| !l.trim_start().starts_with('#'));
     for l in used {
         for bad in ["cloud", "relay", "mods", "secrets", "usage"] {
-            assert!(!l.starts_with(&format!("wraithgrid-{bad}")), "{l}");
+            assert!(!l.starts_with(&format!("beekumi-{bad}")), "{l}");
         }
     }
 }
@@ -888,7 +888,7 @@ fn the_samples_of_every_version_run() {
 #[test]
 #[ignore = "reads the catalog on GitHub"]
 fn the_samples_install_from_the_catalog() {
-    let t = Test::with(Box::new(wraithgrid_themes::ureq_fetch));
+    let t = Test::with(Box::new(beekumi_themes::ureq_fetch));
     let c = t.plugins.catalog().unwrap();
     for id in ["checklist", "notes"] {
         let e = c.entries.iter().find(|e| e.id == id).unwrap();

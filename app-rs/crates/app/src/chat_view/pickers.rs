@@ -3,16 +3,16 @@
 //! a click outside or Esc closes it. Lists come from the CLI; nothing is hard-coded per model.
 
 use crate::tokens::cpx;
+use beekumi_chat::composer::{model_tabs, tab_of, ModelTab, PopupPlace};
+use beekumi_chat::{cycle_modes, effort_label, ChatMode, CHAT_MODES};
+use beekumi_i18n::{t, tn};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::composer::{model_tabs, tab_of, ModelTab, PopupPlace};
-use wraithgrid_chat::{cycle_modes, effort_label, ChatMode, CHAT_MODES};
-use wraithgrid_i18n::{t, tn};
 
 use super::{ChatView, Picker};
 use crate::a11y::A11y as _;
-use wraithgrid_chat::ChatModel;
+use beekumi_chat::ChatModel;
 
 /// What each effort level does (`EFFORT_HINT`).
 fn effort_hint(effort: &str) -> &'static str {

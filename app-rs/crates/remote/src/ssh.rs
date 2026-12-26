@@ -1,5 +1,5 @@
-//! Reaching a remote machine's Wraithgrid (H5, `src/main/ssh.ts`): the system `ssh` runs
-//! `wraithgrid host-stdio` (or the copied Rust host's bridge) there and its stdin/stdout carry
+//! Reaching a remote machine's Beekumi (H5, `src/main/ssh.ts`): the system `ssh` runs
+//! `beekumi host-stdio` (or the copied Rust host's bridge) there and its stdin/stdout carry
 //! the host protocol. Keys or an agent only (BatchMode): the window cannot answer a password
 //! prompt. `SshRunner` is the seam that starts processes, so tests never run a real ssh.
 
@@ -8,7 +8,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use wraithgrid_core::host::client::{Reader, Writer};
+use beekumi_core::host::client::{Reader, Writer};
 
 /// How much of ssh's stderr is kept: enough for its last line, which says why it failed.
 const TAIL: usize = 600;
@@ -36,8 +36,12 @@ pub fn ssh_config_hosts(text: &str) -> Vec<String> {
     hosts
 }
 
+/// The app installed there; one from before the rename answers to `wraithgrid`. sh and fish both
+/// run it.
+pub const HOST_STDIO: &str = "test -z \"$(command -v beekumi)\" -a -n \"$(command -v wraithgrid)\" && exec wraithgrid host-stdio; exec beekumi host-stdio";
+
 /// `--` ends ssh's options, so a host can never be read as one (the config refuses `-` too).
-/// `command` runs there; None is `wraithgrid host-stdio`, else the Rust host's bridge when it
+/// `command` runs there; None is `beekumi host-stdio`, else the Rust host's bridge when it
 /// was copied over (remote_bin.rs).
 pub fn ssh_args(ssh_host: &str, command: Option<&[String]>) -> Vec<String> {
     let mut args: Vec<String> = [
@@ -56,14 +60,14 @@ pub fn ssh_args(ssh_host: &str, command: Option<&[String]>) -> Vec<String> {
     .collect();
     match command {
         Some(c) => args.extend(c.iter().cloned()),
-        None => args.extend(["wraithgrid".to_string(), "host-stdio".to_string()]),
+        None => args.push(HOST_STDIO.into()),
     }
     args
 }
 
-/// The ssh program: `WRAITHGRID_SSH` replaces it (tests' stand-in, docs/CONTEXT.md).
+/// The ssh program: `BEEKUMI_SSH` replaces it (tests' stand-in, docs/CONTEXT.md).
 pub fn ssh_program(env: impl Fn(&str) -> Option<String>) -> String {
-    env("WRAITHGRID_SSH")
+    env("BEEKUMI_SSH")
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "ssh".into())
 }

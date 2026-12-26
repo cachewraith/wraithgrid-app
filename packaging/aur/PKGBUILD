@@ -1,9 +1,9 @@
 # Maintainer: cachewraith <somonorhong011@gmail.com>
-# AUR package wraithgrid-bin: the release's own Arch package, unpacked. Version and hash are
+# AUR package beekumi-bin: the release's own Arch package, unpacked. Version and hash are
 # written by scripts/update-packaging.sh; publish with `makepkg --printsrcinfo > .SRCINFO`
-# and a push to ssh://aur@aur.archlinux.org/wraithgrid-bin.git.
-pkgname=wraithgrid-bin
-_pkgname=wraithgrid
+# and a push to ssh://aur@aur.archlinux.org/beekumi-bin.git.
+pkgname=beekumi-bin
+_pkgname=beekumi
 pkgver=1.9.0
 pkgrel=1
 pkgdesc='Run many agent CLI sessions side by side, each with its own account and project folder'
@@ -13,7 +13,8 @@ license=('MIT')
 depends=('gtk3' 'nss' 'at-spi2-core' 'libcups' 'dbus' 'mesa' 'alsa-lib' 'libxkbcommon'
   'libxcomposite' 'libxdamage' 'libxrandr' 'libxfixes' 'systemd-libs' 'expat' 'xdg-utils')
 provides=("$_pkgname")
-conflicts=("$_pkgname")
+conflicts=("$_pkgname" 'wraithgrid' 'wraithgrid-bin')
+replaces=('wraithgrid-bin')
 options=('!strip' '!debug')
 source=("$url/releases/download/v$pkgver/$_pkgname-$pkgver-x64.pacman")
 noextract=("$_pkgname-$pkgver-x64.pacman")
@@ -24,5 +25,5 @@ package() {
     --exclude .PKGINFO --exclude .MTREE --exclude .INSTALL --exclude .BUILDINFO
   # The release package makes this link in its install hook, which is not carried over.
   install -d "$pkgdir/usr/bin"
-  ln -s /opt/Wraithgrid/wraithgrid "$pkgdir/usr/bin/wraithgrid"
+  ln -s /opt/Beekumi/beekumi "$pkgdir/usr/bin/beekumi"
 }

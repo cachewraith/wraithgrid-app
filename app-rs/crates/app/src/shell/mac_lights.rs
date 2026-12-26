@@ -1,13 +1,13 @@
 //! The macOS window buttons (#217). AppKit's traffic lights didn't show in the GPUI window on a
 //! MacBook, so by default we draw macOS's three dots where they go (12px, 8px apart, the system
 //! colours, symbols on hover, grey while the window is in the background) and hide AppKit's;
-//! `WRAITHGRID_MAC_LIGHTS=native` keeps AppKit's instead (`core::window_buttons`). They sit
+//! `BEEKUMI_MAC_LIGHTS=native` keeps AppKit's instead (`core::window_buttons`). They sit
 //! above everything, as AppKit's do, so a dialog's scrim never covers them.
 
+use beekumi_core::platform::Chrome;
+use beekumi_core::window_buttons::{self as wb, GreenAction};
+use beekumi_i18n::t;
 use gpui_kit::*;
-use wraithgrid_core::platform::Chrome;
-use wraithgrid_core::window_buttons::{self as wb, GreenAction};
-use wraithgrid_i18n::t;
 
 use super::{sidebar, Shell};
 use crate::a11y::A11y as _;
@@ -133,7 +133,7 @@ impl Shell {
     }
 }
 
-/// With `WRAITHGRID_MAC_LIGHTS` set, what AppKit says about its buttons, once per window.
+/// With `BEEKUMI_MAC_LIGHTS` set, what AppKit says about its buttons, once per window.
 #[cfg(target_os = "macos")]
 fn log_native_once(window: &Window) {
     use std::cell::RefCell;
@@ -147,7 +147,7 @@ fn log_native_once(window: &Window) {
     let id = window.window_handle().window_id();
     if LOGGED.with(|l| l.borrow_mut().insert(id)) {
         eprintln!(
-            "[wraithgrid] macOS window buttons: {}",
+            "[beekumi] macOS window buttons: {}",
             crate::mac_window::describe_native_buttons(window)
         );
     }

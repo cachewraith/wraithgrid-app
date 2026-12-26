@@ -4,13 +4,13 @@
 //! does (the panel has no per-file selection to open at).
 
 use crate::tokens::cpx;
+use beekumi_i18n::{t, tn};
 use std::rc::Rc;
-use wraithgrid_i18n::{t, tn};
 
+use beekumi_chat::{ApprovalDecision, ChatItem, ToolItem, ToolKind, ToolPreview};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::{ApprovalDecision, ChatItem, ToolItem, ToolKind, ToolPreview};
 
 use super::cards::CardHost as _;
 use super::{ChatView, ChatViewEvent};
@@ -414,7 +414,7 @@ impl ChatView {
                             d.child(counts(f.add, f.del))
                         })
                         .on_click({
-                            let target = wraithgrid_files::link::Target {
+                            let target = beekumi_files::link::Target {
                                 path: f.path.clone(),
                                 line: None,
                             };

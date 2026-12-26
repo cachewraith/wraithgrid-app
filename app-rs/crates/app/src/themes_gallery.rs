@@ -5,11 +5,11 @@
 //! given by its address.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock, RwLock};
-use wraithgrid_i18n::t;
 
 use base64::Engine as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -19,8 +19,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::a11y::A11y as _;
-use wraithgrid_core::paths::{home_dir, themes_root};
-use wraithgrid_themes::{
+use beekumi_core::paths::{home_dir, themes_root};
+use beekumi_themes::{
     all_themes, repo_from_url, AppTheme, CommunityTheme, CommunityThemes, CommunityThemesDeps,
     ThemeName,
 };
@@ -189,9 +189,9 @@ impl ThemesGallery {
 
     /// The list again (installed state from the lock), then any screenshot not yet fetched.
     fn reload(&mut self, cx: &mut Context<Self>) {
-        // Debug builds: `WRAITHGRID_THEMES_DEMO=1` shows made-up cards without the network
+        // Debug builds: `BEEKUMI_THEMES_DEMO=1` shows made-up cards without the network
         // (screenshots still loading, one without any) to look at the gallery headless.
-        if cfg!(debug_assertions) && std::env::var_os("WRAITHGRID_THEMES_DEMO").is_some() {
+        if cfg!(debug_assertions) && std::env::var_os("BEEKUMI_THEMES_DEMO").is_some() {
             let demo = |repo: &str, name: &str, installed: bool, update: bool| CommunityTheme {
                 repo: repo.into(),
                 name: name.into(),
@@ -273,7 +273,7 @@ impl ThemesGallery {
                     let r = COMMUNITY.read().map_err(|e| e.to_string())?.install(&repo);
                     match r {
                         Ok(Ok(id)) => {
-                            eprintln!("[wraithgrid] installed community theme {id} from {repo}");
+                            eprintln!("[beekumi] installed community theme {id} from {repo}");
                             Ok(installed(&id))
                         }
                         Ok(Err(e)) => Err(e),
@@ -434,7 +434,7 @@ impl ThemesGallery {
                 .text_size(cpx(13.))
                 .text_color(fa)
                 .child(t!(
-                    "Needs Wraithgrid {min_app_version}",
+                    "Needs Beekumi {min_app_version}",
                     min_app_version = t.min_app_version.clone().unwrap_or_default()
                 ))
                 .into_any_element()

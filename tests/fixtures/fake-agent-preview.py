@@ -12,7 +12,7 @@ import sys
 
 PAGE = os.environ.get("FAKE_AGENT_PAGE", "http://127.0.0.1:8973/")
 SECRET = "hunter2-secret"
-PANE = os.environ.get("WRAITHGRID_PANE", "none")
+PANE = os.environ.get("BEEKUMI_PANE", "none")
 out = open(f"agent-{PANE}.log", "w")
 bad = 0
 
@@ -32,9 +32,9 @@ def check(what, ok, detail=""):
 config = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--mcp-config=")), None)
 check("the CLI was given the MCP server", config is not None, str(sys.argv))
 if config is None:
-    exe = os.environ.get("FAKE_AGENT_EXE", "wraithgrid")
+    exe = os.environ.get("FAKE_AGENT_EXE", "beekumi")
 else:
-    server = json.load(open(config))["mcpServers"]["wraithgrid"]
+    server = json.load(open(config))["mcpServers"]["beekumi"]
     exe = server["command"]
 
 
@@ -63,7 +63,7 @@ class Mcp:
 
 m = Mcp()
 hello = m.ask("initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "fake"})
-check("it says hello", hello.get("serverInfo", {}).get("name") == "wraithgrid", str(hello))
+check("it says hello", hello.get("serverInfo", {}).get("name") == "beekumi", str(hello))
 names = [t["name"] for t in m.ask("tools/list")["tools"]]
 check("it lists the preview's tools", "preview_open" in names and "preview_fill" in names, str(names))
 
@@ -125,9 +125,9 @@ if os.environ.get("FAKE_AGENT") is None:
     check("the page's errors are read", "demo problem" in text, text)
 
     for what, env in [
-        ("a wrong key", {"WRAITHGRID_TOOL_KEY": "0" * 64}),
-        ("another pane's name with this key", {"WRAITHGRID_PANE": "p-other"}),
-        ("no key", {"WRAITHGRID_TOOL_KEY": ""}),
+        ("a wrong key", {"BEEKUMI_TOOL_KEY": "0" * 64}),
+        ("another pane's name with this key", {"BEEKUMI_PANE": "p-other"}),
+        ("no key", {"BEEKUMI_TOOL_KEY": ""}),
     ]:
         r = subprocess.run([exe, "preview", "read"], env={**os.environ, **env}, capture_output=True, text=True)
         check(f"refused: {what}", r.returncode == 1 and not r.stdout.strip(), r.stdout + r.stderr)

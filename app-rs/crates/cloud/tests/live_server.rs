@@ -1,18 +1,18 @@
 //! The desktop's calls against a running wraithgrid-server. Opt-in (`--ignored`).
 //!
 //! In-app email account (needs a confirmed account; changes its password and back):
-//!   WRAITHGRID_TEST_SERVER=http://localhost:3000 WG_TEST_EMAIL=… WG_TEST_PASSWORD=… \
-//!     cargo test -p wraithgrid-cloud --test live_server -- --ignored --test-threads=1
+//!   BEEKUMI_TEST_SERVER=http://localhost:3000 WG_TEST_EMAIL=… WG_TEST_PASSWORD=… \
+//!     cargo test -p beekumi-cloud --test live_server -- --ignored --test-threads=1
 //! Safe against production (creates nothing):
-//!   WRAITHGRID_TEST_SERVER=https://api.wraithgrid.cachewraith.com \
-//!     cargo test -p wraithgrid-cloud --test live_server public_endpoints -- --ignored
+//!   BEEKUMI_TEST_SERVER=https://api.wraithgrid.cachewraith.com \
+//!     cargo test -p beekumi-cloud --test live_server public_endpoints -- --ignored
 
-use wraithgrid_cloud::{Client, DeviceInfo};
+use beekumi_cloud::{Client, DeviceInfo};
 
 fn device(name: &str) -> DeviceInfo {
     DeviceInfo {
         name: name.into(),
-        platform: wraithgrid_cloud::platform().into(),
+        platform: beekumi_cloud::platform().into(),
         app_version: "2.3.0".into(),
         install_id: None,
     }
@@ -20,11 +20,11 @@ fn device(name: &str) -> DeviceInfo {
 
 fn account() -> (Client, String, String) {
     let (Ok(server), Ok(email), Ok(password)) = (
-        std::env::var("WRAITHGRID_TEST_SERVER"),
+        std::env::var("BEEKUMI_TEST_SERVER"),
         std::env::var("WG_TEST_EMAIL"),
         std::env::var("WG_TEST_PASSWORD"),
     ) else {
-        panic!("set WRAITHGRID_TEST_SERVER, WG_TEST_EMAIL and WG_TEST_PASSWORD");
+        panic!("set BEEKUMI_TEST_SERVER, WG_TEST_EMAIL and WG_TEST_PASSWORD");
     };
     (Client::live(server, "2.3.0".into()), email, password)
 }
@@ -91,7 +91,7 @@ fn email_sign_in_profile_and_sign_out() {
 #[test]
 #[ignore = "needs a running wraithgrid-server"]
 fn public_endpoints() {
-    let server = std::env::var("WRAITHGRID_TEST_SERVER").expect("set WRAITHGRID_TEST_SERVER");
+    let server = std::env::var("BEEKUMI_TEST_SERVER").expect("set BEEKUMI_TEST_SERVER");
     let app = Client::live(server, env!("CARGO_PKG_VERSION").into());
     let config = app.config().unwrap();
     assert_eq!(config["readOnly"], false);

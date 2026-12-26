@@ -20,7 +20,7 @@ pub mod view;
 
 use std::sync::Arc;
 
-use wraithgrid_core::agent_tools::computer::{Button, Key, Wheel};
+use beekumi_core::agent_tools::computer::{Button, Key, Wheel};
 
 use guard::Guard;
 use place::Rect;

@@ -1,10 +1,10 @@
 //! Extra arguments for chat CLIs (Settings → Agent CLIs, prefs `cliArgsClaude` …): the same
 //! rules as the React app's src/shared/cli-args.ts had (testdata/cli-args-cases.json). The line is
 //! split like a shell would (spaces; '…' literal; "…" with \" and \; a backslash outside
-//! quotes keeps the next character) but never run through one; flags Wraithgrid sets itself are
-//! dropped, so a chat keeps working. The items go after Wraithgrid's own arguments.
+//! quotes keeps the next character) but never run through one; flags Beekumi sets itself are
+//! dropped, so a chat keeps working. The items go after Beekumi's own arguments.
 
-use wraithgrid_i18n::t;
+use beekumi_i18n::t;
 
 pub const EXTRA_ARGS_MAX: usize = 32;
 pub const EXTRA_ARG_MAX: usize = 1000;
@@ -20,7 +20,7 @@ pub fn pref_key(cli: &str) -> Option<&'static str> {
     }
 }
 
-/// Flags Wraithgrid sets for `cli`: (flag, takes the next item as its value).
+/// Flags Beekumi sets for `cli`: (flag, takes the next item as its value).
 fn denied(cli: &str) -> &'static [(&'static str, bool)] {
     match cli {
         "claude" => &[

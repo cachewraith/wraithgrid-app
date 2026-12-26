@@ -1,12 +1,13 @@
 [package]
-name = "wraithgrid-mods"
+name = "beekumi-mods"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
-wraithgrid-i18n = { path = "../i18n" }
+beekumi-home = { path = "../home" }
+beekumi-i18n = { path = "../i18n" }
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -14,7 +15,7 @@ serde_json.workspace = true
 ureq = { version = "=3.5.1", default-features = false, features = ["rustls"] }
 # WHATWG URL parsing, as `new URL()` in the TS: what counts as a plain https page.
 url = "=2.5.8"
-wraithgrid-process = { path = "../process" }
+beekumi-process = { path = "../process" }
 
 [target.'cfg(windows)'.dependencies]
 # Directory links without privileges, as Node's `fs.symlink(..., 'junction')`.

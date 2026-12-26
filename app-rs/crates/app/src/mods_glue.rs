@@ -3,12 +3,12 @@
 
 use std::path::PathBuf;
 
-use wraithgrid_core::agent_cli::AgentCli;
-use wraithgrid_core::config::Config;
-use wraithgrid_core::pane_env::{build_pane_env, Os, PaneEnvInput};
-use wraithgrid_core::paths::{home_dir, resolve_user_path};
-use wraithgrid_core::platform::find_on_path;
-use wraithgrid_mods::{Account, SharedBrains, SharedMode};
+use beekumi_core::agent_cli::AgentCli;
+use beekumi_core::config::Config;
+use beekumi_core::pane_env::{build_pane_env, Os, PaneEnvInput};
+use beekumi_core::paths::{home_dir, resolve_user_path};
+use beekumi_core::platform::find_on_path;
+use beekumi_mods::{Account, SharedBrains, SharedMode};
 
 pub fn accounts(config: &Config) -> Vec<Account> {
     config
@@ -25,13 +25,13 @@ pub fn accounts(config: &Config) -> Vec<Account> {
 
 pub fn shared_mode(config: &Config) -> SharedMode {
     match config.settings.shared_mode {
-        wraithgrid_core::types::SharedMode::Overall => SharedMode::Overall,
-        wraithgrid_core::types::SharedMode::PerAccount => SharedMode::PerAccount,
+        beekumi_core::types::SharedMode::Overall => SharedMode::Overall,
+        beekumi_core::types::SharedMode::PerAccount => SharedMode::PerAccount,
     }
 }
 
 fn log(msg: &str) {
-    eprintln!("[wraithgrid] {msg}");
+    eprintln!("[beekumi] {msg}");
 }
 
 /// Links the provider's shared instructions and skills into an account before its pane
@@ -46,7 +46,7 @@ pub fn sync_before_start(config: &Config, account_id: &str) {
 /// what changed in each account, for Settings' report.
 pub fn apply_shared_mode(
     config: &Config,
-) -> Result<Vec<wraithgrid_mods::shared_config::SharedReportEntry>, String> {
+) -> Result<Vec<beekumi_mods::shared_config::SharedReportEntry>, String> {
     SharedBrains::new(home_dir()).apply(shared_mode(config), &accounts(config), &log)
 }
 
@@ -66,7 +66,7 @@ pub fn env_for(
     config: &Config,
     base: &std::collections::BTreeMap<String, String>,
     account: &Account,
-) -> wraithgrid_mods::mods::Env {
+) -> beekumi_mods::mods::Env {
     let home = home_dir();
     build_pane_env(PaneEnvInput {
         base,

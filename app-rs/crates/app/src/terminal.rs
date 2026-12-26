@@ -69,7 +69,7 @@ static PREFS: RwLock<TermPrefs> = RwLock::new(DEFAULT_PREFS);
 /// The terminal options from the config's prefs (missing or invalid ones take their
 /// defaults).
 pub fn term_prefs_from(prefs: &serde_json::Map<String, serde_json::Value>) -> TermPrefs {
-    use wraithgrid_core::prefs::{flag, number, parse_prefs, text};
+    use beekumi_core::prefs::{flag, number, parse_prefs, text};
     let p = &parse_prefs(Some(&serde_json::Value::Object(prefs.clone())));
     TermPrefs {
         line_height: number(p, "termLineHeight") as f32 / 100.,
@@ -166,7 +166,7 @@ pub enum TerminalEvent {
     /// Terminal bell); the window does nothing more with it today.
     Bell,
 }
-/// Fallbacks after the Settings font, until one is bundled (`WRAITHGRID_FONT` overrides).
+/// Fallbacks after the Settings font, until one is bundled (`BEEKUMI_FONT` overrides).
 const MONO_FAMILIES: &[&str] = &[
     "JetBrains Mono",
     "JetBrainsMono Nerd Font Mono",
@@ -236,12 +236,12 @@ impl EventListener for Listener {
 
 /// A pane's screen state, shared by the host's reader thread (which parses into it) and
 /// the view (which draws it).
-/// `WRAITHGRID_TERM_TIMING=1` (#208): prints each key's path to stderr, `term-timing: write
+/// `BEEKUMI_TERM_TIMING=1` (#208): prints each key's path to stderr, `term-timing: write
 /// W echo E paint P ms` (from the key press to `host.write`, to the echo's `feed`, to the
 /// frame that drew it), every frame's layout time as `term-frame: layout L ms`, and the
 /// window's whole frame as `shell-frame: work W ms` (`shell/bench.rs`).
 static TIMING: LazyLock<bool> =
-    LazyLock::new(|| std::env::var("WRAITHGRID_TERM_TIMING").is_ok_and(|v| v == "1"));
+    LazyLock::new(|| std::env::var("BEEKUMI_TERM_TIMING").is_ok_and(|v| v == "1"));
 static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 /// The pane grid is moving (a divider drag, a split / close / zoom tween, #209).
 static HOLD: AtomicBool = AtomicBool::new(false);
@@ -258,7 +258,7 @@ pub fn hold_resizes(on: bool) {
     HOLD.store(on, Ordering::Relaxed);
 }
 
-/// `WRAITHGRID_TERM_TIMING=1` is on.
+/// `BEEKUMI_TERM_TIMING=1` is on.
 pub fn timing() -> bool {
     *TIMING
 }
@@ -645,7 +645,7 @@ impl TerminalView {
         for entry in item.entries() {
             if let ClipboardEntry::Image(image) = entry {
                 let path = std::env::temp_dir().join(format!(
-                    "wraithgrid-paste-{}.{}",
+                    "beekumi-paste-{}.{}",
                     image.id,
                     image.format.extension()
                 ));
@@ -1025,7 +1025,7 @@ impl TerminalView {
             .as_ref()
             .is_none_or(|(wanted, _)| *wanted != style.family)
         {
-            let resolved = std::env::var("WRAITHGRID_FONT").unwrap_or_else(|_| {
+            let resolved = std::env::var("BEEKUMI_FONT").unwrap_or_else(|_| {
                 let installed = text_system.all_font_names();
                 std::iter::once(style.family.as_str())
                     .chain(MONO_FAMILIES.iter().copied())

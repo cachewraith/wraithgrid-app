@@ -41,13 +41,13 @@ A system in any other language, Thai and Traditional Chinese included, gets Engl
 - Whole sentences only: never join translated pieces, never build one from `if` parts.
 - In a text with values write ’ and … themselves, never `\u{2019}`: the braces would read as a value.
   Never write ` | ` in a text without a count: it separates the two forms.
-- The library crates use the same macros (`wraithgrid-i18n` is their dependency) for what a person
+- The library crates use the same macros (`beekumi-i18n` is their dependency) for what a person
   reads. Take a fixed width from the longest translation, not from the English.
 - Look the text up when it is drawn. A `String` kept in a view stays in the old language.
 - Never translate, or compare with, a text used as an id, a config value or a match arm.
 - What agents read stays English: prompts, the handoff, project memory, race and review requests.
-  So do commands, CLI output, logs, names (Wraithgrid, Claude, Codex, plan names) and
-  `wraithgrid` command-line answers, comments posted to GitHub, a team's board and orders, bot
+  So do commands, CLI output, logs, names (Beekumi, Claude, Codex, plan names) and
+  `beekumi` command-line answers, comments posted to GitHub, a team's board and orders, bot
   replies, tool names, release notes, model descriptions from a CLI, and the details a theme's or
   plugin's author reads in an error.
 - Take the scan's guess off the list with `// i18n: no` at the end of the line. In a file whose
@@ -56,13 +56,13 @@ A system in any other language, Thai and Traditional Chinese included, gets Engl
 
 ## The tool
 
-From `app-rs/`, `cargo run -q -p wraithgrid-i18n -- …`:
+From `app-rs/`, `cargo run -q -p beekumi-i18n -- …`:
 
 - `list [--counts] [path…]`: string literals that look like interface text and aren't translated
 - `add <area> <path…>`: puts the texts those files use into `locales/<area>/en.json`
 - `todo <language> [area]`: what a language lacks, as JSON with the notes
 
-`cargo test -p wraithgrid-i18n` fails when a language lacks a text or a plural form, a `{name}`
+`cargo test -p beekumi-i18n` fails when a language lacks a text or a plural form, a `{name}`
 differs from the English, a text has no note, or a listed text is no longer in the code.
 
 ## Translating

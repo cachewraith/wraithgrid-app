@@ -1,4 +1,4 @@
-# Making a Wraithgrid theme
+# Making a Beekumi theme
 
 The easiest way: **Settings → Appearance → Customize…** edits a copy of any theme live over the
 whole app, warns when text gets hard to read, and saves it as a new theme (or exports the
@@ -6,7 +6,7 @@ file). Everything below is what that file holds, for editing by hand.
 
 A theme is one JSON file: colors, plus an optional `style` for fonts, shape, depth, density
 and motion. Import it from **Settings → Appearance → Import theme…**;
-Wraithgrid checks it and saves a copy in `~/.wraithgrid/themes/`. To share a theme, send the
+Beekumi checks it and saves a copy in `~/.beekumi/themes/`. To share a theme, send the
 file. To start from a built-in one, right-click its card → **Export as a starting point…**.
 
 ```json
@@ -75,7 +75,7 @@ of being applied.
 | `frameGradient` | `true` for a faint accent glow over the window frame | `false` |
 | `layout` | `classic`, `lane` (chat in a centered reading column, your messages as right-hand bubbles) | `classic` |
 
-Geist and JetBrains Mono come with Wraithgrid; the other fonts are used when installed on the
+Geist and JetBrains Mono come with Beekumi; the other fonts are used when installed on the
 computer, else Geist / JetBrains Mono. The system's reduce-motion setting always wins over
 `motion`. Files without `style` look as they always did.
 
@@ -86,7 +86,7 @@ computer, else Geist / JetBrains Mono. The system's reduce-motion setting always
 Without them, terminals use the theme's own colors (status colors for red, green, yellow and
 cyan). They apply when **Terminal colors** is **Match app**.
 
-The file's name in `~/.wraithgrid/themes/` is its id: lowercase letters, digits and `-`.
+The file's name in `~/.beekumi/themes/` is its id: lowercase letters, digits and `-`.
 Files can be at most 64 KB; up to 100 are loaded.
 
 ## Sharing on the community gallery
@@ -97,7 +97,7 @@ community theme is a repository with `wraithgrid-theme.json`, `manifest.json` an
 [theme template](https://github.com/cachewraith/wraithgrid-theme-template), then open a pull
 request adding it to [wraithgrid-themes](https://github.com/cachewraith/wraithgrid-themes).
 Raising `version` in the manifest offers **Update** to people who installed it. **Install from
-GitHub** takes any such repository by its address. Wraithgrid fetches only from
+GitHub** takes any such repository by its address. Beekumi fetches only from
 `raw.githubusercontent.com`, checks the manifest and the theme, and installs nothing it cannot
-read; what came from where is kept in `~/.wraithgrid/themes/community.lock`.
+read; what came from where is kept in `~/.beekumi/themes/community.lock`.
 

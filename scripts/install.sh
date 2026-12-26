@@ -1,16 +1,16 @@
 #!/bin/sh
-# One-line install of the latest Wraithgrid release, checked against the release's SHA256SUMS:
+# One-line install of the latest Beekumi release, checked against the release's SHA256SUMS:
 #   curl -fsSL https://raw.githubusercontent.com/cachewraith/wraithgrid/main/scripts/install.sh | sh
 # Linux: the .deb (apt), .rpm (dnf/zypper), .pacman (pacman) or else the AppImage into
 # ~/.local/bin. macOS: the dmg's app into /Applications. Windows: use the Setup .exe or winget.
-# Env: WRAITHGRID_VERSION=1.8.0 picks a release; WRAITHGRID_FORMAT=appimage|deb|rpm|pacman
-# forces a package; WRAITHGRID_DRY_RUN=1 downloads and checks without installing.
+# Env: BEEKUMI_VERSION=1.8.0 picks a release; BEEKUMI_FORMAT=appimage|deb|rpm|pacman
+# forces a package; BEEKUMI_DRY_RUN=1 downloads and checks without installing.
 set -eu
 
 REPO="cachewraith/wraithgrid"
 BASE="https://github.com/$REPO/releases"
 
-say() { printf '%s\n' "wraithgrid: $*" >&2; }
+say() { printf '%s\n' "beekumi: $*" >&2; }
 die() {
   say "$*"
   exit 1
@@ -20,7 +20,7 @@ need() { command -v "$1" >/dev/null 2>&1 || die "needs $1"; }
 need curl
 need uname
 
-version="${WRAITHGRID_VERSION:-}"
+version="${BEEKUMI_VERSION:-}"
 if [ -z "$version" ]; then
   # The latest release page redirects to .../tag/vX.Y.Z.
   url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$BASE/latest")" ||
@@ -33,7 +33,7 @@ esac
 
 os="$(uname -s)"
 arch="$(uname -m)"
-format="${WRAITHGRID_FORMAT:-}"
+format="${BEEKUMI_FORMAT:-}"
 case "$os" in
   Linux)
     [ "$arch" = x86_64 ] || die "Linux builds are x86_64 only (this is $arch)"
@@ -45,30 +45,34 @@ case "$os" in
       fi
     fi
     case "$format" in
-      deb) file="wraithgrid-$version-amd64.deb" ;;
-      rpm) file="wraithgrid-$version-x86_64.rpm" ;;
-      pacman) file="wraithgrid-$version-x64.pacman" ;;
-      appimage) file="Wraithgrid-$version-x86_64.AppImage" ;;
-      *) die "unknown WRAITHGRID_FORMAT: $format" ;;
+      deb) file="beekumi-$version-amd64.deb" ;;
+      rpm) file="beekumi-$version-x86_64.rpm" ;;
+      pacman) file="beekumi-$version-x64.pacman" ;;
+      appimage) file="Beekumi-$version-x86_64.AppImage" ;;
+      *) die "unknown BEEKUMI_FORMAT: $format" ;;
     esac
     ;;
   Darwin)
     case "$arch" in
-      arm64) file="Wraithgrid-$version-mac-arm64.dmg" ;;
-      x86_64) file="Wraithgrid-$version-mac-x64.dmg" ;;
+      arm64) file="Beekumi-$version-mac-arm64.dmg" ;;
+      x86_64) file="Beekumi-$version-mac-x64.dmg" ;;
       *) die "unsupported Mac CPU: $arch" ;;
     esac
     format=dmg
     ;;
-  *) die "unsupported system: $os (on Windows use the Setup .exe or: winget install cachewraith.Wraithgrid)" ;;
+  *) die "unsupported system: $os (on Windows use the Setup .exe or: winget install cachewraith.Beekumi)" ;;
 esac
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
 say "downloading $file ($version)"
-curl -fsSL --proto '=https' -o "$tmp/$file" "$BASE/download/v$version/$file" ||
-  die "no $file in release v$version"
+if ! curl -fsSL --proto '=https' -o "$tmp/$file" "$BASE/download/v$version/$file"; then
+  # Releases from before the rename.
+  file="$(printf '%s' "$file" | sed 's/^beekumi/wraithgrid/; s/^Beekumi/Wraithgrid/')"
+  curl -fsSL --proto '=https' -o "$tmp/$file" "$BASE/download/v$version/$file" ||
+    die "no $file in release v$version"
+fi
 curl -fsSL --proto '=https' -o "$tmp/SHA256SUMS.txt" "$BASE/download/v$version/SHA256SUMS.txt" ||
   die "release v$version has no SHA256SUMS.txt"
 
@@ -83,7 +87,7 @@ fi
 [ "$actual" = "$expected" ] || die "checksum mismatch for $file: refusing to install"
 say "checksum ok"
 
-if [ "${WRAITHGRID_DRY_RUN:-}" = 1 ]; then
+if [ "${BEEKUMI_DRY_RUN:-}" = 1 ]; then
   say "dry run: not installing"
   exit 0
 fi
@@ -101,18 +105,19 @@ case "$format" in
   appimage)
     dest="$HOME/.local/bin"
     mkdir -p "$dest"
-    install -m 755 "$tmp/$file" "$dest/wraithgrid"
-    say "installed $dest/wraithgrid"
+    install -m 755 "$tmp/$file" "$dest/beekumi"
+    say "installed $dest/beekumi"
     case ":$PATH:" in *":$dest:"*) ;; *) say "add $dest to your PATH" ;; esac
     ;;
   dmg)
     mnt="$tmp/mnt"
     mkdir -p "$mnt"
     hdiutil attach -nobrowse -quiet -mountpoint "$mnt" "$tmp/$file"
-    rm -rf /Applications/Wraithgrid.app
-    cp -R "$mnt/Wraithgrid.app" /Applications/
+    app="$(basename "$(ls -d "$mnt"/*.app | head -n 1)")"
+    rm -rf "/Applications/$app"
+    cp -R "$mnt/$app" /Applications/
     hdiutil detach -quiet "$mnt"
-    say "installed /Applications/Wraithgrid.app"
+    say "installed /Applications/$app"
     ;;
 esac
-say "done: Wraithgrid $version"
+say "done: Beekumi $version"

@@ -4,8 +4,8 @@
 //! Each event carries a key that names it for good; what was already seen is the caller's
 //! (the schedule crate's) to know. Answers are trimmed by gh's `--jq` and parsed here.
 
+use beekumi_i18n::t;
 use std::path::Path;
-use wraithgrid_i18n::t;
 
 use serde_json::Value;
 

@@ -1,12 +1,12 @@
 //! The Mods page's lists (`lib/mod-catalog.ts`): every claude account's installed mods merged
 //! into one list (a mod is meant to be in every account), the catalog searched by name and
 //! description with one row per mod name, and Download / Update for a community mod that is a
-//! bare plugin, kept as a git clone in `~/.wraithgrid/mods/<name>` (the modsClone / modsPull
+//! bare plugin, kept as a git clone in `~/.beekumi/mods/<name>` (the modsClone / modsPull
 //! handlers of `ipc.ts`).
 
+use beekumi_i18n::t;
 use std::path::Path;
 use std::process::Stdio;
-use wraithgrid_i18n::t;
 
 use crate::mod_manager::AccountMods;
 use crate::mods::{last_line, CatalogMod, Env, ModInfo, GITHUB_REPO, MARKETPLACE_NAME};
@@ -144,13 +144,8 @@ pub fn format_installs(n: u64) -> String {
     }
 }
 
-/// Where Download puts a bare plugin: `~/.wraithgrid/mods/<name>`, as saved in `modDirs`.
-pub fn download_dir(name: &str) -> String {
-    format!("~/.wraithgrid/mods/{name}")
-}
-
 fn git(args: &[&str], cwd: &Path, env: &Env) -> Result<String, String> {
-    let out = wraithgrid_process::background("git")
+    let out = beekumi_process::background("git")
         .args(args)
         .current_dir(cwd)
         .env_clear()
@@ -167,13 +162,13 @@ fn git(args: &[&str], cwd: &Path, env: &Env) -> Result<String, String> {
 }
 
 /// Download: a community mod that is a bare plugin (`clone` set), cloned into
-/// `~/.wraithgrid/mods/<name>`; Ok is that folder as `modDirs` keeps it.
+/// `~/.beekumi/mods/<name>`; Ok is that folder as `modDirs` keeps it.
 pub fn clone_mod(home: &Path, m: &CatalogMod, env: &Env) -> Result<String, String> {
     let repo = m.clone.as_deref().unwrap_or("");
     if !GITHUB_REPO.is_match(repo) || !MARKETPLACE_NAME.is_match(&m.name) || m.name.contains("..") {
         return Err(t!("That mod is no longer offered. Refresh the list.").into());
     }
-    let root = home.join(".wraithgrid").join("mods");
+    let root = beekumi_home::dir(home).join("mods");
     let dir = root.join(&m.name);
     if dir.exists() {
         return Err(t!(
@@ -196,7 +191,7 @@ pub fn pull_mod(home: &Path, name: &str, env: &Env) -> Result<bool, String> {
     if !MARKETPLACE_NAME.is_match(name) || name.contains("..") {
         return Err(t!("Not a mod name.").into());
     }
-    let dir = home.join(".wraithgrid").join("mods").join(name);
+    let dir = beekumi_home::dir(home).join("mods").join(name);
     if !dir.join(".git").exists() {
         return Err(t!(
             "{home} is not a downloaded mod.",

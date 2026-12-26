@@ -4,11 +4,11 @@
 //! keep a width a chat can be read at: the panel gives way first, and where both don't fit it
 //! opens over them (Esc closes it). Which tab shows and how wide it is belong to the project.
 
+use beekumi_core::config::Workspace;
+use beekumi_core::types::{DIFF_WIDTH_DEFAULT, DIFF_WIDTH_MAX, DIFF_WIDTH_MIN};
 use serde_json::{json, Value};
-use wraithgrid_core::config::Workspace;
-use wraithgrid_core::types::{DIFF_WIDTH_DEFAULT, DIFF_WIDTH_MAX, DIFF_WIDTH_MIN};
 
-use wraithgrid_i18n::{t, tr};
+use beekumi_i18n::{t, tr};
 
 use super::plugins::hub;
 use super::sidebar::pal;
@@ -219,7 +219,7 @@ impl Shell {
                     ws.folder.clone()
                 }
             });
-        let dir = wraithgrid_core::paths::resolve_user_path(&cwd, &home_dir());
+        let dir = beekumi_core::paths::resolve_user_path(&cwd, &home_dir());
         self.open_panel(dir, window, cx);
     }
 
@@ -698,9 +698,9 @@ mod tests {
     use core::prelude::v1::test;
 
     use super::{beside, columns, tab_named, TABS};
-    use wraithgrid_core::config::LayoutNode;
-    use wraithgrid_core::layout::{group, split};
-    use wraithgrid_core::types::SplitDir::{Col, Row};
+    use beekumi_core::config::LayoutNode;
+    use beekumi_core::layout::{group, split};
+    use beekumi_core::types::SplitDir::{Col, Row};
 
     #[test]
     fn the_panes_keep_their_width() {

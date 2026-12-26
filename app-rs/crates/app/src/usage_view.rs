@@ -6,21 +6,21 @@
 //! the reset times and expired windows stay true (`useTicker(30_000)`).
 
 use crate::tokens::cpx;
+use beekumi_i18n::{mark, t, tn, tr};
 use std::collections::HashMap;
 use std::time::Duration;
-use wraithgrid_i18n::{mark, t, tn, tr};
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use wraithgrid_core::config::Config;
-use wraithgrid_usage::format::{fmt_cost, fmt_tokens, reset_label, severity, Severity};
-use wraithgrid_usage::model::{
+use beekumi_core::config::Config;
+use beekumi_usage::format::{fmt_cost, fmt_tokens, reset_label, severity, Severity};
+use beekumi_usage::model::{
     live_window, summarize_usage, usage_breakdown, UsageData, UsageRange, UsageRow, UsageTotals,
     UsageWindow,
 };
-use wraithgrid_usage::sort::{sort_rows, Sort, SortDir, SortValue};
+use beekumi_usage::sort::{sort_rows, Sort, SortDir, SortValue};
 
 /// `@container main (max-width: 560px)`: the limits in one column, no Tokens column.
 const NARROW: f32 = 560.;
@@ -85,7 +85,7 @@ pub struct UsageView {
     config: Config,
     range: UsageRange,
     scroll: ScrollHandle,
-    /// Debug builds: `WRAITHGRID_USAGE_SCROLL=<px>` scrolls down once laid out (screenshots).
+    /// Debug builds: `BEEKUMI_USAGE_SCROLL=<px>` scrolls down once laid out (screenshots).
     start_scroll: Option<f32>,
     /// Each account's plan as its running CLI reports it ("Claude Max"; `accountInfo`).
     plans: HashMap<String, String>,
@@ -180,7 +180,7 @@ fn panes_per_account(c: &Config) -> HashMap<String, usize> {
 }
 
 /// Every account: open panes first, most used first (#49), then the one new chats use.
-fn ordered_accounts(c: &Config) -> Vec<wraithgrid_core::config::Account> {
+fn ordered_accounts(c: &Config) -> Vec<beekumi_core::config::Account> {
     let in_use = panes_per_account(c);
     let default = c.settings.default_account_id.clone();
     let mut a = c.accounts.clone();
@@ -195,7 +195,7 @@ fn ordered_accounts(c: &Config) -> Vec<wraithgrid_core::config::Account> {
 
 impl UsageView {
     pub fn new(data: UsageData, config: Config, cx: &mut Context<Self>) -> Self {
-        let start_scroll = std::env::var("WRAITHGRID_USAGE_SCROLL")
+        let start_scroll = std::env::var("BEEKUMI_USAGE_SCROLL")
             .ok()
             .and_then(|y| y.parse::<f32>().ok())
             .filter(|_| cfg!(debug_assertions));
@@ -523,7 +523,7 @@ impl Render for UsageView {
             }
             cx.on_next_frame(window, |_, _, cx| cx.notify());
         }
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let pad = crate::page::side_pad(self.width.get());
         let narrow = self.width.get() <= NARROW;
         let sum = summarize_usage(&self.data, self.range, now);
@@ -1336,7 +1336,7 @@ mod tests {
                 "color": "#7c5cff", "signedIn": true, "imported": false
             })
         };
-        let c = wraithgrid_core::config::parse_config(
+        let c = beekumi_core::config::parse_config(
             &serde_json::json!({
                 "version": 1,
                 "claudePath": "",

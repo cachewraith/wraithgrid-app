@@ -2,23 +2,23 @@
 //! host connection, and the router that hands host output to each pane's terminal on the
 //! host's reader thread (no UI-thread hop, so a busy pane never queues frames).
 
+use beekumi_i18n::t;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
-use wraithgrid_core::agent_cli::AgentCli;
-use wraithgrid_core::cli_install::{cli_state, set_path_of};
-use wraithgrid_core::config::Config;
-use wraithgrid_core::host::client::{
+use beekumi_core::agent_cli::AgentCli;
+use beekumi_core::cli_install::{cli_state, set_path_of};
+use beekumi_core::config::Config;
+use beekumi_core::host::client::{
     connect_socket, HostEvent, MismatchChoice, PaneHost, PaneHostDeps,
 };
-use wraithgrid_core::host::paths::{current_host_paths, HostPaths};
-use wraithgrid_core::host::start::{host_binary, start_host_process};
-use wraithgrid_core::pane_env::Os;
-use wraithgrid_core::paths::home_dir;
-use wraithgrid_core::platform::{keep_path, refresh_process_path, resolve_process_path};
+use beekumi_core::host::paths::{current_host_paths, HostPaths};
+use beekumi_core::host::start::{host_binary, start_host_process};
+use beekumi_core::pane_env::Os;
+use beekumi_core::paths::home_dir;
+use beekumi_core::platform::{keep_path, refresh_process_path, resolve_process_path};
 
 use crate::terminal::TermCore;
 
@@ -142,10 +142,10 @@ pub fn spawn_env_now() -> BTreeMap<String, String> {
             let os = Os::current();
             let home = home_dir().to_string_lossy().into_owned();
             let extra =
-                wraithgrid_core::platform::extra_bin_dirs(os, &home, |k| std::env::var(k).ok())
+                beekumi_core::platform::extra_bin_dirs(os, &home, |k| std::env::var(k).ok())
                     .join(&os.path_delimiter().to_string());
             let inherited = std::env::var("PATH").ok();
-            wraithgrid_core::platform::merge_path(
+            beekumi_core::platform::merge_path(
                 os.path_delimiter(),
                 &[inherited.as_deref(), Some(&extra)],
             )
@@ -161,7 +161,7 @@ pub fn spawn_env_now() -> BTreeMap<String, String> {
 pub struct Router {
     cores: Mutex<HashMap<String, Arc<TermCore>>>,
     pending: Mutex<HashMap<String, Vec<HostEvent>>>,
-    /// `wraithgrid new|split|send` commands the host relays to the window.
+    /// `beekumi new|split|send` commands the host relays to the window.
     gui: Mutex<Option<futures::channel::mpsc::UnboundedSender<(u64, serde_json::Value)>>>,
     /// Named requests other clients make of the window (agent tools, #281).
     asks: Mutex<Option<futures::channel::mpsc::UnboundedSender<Ask>>>,
@@ -281,10 +281,10 @@ pub fn pane_host(user_data: &Path, router: Arc<Router>) -> (Arc<PaneHost>, HostP
     let cache = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| home_dir().join(".cache"))
-        .join("wraithgrid");
+        .join("beekumi");
     let appdir = std::env::var("APPDIR").ok();
     let bin: Option<PathBuf> = host_binary(&exe, |k| std::env::var(k).ok()).map(|b| {
-        wraithgrid_core::host::start::stable_host_binary(&b, appdir.as_deref(), &cache, APP_VERSION)
+        beekumi_core::host::start::stable_host_binary(&b, appdir.as_deref(), &cache, APP_VERSION)
     });
     let (connect_paths, start_paths, token_paths) = (paths.clone(), paths.clone(), paths.clone());
     let chat_logs = user_data.join("run").join("chat-logs");
@@ -338,11 +338,11 @@ pub enum Instance {
     Second,
 }
 
-/// What a launch asks of the running app: its window, with a `wraithgrid://` link or not.
+/// What a launch asks of the running app: its window, with a `beekumi://` link or not.
 pub type Launch = Option<String>;
 
 /// One app per user-data dir: a second launch connects to the first one's socket and asks it
-/// to show its window (`second-instance`), handing over the `wraithgrid://` link it was
+/// to show its window (`second-instance`), handing over the `beekumi://` link it was
 /// started with (`link <url>`, one line); the first sends each such launch to `launches`.
 #[cfg(unix)]
 pub fn single_instance(
@@ -366,7 +366,7 @@ pub fn single_instance(
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             // One line, bounded: the longest link and its `link ` word.
-            let limit = wraithgrid_core::deep_link::LINK_MAX as u64 + 8;
+            let limit = beekumi_core::deep_link::LINK_MAX as u64 + 8;
             let mut line = String::new();
             if BufReader::new(stream.take(limit))
                 .read_line(&mut line)
@@ -395,7 +395,7 @@ pub fn single_instance(
 }
 
 #[cfg(unix)]
-const INSTANCE_SOCKET: &str = "wraithgrid-window.sock";
+const INSTANCE_SOCKET: &str = "beekumi-window.sock";
 
 /// Gives up being the one app of `user_data`, just before quitting for an updated one: the next
 /// launch is the first.
@@ -409,7 +409,7 @@ pub fn release_instance(user_data: &Path) {
 /// What a second launch writes: `link <url>` for a link worth keeping, else `open`.
 #[cfg_attr(not(unix), allow(dead_code))]
 fn launch_line(link: Option<&str>) -> String {
-    match link.filter(|l| wraithgrid_core::deep_link::is_link(l)) {
+    match link.filter(|l| beekumi_core::deep_link::is_link(l)) {
         Some(l) => format!("link {l}\n"),
         None => "open\n".to_string(),
     }
@@ -423,7 +423,7 @@ fn read_launch(line: &str) -> Option<Launch> {
         return Some(None);
     }
     let link = line.strip_prefix("link ")?;
-    wraithgrid_core::deep_link::is_link(link).then(|| Some(link.to_string()))
+    beekumi_core::deep_link::is_link(link).then(|| Some(link.to_string()))
 }
 
 #[cfg(test)]
@@ -446,7 +446,7 @@ mod tests {
 
     #[test]
     fn a_second_launch_hands_over_its_link_on_one_line() {
-        let link = "wraithgrid://clone?repo=o%2Fr";
+        let link = "beekumi://clone?repo=o%2Fr";
         assert_eq!(launch_line(Some(link)), format!("link {link}\n"));
         assert_eq!(
             read_launch(&launch_line(Some(link))),
@@ -457,7 +457,7 @@ mod tests {
         // Not ours, or more than a line: only the window is asked for, or nothing at all.
         assert_eq!(launch_line(Some("https://example.com")), "open\n");
         assert_eq!(read_launch("link https://example.com\n"), None);
-        assert_eq!(read_launch("link wraithgrid://clone\rx\n"), None);
+        assert_eq!(read_launch("link beekumi://clone\rx\n"), None);
         assert_eq!(read_launch("quit\n"), None);
     }
 }

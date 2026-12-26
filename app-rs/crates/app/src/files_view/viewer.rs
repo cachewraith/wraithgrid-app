@@ -1,15 +1,15 @@
 //! The open file: its name over it, then code with line numbers, a Markdown page, a picture, or
 //! a line saying why it isn't shown; its line ends and encoding under it.
 
+use beekumi_files::doc::NotShown;
+use beekumi_files::link;
+use beekumi_files::place;
+use beekumi_i18n::t;
 use gpui_kit::component::input::{Editor, Input, InputEvent, InputState};
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_files::doc::NotShown;
-use wraithgrid_files::link;
-use wraithgrid_files::place;
-use wraithgrid_i18n::t;
 
 use super::edit::page_of;
 use super::{ink, Doc, FilesEvent, FilesView, Kind, Shown, TextDoc};
@@ -222,7 +222,7 @@ impl FilesView {
                     .gap(z(6.))
                     .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                     .child(crate::file_icons::file(
-                        wraithgrid_files::place::name(&label),
+                        beekumi_files::place::name(&label),
                         16.,
                         p.mu,
                     ))

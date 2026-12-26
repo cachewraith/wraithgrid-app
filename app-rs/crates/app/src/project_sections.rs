@@ -5,11 +5,11 @@
 //! base), and the sessions its accounts' CLIs keep for its folders that are no chat here yet.
 //! Saving and running go to the window (`SectionEvent`); listing runs here, in the background.
 
+use beekumi_i18n::{mark, t, tn, tr};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
-use wraithgrid_i18n::{mark, t, tn, tr};
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
@@ -21,17 +21,17 @@ pub use memory::MemorySection;
 
 use crate::a11y::A11y as _;
 use crate::page::{btn, field, icon_btn, labeled, line, pal, tight_head, z, Btn, PageWidth, Tight};
-use wraithgrid_chat::cli_sessions::{
+use beekumi_chat::cli_sessions::{
     merge_sessions, CliAccount, CliSession, ProjectFolder, SessionCache, SessionCli,
 };
-use wraithgrid_core::agent_cli::AgentCli;
-use wraithgrid_core::config::{
+use beekumi_core::agent_cli::AgentCli;
+use beekumi_core::config::{
     valid_copy_pattern, Account, Config, ProjectAction, Workspace, WorktreeSetup,
 };
-use wraithgrid_core::ids::new_id;
-use wraithgrid_core::paths::{home_dir, resolve_user_path};
-use wraithgrid_mods::mods::{ClaudeCli, ClaudeRunner as _, RunOptions};
-use wraithgrid_mods::{McpDeps, McpManager, McpServer};
+use beekumi_core::ids::new_id;
+use beekumi_core::paths::{home_dir, resolve_user_path};
+use beekumi_mods::mods::{ClaudeCli, ClaudeRunner as _, RunOptions};
+use beekumi_mods::{McpDeps, McpManager, McpServer};
 
 /// `PROJECT_ACTIONS_MAX`, `PROJECT_ACTION_NAME_MAX`, `PROJECT_ACTION_COMMAND_MAX`.
 const ACTIONS_MAX: usize = 20;
@@ -521,9 +521,7 @@ impl WorktreeSection {
                 let dir = resolve_user_path(&folder, &home_dir());
                 let got = cx
                     .background_spawn(async move {
-                        wraithgrid_git::suggest_setup_command(&wraithgrid_git::top_level_names(
-                            &dir,
-                        ))
+                        beekumi_git::suggest_setup_command(&beekumi_git::top_level_names(&dir))
                     })
                     .await;
                 let _ = this.update_in(cx, |this, window, cx| {
@@ -620,10 +618,7 @@ impl Render for WorktreeSection {
             .flex_col()
             .child(tight_head(
                 t!("New worktrees"),
-                Some(
-                    t!("Set up each branch folder Wraithgrid makes, before its agent starts")
-                        .into(),
-                ),
+                Some(t!("Set up each branch folder Beekumi makes, before its agent starts").into()),
                 None,
                 self.tight.get(),
                 cx,
@@ -759,10 +754,10 @@ fn cli_binary(
         .find(|(c, p)| *c == cli && !p.trim().is_empty())
         .map(|(_, p)| resolve_user_path(p.trim(), &home))
         .or_else(|| {
-            wraithgrid_core::platform::find_on_path(
+            beekumi_core::platform::find_on_path(
                 cli.spec().bin,
                 |k| env.get(k).cloned(),
-                wraithgrid_core::pane_env::Os::current(),
+                beekumi_core::pane_env::Os::current(),
             )
         })
 }
@@ -770,7 +765,7 @@ fn cli_binary(
 /// The MCP manager's needs, from the config (`with_deps`).
 fn with_deps<R>(config: &Config, f: impl FnOnce(&McpDeps<'_>) -> R) -> R {
     let base = crate::runtime::spawn_env_now();
-    let clis: Vec<(&str, Option<ClaudeCli>)> = wraithgrid_mods::mcp::MCP_CLIS
+    let clis: Vec<(&str, Option<ClaudeCli>)> = beekumi_mods::mcp::MCP_CLIS
         .iter()
         .map(|c| (*c, cli_binary(config, &base, c).map(ClaudeCli::new)))
         .collect();
@@ -785,9 +780,9 @@ fn with_deps<R>(config: &Config, f: impl FnOnce(&McpDeps<'_>) -> R) -> R {
         )),
     };
     let accounts = crate::mods_glue::accounts(config);
-    let env_for = |a: &wraithgrid_mods::Account| crate::mods_glue::env_for(config, &base, a);
-    let log = |m: &str| eprintln!("wraithgrid: {m}");
-    let secs = wraithgrid_core::prefs::number(&config.settings.prefs, "mcpTimeout");
+    let env_for = |a: &beekumi_mods::Account| crate::mods_glue::env_for(config, &base, a);
+    let log = |m: &str| eprintln!("beekumi: {m}");
+    let secs = beekumi_core::prefs::number(&config.settings.prefs, "mcpTimeout");
     f(&McpDeps {
         accounts: &accounts,
         run: &run,
@@ -831,7 +826,7 @@ fn mcp_project_dir(ws: &Workspace) -> Result<(PathBuf, Option<String>), String> 
 /// `mcp:project` / `mcp:projectAdd` / `mcp:projectRemove`, run off the window's thread.
 enum McpJob {
     List,
-    Add(Box<wraithgrid_mods::NewServer>),
+    Add(Box<beekumi_mods::NewServer>),
     Remove(String),
 }
 
@@ -840,7 +835,7 @@ fn mcp_run(config: &Config, ws_id: &str, job: McpJob) -> Result<Vec<McpServer>, 
     let (dir, preferred) = mcp_project_dir(ws)?;
     let m = manager();
     with_deps(config, |d| {
-        let acc = wraithgrid_mods::mcp_manager::project_account(d.accounts, preferred.as_deref())
+        let acc = beekumi_mods::mcp_manager::project_account(d.accounts, preferred.as_deref())
             .ok_or(t!("No claude account yet."))?;
         match job {
             McpJob::Add(server) => m.add_project(d, &server, &acc.id, &dir)?,
@@ -858,7 +853,7 @@ struct McpForm {
 }
 
 /// `NewServer` from the form: a URL is an http server; anything else a command to run.
-pub fn new_server(name: &str, target: &str) -> Result<wraithgrid_mods::NewServer, String> {
+pub fn new_server(name: &str, target: &str) -> Result<beekumi_mods::NewServer, String> {
     let target = target.trim();
     let json = if target.starts_with("http://") || target.starts_with("https://") {
         serde_json::json!({ "name": name.trim(), "transport": "http", "url": target })
@@ -868,7 +863,7 @@ pub fn new_server(name: &str, target: &str) -> Result<wraithgrid_mods::NewServer
         let args: Vec<String> = words.collect();
         serde_json::json!({ "name": name.trim(), "transport": "stdio", "command": command, "args": args })
     };
-    wraithgrid_mods::NewServer::from_json(&json)
+    beekumi_mods::NewServer::from_json(&json)
 }
 
 pub struct McpSection {
@@ -1337,7 +1332,7 @@ impl Render for CliSessionsSection {
             return div().id("cli-ses");
         }
         let remote = self.remote();
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let known = known_ids(&self.config);
         let rows: Vec<CliSession> = match &self.res {
             Some(Ok(r)) => r

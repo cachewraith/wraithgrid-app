@@ -2,7 +2,7 @@
 //! split view's rows, which files start open, and the flat row list the panel's virtual list
 //! draws (file cards made of rows, so a long diff only lays out what is on screen).
 
-use wraithgrid_git::{line_numbers, DiffFile, DiffLine, DiffLineKind, LineNos};
+use beekumi_git::{line_numbers, DiffFile, DiffLine, DiffLineKind, LineNos};
 
 /// One side of a split row: the line (an index into the file's lines) and its number there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -343,7 +343,7 @@ pub fn splice_of<T: PartialEq>(old: &[T], new: &[T]) -> Option<(usize, usize, us
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wraithgrid_git::parse_patch;
+    use beekumi_git::parse_patch;
 
     const PATCH: &str = "diff --git a/src/a.ts b/src/a.ts\nindex 1..2 100644\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -10,4 +10,5 @@ fn\n ctx one\n-old two\n-old three\n+new two\n+new three\n+new four\n ctx five\n\\ No newline at end of file\n";
 

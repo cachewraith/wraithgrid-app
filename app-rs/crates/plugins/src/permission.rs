@@ -81,7 +81,7 @@ impl Asks {
                 }
                 other => {
                     return Err(format!(
-                        "This version of Wraithgrid doesn't know the permission “{}”.",
+                        "This version of Beekumi doesn't know the permission “{}”.",
                         crate::text::line(other, 40)
                     ))
                 }

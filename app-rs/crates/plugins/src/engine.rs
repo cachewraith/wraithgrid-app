@@ -136,7 +136,7 @@ impl Checked {
         for i in module.imports() {
             if i.module() != IMPORT || i.name() != "call" {
                 return Err(format!(
-                    "plugin.wasm asks for {}.{}, which Wraithgrid doesn't give to plugins.",
+                    "plugin.wasm asks for {}.{}, which Beekumi doesn't give to plugins.",
                     short(i.module()),
                     short(i.name())
                 ));

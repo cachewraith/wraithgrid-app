@@ -4,18 +4,18 @@
 //! Nothing is allowed without a click. Shared by the chat and its side chat, as the cards are.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{t, tr};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use wraithgrid_i18n::{t, tr};
 
+use beekumi_chat::agy_rules::{self, AgySupport};
+use beekumi_chat::{ChatItem, ChatMode, ChatThread, DeniedAction, ToolPreview};
+use beekumi_core::agent_cli::AgentCli;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::agy_rules::{self, AgySupport};
-use wraithgrid_chat::{ChatItem, ChatMode, ChatThread, DeniedAction, ToolPreview};
-use wraithgrid_core::agent_cli::AgentCli;
 
 use super::cards::{card_button, preview, CardHost};
 use super::{ChatSetup, ChatView};
@@ -434,10 +434,8 @@ impl ChatView {
 #[cfg(test)]
 mod tests {
     use super::{says_cant_ask, whole, Access};
+    use beekumi_chat::{ChatControls, ChatMode, ChatThread, DeniedAction, LiveControls, ToolKind};
     use gpui_kit::{point, px, size, Bounds};
-    use wraithgrid_chat::{
-        ChatControls, ChatMode, ChatThread, DeniedAction, LiveControls, ToolKind,
-    };
 
     fn denied(target: &str, rule: Option<&str>) -> DeniedAction {
         DeniedAction {

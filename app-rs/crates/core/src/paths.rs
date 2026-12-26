@@ -1,9 +1,9 @@
-//! Where Wraithgrid keeps things on disk, and the small path helpers every module uses
+//! Where Beekumi keeps things on disk, and the small path helpers every module uses
 //! (ports of `src/main/paths.ts` and `src/shared/paths.ts`). The locations are the Electron
 //! app's, so both read the same files.
 
+use beekumi_i18n::t;
 use std::path::{Path, PathBuf};
-use wraithgrid_i18n::t;
 
 pub const CONFIG_FILE_NAME: &str = "config.json";
 
@@ -34,12 +34,12 @@ pub fn app_data_dir(home: &Path, env: impl Fn(&str) -> Option<String>) -> PathBu
     }
 }
 
-/// Requirements §9 names ~/.config/wraithgrid. `WRAITHGRID_USER_DATA_DIR` lets tests run
+/// Requirements §9 names ~/.config/beekumi. `BEEKUMI_USER_DATA_DIR` lets tests run
 /// against a throwaway config dir.
 pub fn user_data_dir(app_data: &Path, env: impl Fn(&str) -> Option<String>) -> PathBuf {
-    match env("WRAITHGRID_USER_DATA_DIR").filter(|v| !v.is_empty()) {
+    match env("BEEKUMI_USER_DATA_DIR").filter(|v| !v.is_empty()) {
         Some(dir) => PathBuf::from(dir),
-        None => app_data.join("wraithgrid"),
+        None => beekumi_home::data_dir(app_data),
     }
 }
 
@@ -53,14 +53,14 @@ pub fn config_file_path(user_data: &Path) -> PathBuf {
     user_data.join(CONFIG_FILE_NAME)
 }
 
-/// Where new accounts get their config dir: ~/.wraithgrid/accounts
+/// Where new accounts get their config dir: ~/.beekumi/accounts
 pub fn accounts_root(home: &Path) -> PathBuf {
-    home.join(".wraithgrid").join("accounts")
+    beekumi_home::dir(home).join("accounts")
 }
 
 /// Where git worktrees created for new panes live, one folder per repo.
 pub fn worktrees_root(home: &Path) -> PathBuf {
-    home.join(".wraithgrid").join("worktrees")
+    beekumi_home::dir(home).join("worktrees")
 }
 
 /// Where new worktrees go: the folder chosen in Settings (`worktreeFolder`), else the usual one.
@@ -80,15 +80,15 @@ pub fn new_worktrees_root(home: &Path, chosen: &str) -> Result<PathBuf, String> 
 pub fn worktree_root_label(chosen: &str) -> String {
     let root = chosen.trim().trim_end_matches(['/', '\\']);
     if root.is_empty() {
-        "~/.wraithgrid/worktrees".into()
+        format!("~/{}/worktrees", beekumi_home::dir_name(&home_dir()))
     } else {
         root.into()
     }
 }
 
-/// Theme files people make or import: ~/.wraithgrid/themes/<id>.json
+/// Theme files people make or import: ~/.beekumi/themes/<id>.json
 pub fn themes_root(home: &Path) -> PathBuf {
-    home.join(".wraithgrid").join("themes")
+    beekumi_home::dir(home).join("themes")
 }
 
 fn trim_trailing_sep(p: &str) -> &str {
@@ -207,14 +207,14 @@ mod tests {
 
     #[test]
     fn user_data() {
-        let env = |k: &str| (k == "WRAITHGRID_USER_DATA_DIR").then(|| "/tmp/wg".to_string());
+        let env = |k: &str| (k == "BEEKUMI_USER_DATA_DIR").then(|| "/tmp/wg".to_string());
         assert_eq!(
             user_data_dir(Path::new("/x"), env),
             PathBuf::from("/tmp/wg")
         );
         assert_eq!(
             user_data_dir(Path::new("/home/u/.config"), |_| None),
-            PathBuf::from("/home/u/.config/wraithgrid")
+            PathBuf::from("/home/u/.config/beekumi")
         );
     }
 
@@ -232,7 +232,7 @@ mod tests {
 
     #[test]
     fn worktree_root_as_shown() {
-        assert_eq!(worktree_root_label(" "), "~/.wraithgrid/worktrees");
+        assert!(worktree_root_label(" ").ends_with("/worktrees"));
         assert_eq!(worktree_root_label("~/wt/"), "~/wt");
         assert_eq!(worktree_root_label(r"D:\wt\\"), r"D:\wt");
     }

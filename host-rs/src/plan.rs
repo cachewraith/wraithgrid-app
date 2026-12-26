@@ -51,7 +51,7 @@ fn strs(v: Option<&Value>) -> Vec<String> {
 }
 
 /// The PATH this machine's login shell sets up, then the inherited one, then the extra dirs,
-/// without repeats (cli-entry.ts does the same for `wraithgrid host-stdio`).
+/// without repeats (cli-entry.ts does the same for `beekumi host-stdio`).
 pub fn login_path(probe: &Value, home: &Path) -> String {
     let mark = probe.get("mark").and_then(Value::as_str).unwrap_or("");
     let run = |file: &str, args: &[String]| -> Option<String> {
@@ -257,7 +257,7 @@ mod tests {
         let plan = json!({
             "drop": ["TMUX", "CLAUDE_CONFIG_DIR"],
             "dropPrefixes": ["ELECTRON_", "VSCODE_"],
-            "set": { "TERM": "xterm-256color", "CLAUDE_CONFIG_DIR": "~/.wraithgrid/accounts/work" },
+            "set": { "TERM": "xterm-256color", "CLAUDE_CONFIG_DIR": "~/.beekumi/accounts/work" },
             "lang": "C.UTF-8"
         });
         let base = [
@@ -272,10 +272,7 @@ mod tests {
         let env = apply_env(base.into_iter(), &plan, Path::new("/home/u"));
         let keys: Vec<&String> = env.keys().collect();
         assert_eq!(keys.len(), 5, "{keys:?}");
-        assert_eq!(
-            env["CLAUDE_CONFIG_DIR"],
-            "/home/u/.wraithgrid/accounts/work"
-        );
+        assert_eq!(env["CLAUDE_CONFIG_DIR"], "/home/u/.beekumi/accounts/work");
         assert_eq!(env["TERM"], "xterm-256color");
         assert_eq!(env["LANG"], "C.UTF-8");
         assert_eq!(env["KEEP"], "yes");
@@ -315,12 +312,12 @@ mod tests {
         let plan = json!({ "paneId": "p", "cwd": "/", "candidates": ["no-such-bin-x"], "notFound": "no x here" });
         assert_eq!(resolve(&plan, "/bin").unwrap_err(), "no x here");
         let plan = json!({ "paneId": "p", "cwd": "/", "candidates": ["sh"], "args": ["-c", "true"],
-            "env": { "drop": [], "dropPrefixes": [], "set": { "WRAITHGRID_PANE": "p" }, "lang": null },
+            "env": { "drop": [], "dropPrefixes": [], "set": { "BEEKUMI_PANE": "p" }, "lang": null },
             "cols": 100, "rows": 30, "approval": "proceed" });
         let req = resolve(&plan, "/usr/bin:/bin").unwrap();
         assert!(req["file"].as_str().unwrap().ends_with("/sh"));
         assert_eq!(req["args"], json!(["-c", "true"]));
-        assert_eq!(req["env"]["WRAITHGRID_PANE"], "p");
+        assert_eq!(req["env"]["BEEKUMI_PANE"], "p");
         assert_eq!(req["env"]["PATH"], "/usr/bin:/bin");
         assert_eq!(req["cols"], 100);
         assert_eq!(req["approval"], "proceed");

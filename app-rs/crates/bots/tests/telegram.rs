@@ -9,11 +9,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use beekumi_bots::*;
+use beekumi_core::chats;
+use beekumi_secrets::{Secret, Store};
 use common::{serve, until, window, Window};
 use serde_json::{json, Value};
-use wraithgrid_bots::*;
-use wraithgrid_core::chats;
-use wraithgrid_secrets::{Secret, Store};
 
 const TOKEN: &str = "123456:SECRET-TOKEN";
 
@@ -427,7 +427,7 @@ fn approving_from_there_is_off_until_the_user_turns_it_on() {
     w.w.lock().unwrap().only().ask("rm -rf build");
     until("told", || (f.heard("rm -rf build") == 1).then_some(()));
     assert!(f.s.lock().unwrap().buttons.is_empty());
-    assert_eq!(f.heard("Answer it in Wraithgrid"), 1);
+    assert_eq!(f.heard("Answer it in Beekumi"), 1);
     // Answered in the window; then on, and asked again.
     w.w.lock().unwrap().only().end("Left it.");
     until("done", || (f.heard("Left it.") == 1).then_some(()));

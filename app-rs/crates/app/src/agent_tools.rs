@@ -1,5 +1,5 @@
 //! The agent tools (#281) at a CLI's start: every pane's process gets its key, and when its
-//! project has a tool set on, the arguments that give its CLI the `wraithgrid mcp` server
+//! project has a tool set on, the arguments that give its CLI the `beekumi mcp` server
 //! (`core::agent_tools::register`). Read at each start, so a restarted chat, or one continued
 //! under another account or CLI, has them as its project says now.
 
@@ -7,12 +7,12 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{OnceLock, RwLock};
 
-use wraithgrid_chat::ChatLaunch;
-use wraithgrid_core::agent_cli::AgentCli;
-use wraithgrid_core::agent_tools::{access, key, register, KEY_VAR, PANE_VAR};
-use wraithgrid_core::chats::shown_id;
-use wraithgrid_core::config::{pane_owner, Config, Pane, Workspace};
-use wraithgrid_core::paths::current_user_data_dir;
+use beekumi_chat::ChatLaunch;
+use beekumi_core::agent_cli::AgentCli;
+use beekumi_core::agent_tools::{access, key, register, KEY_VAR, PANE_VAR};
+use beekumi_core::chats::shown_id;
+use beekumi_core::config::{pane_owner, Config, Pane, Workspace};
+use beekumi_core::paths::current_user_data_dir;
 
 /// Panes whose project has a tool set on, as last saved.
 static ON: RwLock<Option<HashSet<String>>> = RwLock::new(None);
@@ -30,7 +30,7 @@ pub fn keep(config: &Config) {
 
 /// Computer use (#289) is switched on, for a chat here, on a system it works on.
 pub fn computer_on(config: &Config, project: &Workspace, pane: &Pane) -> bool {
-    access::computer_on(config, project, pane) && wraithgrid_computer::support::here().is_ok()
+    access::computer_on(config, project, pane) && beekumi_computer::support::here().is_ok()
 }
 
 fn is_on(pane_id: &str) -> bool {
@@ -44,7 +44,7 @@ pub fn secret() -> Option<&'static [u8; 32]> {
     SECRET
         .get_or_init(|| {
             key::secret(&current_user_data_dir())
-                .inspect_err(|e| eprintln!("[wraithgrid] agent tools: {e}"))
+                .inspect_err(|e| eprintln!("[beekumi] agent tools: {e}"))
                 .ok()
         })
         .as_ref()

@@ -1,7 +1,7 @@
 //! Runs a chat pane's CLI process (ADR 0002), ported from `src/main/chat/sessions.ts` and
 //! `spawn.ts`: one headless process per pane, fed JSON lines on stdin, its stdout decoded by
 //! the CLI's adapter into ChatEvents for the view. A process belongs to its [`ChatSession`]
-//! handle and stops with it, so they end when Wraithgrid quits; the next start resumes the
+//! handle and stops with it, so they end when Beekumi quits; the next start resumes the
 //! conversation by its session id. A pane's chat runs in the background host instead when there
 //! is one (`hosted.rs`, ADR 0006): the same session, its lines numbered and its process there.
 //!
@@ -966,7 +966,7 @@ fn kill_tree(sh: &Shared) {
 /// Windows has no gentle way to ask: the whole tree at once, while the CLI still links it.
 #[cfg(not(unix))]
 fn kill_tree(sh: &Shared) {
-    let _ = wraithgrid_process::background("taskkill")
+    let _ = beekumi_process::background("taskkill")
         .args([
             "/PID",
             &sh.pid.load(Ordering::Relaxed).to_string(),
@@ -1028,7 +1028,7 @@ fn signal(sh: &Shared, force: bool) {
     #[cfg(not(unix))]
     {
         if force {
-            let _ = wraithgrid_process::background("taskkill")
+            let _ = beekumi_process::background("taskkill")
                 .args([
                     "/PID",
                     &sh.pid.load(Ordering::Relaxed).to_string(),
@@ -1193,7 +1193,7 @@ fn run_capped(
     cwd: &Path,
     env: &BTreeMap<String, String>,
 ) -> Option<String> {
-    let mut child = wraithgrid_process::background(program)
+    let mut child = beekumi_process::background(program)
         .args(args)
         .current_dir(cwd)
         .env_clear()

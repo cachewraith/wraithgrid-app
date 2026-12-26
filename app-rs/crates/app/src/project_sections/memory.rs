@@ -2,12 +2,12 @@
 //! project's folder start with, as plain rows between hairlines; edit one in place, delete it,
 //! add one; the size used against the cap. Saved here at once (no window round trip).
 
+use beekumi_core::config::Config;
+use beekumi_core::memory::ProjectMemory;
+use beekumi_i18n::t;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_core::config::Config;
-use wraithgrid_core::memory::ProjectMemory;
-use wraithgrid_i18n::t;
 
 use super::{add_row, field, grow, workspace};
 use crate::page::{btn, icon_btn, line, pal, tight_head, z, Btn, Tight};

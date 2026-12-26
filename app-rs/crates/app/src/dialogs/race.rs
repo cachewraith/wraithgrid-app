@@ -4,10 +4,10 @@
 
 use super::*;
 use crate::tokens::cpx;
+use beekumi_core::config::is_chat_model;
+use beekumi_core::types::ChatMode;
+use beekumi_i18n::t;
 use gpui_kit::component::input::{Textarea, TextareaState};
-use wraithgrid_core::config::is_chat_model;
-use wraithgrid_core::types::ChatMode;
-use wraithgrid_i18n::t;
 
 use crate::page::{self, pal, z, Btn};
 
@@ -137,9 +137,7 @@ impl RaceDialog {
         let dir = resolve_user_path(&cwd, &home_dir());
         let read = cx.spawn(async move |this, cx| {
             let head = cx
-                .background_spawn(
-                    async move { wraithgrid_git::head_commit(&GitCli::default(), &dir) },
-                )
+                .background_spawn(async move { beekumi_git::head_commit(&GitCli::default(), &dir) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.source = Some(head);

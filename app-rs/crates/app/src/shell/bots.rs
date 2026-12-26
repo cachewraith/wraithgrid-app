@@ -1,30 +1,30 @@
-//! Chats driven from a messenger (#288, `wraithgrid-bots`): what a bot asks of the window. The
+//! Chats driven from a messenger (#288, `beekumi-bots`): what a bot asks of the window. The
 //! bots run on threads of their own; each request comes here as a job, runs between two frames
 //! and is answered, through what the window and the command line use themselves: a new chat as
-//! `wraithgrid new --chat` opens one, stop, approvals and answers as web access gives them, and
+//! `beekumi new --chat` opens one, stop, approvals and answers as web access gives them, and
 //! another account as the chip under the chat does.
 
+use beekumi_i18n::{mark, t, tr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::{mark, t, tr};
 
+use beekumi_bots::{
+    Approvals, Attempt, AttemptKind, Bots, Desk, Look, Platform, Refused, Setup, Want,
+};
+use beekumi_chat::{views, ApprovalDecision, ChatItem, ChatThread};
+use beekumi_core::chats::find;
+use beekumi_core::config::{Config, Pane};
+use beekumi_core::paths::{home_dir, resolve_user_path};
+use beekumi_core::types::ChatMode;
+use beekumi_relay::messages;
+use beekumi_relay::wire::WebApprovals;
 use futures::channel::mpsc::{unbounded, UnboundedSender};
 use futures::StreamExt as _;
 use gpui_kit::*;
 use serde_json::{json, Value};
-use wraithgrid_bots::{
-    Approvals, Attempt, AttemptKind, Bots, Desk, Look, Platform, Refused, Setup, Want,
-};
-use wraithgrid_chat::{views, ApprovalDecision, ChatItem, ChatThread};
-use wraithgrid_core::chats::find;
-use wraithgrid_core::config::{Config, Pane};
-use wraithgrid_core::paths::{home_dir, resolve_user_path};
-use wraithgrid_core::types::ChatMode;
-use wraithgrid_relay::messages;
-use wraithgrid_relay::wire::WebApprovals;
 
 use super::Shell;
 use crate::chat_view::{Attached, ChatView};
@@ -135,7 +135,7 @@ fn no<T>(why: impl Into<String>) -> Result<T, Refused> {
     Err(Refused::No(why.into()))
 }
 
-const GONE: &str = mark!("That chat was closed in Wraithgrid.");
+const GONE: &str = mark!("That chat was closed in Beekumi.");
 
 /// The accounts a chat can run as, those `pane` can go on as when there is one. Two of the same
 /// name are told apart by their CLI.
@@ -143,7 +143,7 @@ fn accounts(c: &Config, pane: Option<&Pane>) -> Vec<(String, String)> {
     let now = pane
         .and_then(|p| p.account_id.as_deref())
         .and_then(|id| c.account(id));
-    let can = |a: &&wraithgrid_core::config::Account| {
+    let can = |a: &&beekumi_core::config::Account| {
         a.signed_in
             // A handoff opens a chat wherever there is one; a new chat, where the user has it on.
             && (if pane.is_some() { a.cli.spec().chat } else { c.opens_chat(a.cli) })
@@ -230,7 +230,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Result<String, Refused> {
         if !self.config().workspaces.iter().any(|w| w.id == project) {
-            return no(t!("Choose the project new chats start in first: in Wraithgrid under Settings, Bots, or here from the list of projects."));
+            return no(t!("Choose the project new chats start in first: in Beekumi under Settings, Bots, or here from the list of projects."));
         }
         let mut action = json!({ "workspace": project });
         if let Some(a) = account {
@@ -443,7 +443,7 @@ impl Desk for Ui {
         // Nothing runs in it, and its saved view says how the last turn went.
         if let Want::News { pane, saved, .. } = want {
             if saved || pane != look.pane {
-                let dir = wraithgrid_core::paths::current_user_data_dir().join("chats");
+                let dir = beekumi_core::paths::current_user_data_dir().join("chats");
                 let thread = ChatThread::parse(views::load_view(&dir, &look.pane).as_deref());
                 look.take(&thread.items, want);
             }
@@ -487,7 +487,7 @@ impl Desk for Ui {
         may: Approvals,
     ) -> Result<(), Refused> {
         let may = match may {
-            Approvals::Off => return no(t!("Answering this is off here: do it in Wraithgrid.")),
+            Approvals::Off => return no(t!("Answering this is off here: do it in Beekumi.")),
             Approvals::Files => WebApprovals::Files,
             Approvals::All => WebApprovals::All,
         };
@@ -511,7 +511,7 @@ impl Desk for Ui {
                     at,
                     asks,
                     may,
-                    wraithgrid_usage::now_ms(),
+                    beekumi_usage::now_ms(),
                 )
                 .map_err(|e| Refused::No(e.replace(t!("from the web"), t!("from here"))))?;
                 match v.web_approve(&req, decision, cx) {
@@ -549,10 +549,10 @@ impl Desk for Ui {
 
 #[cfg(test)]
 mod tests {
+    use beekumi_bots::Setup;
+    use beekumi_core::config::{parse_config, Config};
+    use beekumi_core::types::ChatMode;
     use serde_json::json;
-    use wraithgrid_bots::Setup;
-    use wraithgrid_core::config::{parse_config, Config};
-    use wraithgrid_core::types::ChatMode;
 
     use super::{accounts, mode_of, model_for};
 
@@ -585,10 +585,10 @@ mod tests {
     fn a_chat_goes_on_only_as_an_account_that_can_chat() {
         let c = config();
         let ids = |p| accounts(&c, p).into_iter().map(|a| a.1).collect::<Vec<_>>();
-        let claude = wraithgrid_core::agent_cli::AgentCli::Claude
+        let claude = beekumi_core::agent_cli::AgentCli::Claude
             .spec()
             .provider_label;
-        let codex = wraithgrid_core::agent_cli::AgentCli::Codex
+        let codex = beekumi_core::agent_cli::AgentCli::Codex
             .spec()
             .provider_label;
         let all = [

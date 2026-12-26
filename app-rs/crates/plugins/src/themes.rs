@@ -3,7 +3,7 @@
 //! opaque, and every text can be read on what it sits on, as it is drawn. So a theme can't hide
 //! the account chip or a permission dialog.
 
-use wraithgrid_themes::{resolve_draft, Rgba, TerminalPalette, ThemeFile};
+use beekumi_themes::{resolve_draft, Rgba, TerminalPalette, ThemeFile};
 
 fn luminance(c: Rgba) -> f64 {
     let part = |v: f32| {
@@ -83,7 +83,7 @@ pub fn readable(t: &ThemeFile) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wraithgrid_themes::built_in_themes;
+    use beekumi_themes::built_in_themes;
 
     #[test]
     fn our_own_themes_pass() {

@@ -1,9 +1,9 @@
 //! The commit history for the Changes panel's History tab (port of the history half of
 //! `src/main/git.ts`): every branch and tag a page at a time, and one commit's diff.
 
+use beekumi_i18n::t;
 use std::path::Path;
 use std::sync::LazyLock;
-use wraithgrid_i18n::t;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};

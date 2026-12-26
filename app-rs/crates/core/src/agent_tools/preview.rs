@@ -2,9 +2,9 @@
 //! here; the command the page's script gets (`app/assets/agent-page.js`); and the words that go
 //! back. The window does the rest (`app/src/preview_view/agent.rs`).
 
+use beekumi_i18n::t;
 use std::net::{IpAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
 use serde_json::{json, Value};
 
@@ -23,10 +23,10 @@ const TEXT_MAX: usize = 20_000;
 pub const WAIT_MAX: f64 = 30.0;
 const WAIT_DEFAULT: f64 = 10.0;
 
-const CLI_HELP: &str = "Usage: wraithgrid preview <action>
+const CLI_HELP: &str = "Usage: beekumi preview <action>
 
-Uses this project's page in Wraithgrid's preview, when the user turned Agent on there. Works
-inside a Wraithgrid chat or terminal. Elements are named by the refs that `read` prints (e12).
+Uses this project's page in Beekumi's preview, when the user turned Agent on there. Works
+inside a Beekumi chat or terminal. Elements are named by the refs that `read` prints (e12).
 
   open [ADDRESS]        goes to an address on this computer (http://localhost:3000, /login);
                         without one, the project's own dev server
@@ -336,7 +336,7 @@ pub fn parse(tool: &str, args: &Value) -> Result<Action, String> {
     })
 }
 
-/// `wraithgrid preview <action> …` as the same call, checked already here.
+/// `beekumi preview <action> …` as the same call, checked already here.
 fn parse_cli(words: &[String]) -> Result<CliCall, String> {
     let tool = words.first().map(String::as_str).unwrap_or_default();
     let rest = &words[words.len().min(1)..];

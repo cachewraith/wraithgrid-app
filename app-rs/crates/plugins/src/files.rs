@@ -6,7 +6,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
-use wraithgrid_git::draft::may_hold_secrets;
+use beekumi_git::draft::may_hold_secrets;
 
 pub const FILE_MAX: usize = 1024 * 1024;
 pub const NAMES_MAX: usize = 2000;
@@ -412,16 +412,16 @@ mod tests {
         for d in [
             ".claude",
             "code/app",
-            ".wraithgrid/worktrees/app/one",
-            ".wraithgrid/accounts",
+            ".beekumi/worktrees/app/one",
+            ".beekumi/accounts",
         ] {
             fs::create_dir_all(home.join(d)).unwrap();
         }
-        let never = [home.join(".claude"), home.join(".wraithgrid")];
-        let open = [home.join(".wraithgrid/worktrees")];
+        let never = [home.join(".claude"), home.join(".beekumi")];
+        let open = [home.join(".beekumi/worktrees")];
         let may = |d: &str| may_grant(&home.join(d), &never, &open);
-        assert!(may("code/app") && may("code") && may(".wraithgrid/worktrees/app/one"));
-        assert!(!may("") && !may(".claude") && !may(".wraithgrid"));
-        assert!(!may(".wraithgrid/accounts") && !may(".wraithgrid/worktrees") && !may("gone"));
+        assert!(may("code/app") && may("code") && may(".beekumi/worktrees/app/one"));
+        assert!(!may("") && !may(".claude") && !may(".beekumi"));
+        assert!(!may(".beekumi/accounts") && !may(".beekumi/worktrees") && !may("gone"));
     }
 }

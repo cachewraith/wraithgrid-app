@@ -5,12 +5,12 @@
 use std::fs;
 use std::path::PathBuf;
 
-use serde_json::{json, Value};
-use wraithgrid_themes::{
+use beekumi_themes::{
     built_in_themes, delete_theme, import_theme, list_themes, parse_theme_file, pick_theme,
     save_theme, theme_file_text, theme_slug, theme_terminal, theme_vars, with_accent, Accent,
     TerminalColor, ThemeColor, ThemeName,
 };
+use serde_json::{json, Value};
 
 fn minimal() -> Value {
     json!({

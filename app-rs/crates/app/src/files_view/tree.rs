@@ -2,13 +2,13 @@
 //! a row's menu, and the open files over them when the panel is too narrow for both sides.
 
 use crate::tokens::cpx;
+use beekumi_files::dir::Link;
+use beekumi_files::place;
+use beekumi_files::state::Mark;
+use beekumi_files::tree::Row;
+use beekumi_i18n::t;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_files::dir::Link;
-use wraithgrid_files::place;
-use wraithgrid_files::state::Mark;
-use wraithgrid_files::tree::Row;
-use wraithgrid_i18n::t;
 
 use super::names::What;
 use super::{DraggedFile, FilesEvent, FilesView, RowMenu};

@@ -1,12 +1,12 @@
-//! The app's door to project memory (`wraithgrid_core::memory`): load and save a folder's
+//! The app's door to project memory (`beekumi_core::memory`): load and save a folder's
 //! notes in this user-data dir, and a generation every save bumps, so chats and the project
 //! page see a change made elsewhere without reading the file every frame.
 
+use beekumi_i18n::t;
 use std::sync::atomic::{AtomicU64, Ordering};
-use wraithgrid_i18n::t;
 
-use wraithgrid_core::memory::{self, ProjectMemory};
-use wraithgrid_core::paths::{current_user_data_dir, home_dir};
+use beekumi_core::memory::{self, ProjectMemory};
+use beekumi_core::paths::{current_user_data_dir, home_dir};
 
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
@@ -62,5 +62,5 @@ pub fn for_start(folder: &str, on: bool) -> (Option<String>, Option<String>) {
 
 /// Today, `YYYY-MM-DD`, for a new note.
 pub fn today() -> String {
-    wraithgrid_usage::model::day_key(wraithgrid_usage::now_ms())
+    beekumi_usage::model::day_key(beekumi_usage::now_ms())
 }

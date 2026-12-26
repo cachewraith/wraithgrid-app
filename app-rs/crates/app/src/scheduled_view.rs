@@ -1,12 +1,12 @@
 //! Scheduled chats (`ScheduledView.tsx`, #77): queued "send later" messages, the jobs with
 //! their next and last run, and the dialog that makes or edits one. When a job runs, and what a
-//! run does, is the `wraithgrid-schedule` crate's; the window runs them.
+//! run does, is the `beekumi-schedule` crate's; the window runs them.
 
 mod events;
 
 use crate::tokens::cpx;
+use beekumi_i18n::{mark, t, tr};
 use std::sync::Arc;
-use wraithgrid_i18n::{mark, t, tr};
 
 use gpui_kit::component::input::{InputState, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -14,16 +14,14 @@ use gpui_kit::*;
 
 use crate::a11y::A11y as _;
 use crate::page::{self, btn, icon_btn, pal, z, Btn, PageWidth};
-use wraithgrid_core::config::{
+use beekumi_core::config::{
     is_chat_model, Config, ScheduleTarget, ScheduleWhen, ScheduledJob, Workspace,
 };
-use wraithgrid_core::ids::new_id;
-use wraithgrid_core::types::{ChatEffort, ChatMode};
-use wraithgrid_schedule::events::Engine;
-use wraithgrid_schedule::{
-    default_once_at, describe_when, fmt_when, is_time, parse_local, upcoming,
-};
-use wraithgrid_usage::format::fmt_until;
+use beekumi_core::ids::new_id;
+use beekumi_core::types::{ChatEffort, ChatMode};
+use beekumi_schedule::events::Engine;
+use beekumi_schedule::{default_once_at, describe_when, fmt_when, is_time, parse_local, upcoming};
+use beekumi_usage::format::fmt_until;
 
 use events::EventForm;
 
@@ -412,7 +410,7 @@ impl Render for ScheduledView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
         let tz = chrono::Local;
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let menu = self.job_menu(window, cx);
         let next_text = |j: &ScheduledJob| match j.next_at {
             _ if matches!(j.when, ScheduleWhen::Event(_)) => {
@@ -756,7 +754,7 @@ impl Render for ScheduledView {
             .child(page::header(
                 t!("Scheduled"),
                 None,
-                Some(t!("Runs while Wraithgrid or its tray icon is open · times in {zone_name}", zone_name = zone_name())),
+                Some(t!("Runs while Beekumi or its tray icon is open · times in {zone_name}", zone_name = zone_name())),
                 vec![new_job],
                 cx,
             ))
@@ -854,7 +852,7 @@ impl JobDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let editing = existing.is_some();
         let job = existing.unwrap_or_else(|| {
             let active = &config.active_workspace;
@@ -1024,10 +1022,10 @@ impl JobDialog {
             let Some(dir) = paths.into_iter().next() else {
                 return;
             };
-            let home = wraithgrid_core::paths::home_dir()
+            let home = beekumi_core::paths::home_dir()
                 .to_string_lossy()
                 .into_owned();
-            let dir = wraithgrid_core::paths::contract_home(&dir.to_string_lossy(), &home);
+            let dir = beekumi_core::paths::contract_home(&dir.to_string_lossy(), &home);
             let _ = this.update_in(cx, |this, window, cx| {
                 this.folder.update(cx, |i, cx| i.set_value(dir, window, cx));
             });

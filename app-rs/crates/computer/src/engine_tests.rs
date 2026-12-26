@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use beekumi_core::agent_tools::computer::parse;
 use serde_json::json;
-use wraithgrid_core::agent_tools::computer::parse;
 
 use super::*;
 use crate::flow::Halt;
@@ -175,7 +175,7 @@ fn world() -> World {
     let me = Me {
         pid: 1,
         uid: 1000,
-        exe: "/x/wraithgrid".into(),
+        exe: "/x/beekumi".into(),
     };
     World {
         engine: Engine::new(desk, procs.clone(), me)

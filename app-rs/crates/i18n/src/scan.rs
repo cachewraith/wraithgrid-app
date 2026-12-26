@@ -358,7 +358,7 @@ fn like_text(text: &str) -> bool {
     if words > 1 {
         return true;
     }
-    // One word: "Cancel", "Browse…"; not `WRAITHGRID_X`, `PageUp`, "acct-tab", "config.json".
+    // One word: "Cancel", "Browse…"; not `BEEKUMI_X`, `PageUp`, "acct-tab", "config.json".
     let word: Vec<char> = plain.chars().collect();
     first.is_uppercase()
         && word.iter().skip(1).any(|c| c.is_lowercase())
@@ -478,7 +478,7 @@ fn after() { c("After the tests"); }
         for no in [
             "acct-tab",
             "{a}-{b}",
-            "WRAITHGRID_OPEN",
+            "BEEKUMI_OPEN",
             "PageUp",
             "https://a b",
             "--flag x",

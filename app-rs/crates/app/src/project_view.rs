@@ -5,8 +5,8 @@
 //! (`DeleteChatDialog.tsx`), and the sessions its CLIs keep that are no chat here yet.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::collections::HashMap;
-use wraithgrid_i18n::t;
 
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -17,8 +17,8 @@ use crate::page::{self, btn, pal, z, Btn, PageWidth};
 use crate::project_sections::{
     ActionsSection, CliSessionsSection, McpSection, MemorySection, WorktreeSection,
 };
-use wraithgrid_core::config::{Account, Config, Pane};
-use wraithgrid_core::paths::{contract_home, expand_home, home_dir};
+use beekumi_core::config::{Account, Config, Pane};
+use beekumi_core::paths::{contract_home, expand_home, home_dir};
 
 use crate::team_section::TeamSection;
 
@@ -434,7 +434,7 @@ impl Focusable for ProjectView {
 impl Render for ProjectView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         if self.anchor_cli {
             // CLI sessions is the last section: open it and keep the page at its end until
             // the CLIs answered (the list grows when they do).

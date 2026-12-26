@@ -7,9 +7,9 @@
 //!
 //! Statuses are Electron's `PaneStatus` words, as `Shell::pane_status` gives them.
 
+use beekumi_core::config::Pane;
+use beekumi_i18n::{mark, t, tn, tr};
 use chrono::{Datelike, TimeZone, Timelike};
-use wraithgrid_core::config::Pane;
-use wraithgrid_i18n::{mark, t, tn, tr};
 
 // ---- Snooze presets (Settings → Chats → Snooze presets) ---------------------------------
 
@@ -486,7 +486,7 @@ pub(crate) mod tests {
             title: id.into(),
             resume: true,
             has_conversation: false,
-            view: wraithgrid_core::types::PaneView::Chat,
+            view: beekumi_core::types::PaneView::Chat,
             chat_session_id: None,
             model: None,
             effort: None,

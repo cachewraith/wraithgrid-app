@@ -3,13 +3,13 @@
 //! lines above the bubble that open whole and can show where they came from.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::t;
 
+use beekumi_chat::ChatItem;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::ChatItem;
 
 use super::working::{icon, Icon};
 use super::ChatView;

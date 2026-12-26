@@ -3,25 +3,25 @@
 //! of tool (#289) is one more arm in [`Shell::agent_tool`]; another named request, one more in
 //! [`Shell::listen_for_asks`].
 
-use futures::StreamExt as _;
-use gpui_kit::*;
-use wraithgrid_core::agent_tools::team::TEAM_ASK;
-use wraithgrid_core::agent_tools::{
+use beekumi_core::agent_tools::team::TEAM_ASK;
+use beekumi_core::agent_tools::{
     access, computer, key, preview, ToolCall, ToolReply, ASK_NAME, META_SET,
 };
-use wraithgrid_core::config::Pane;
-use wraithgrid_core::types::PaneView;
+use beekumi_core::config::Pane;
+use beekumi_core::types::PaneView;
+use futures::StreamExt as _;
+use gpui_kit::*;
 
 use super::Shell;
 use crate::preview_view::PreviewView;
 
 /// Why computer use (#289) is not on for a pane.
 fn computer_off(view: PaneView) -> String {
-    if let Err(e) = wraithgrid_computer::support::here() {
+    if let Err(e) = beekumi_computer::support::here() {
         return e.into();
     }
     if view != PaneView::Chat {
-        return "Computer use works only in a Wraithgrid chat, where the user sees each action."
+        return "Computer use works only in a Beekumi chat, where the user sees each action."
             .into();
     }
     "The user has not turned computer use on, or this project runs on another computer. They can \
@@ -58,7 +58,7 @@ impl Shell {
                     continue;
                 }
                 if ask.name != ASK_NAME {
-                    let error = "This Wraithgrid does not know that request.";
+                    let error = "This Beekumi does not know that request.";
                     host.ask_reply(ask.id, ToolReply::fail(error).to_value());
                     continue;
                 }
@@ -66,7 +66,7 @@ impl Shell {
                     .update_in(cx, |this, window, cx| {
                         this.agent_tool(&ask.body, window, cx)
                     })
-                    .unwrap_or_else(|_| Err("The Wraithgrid window is closed.".into()));
+                    .unwrap_or_else(|_| Err("The Beekumi window is closed.".into()));
                 match task {
                     Ok(task) => cx
                         .spawn(async move |_| host.ask_reply(ask.id, task.await.to_value()))
@@ -86,10 +86,10 @@ impl Shell {
     ) -> Result<Task<ToolReply>, String> {
         let call = ToolCall::parse(body).ok_or("Not a tool call.")?;
         if !crate::agent_tools::secret().is_some_and(|s| key::fits(s, &call.pane, &call.key)) {
-            return Err("Refused: this call does not come from a Wraithgrid pane.".into());
+            return Err("Refused: this call does not come from a Beekumi pane.".into());
         }
         let caller = access::caller(self.config(), &call.pane)
-            .ok_or("Refused: this pane is closed in Wraithgrid.")?;
+            .ok_or("Refused: this pane is closed in Beekumi.")?;
         let mut on = access::sets_on(caller.project);
         if crate::agent_tools::computer_on(self.config(), caller.project, caller.pane) {
             on.push(computer::SET.id);
@@ -140,7 +140,7 @@ impl Shell {
                 let pane = caller.pane.clone();
                 self.computer_call(&pane, action, cx)
             }
-            _ => Err("This Wraithgrid does not have that tool.".into()),
+            _ => Err("This Beekumi does not have that tool.".into()),
         }
     }
 

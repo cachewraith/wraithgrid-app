@@ -35,6 +35,16 @@ pub fn load_view(dir: &Path, pane_id: &str) -> Option<String> {
     fs::read_to_string(view_file(dir, pane_id)?).ok()
 }
 
+/// When the view was last saved, in ms.
+pub fn saved_at(dir: &Path, pane_id: &str) -> Option<i64> {
+    let at = fs::metadata(view_file(dir, pane_id)?)
+        .ok()?
+        .modified()
+        .ok()?;
+    let ms = at.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+    i64::try_from(ms).ok()
+}
+
 fn invalid(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, what.to_string())
 }

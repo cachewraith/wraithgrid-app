@@ -7,23 +7,23 @@
 //! its view rendered, by the match's place among the answer's matches.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::t;
 
+use beekumi_chat::compose::split_quotes;
+pub use beekumi_chat::plain::plain_markdown;
+use beekumi_chat::present::{step_text, tool_verb, turn_footer};
+use beekumi_chat::slash::{leading_command, split_mentions};
+use beekumi_chat::ChatItem;
 use gpui_kit::component::input::{self, Input, InputEvent, InputState};
 use gpui_kit::component::text::{RangeHighlight, RenderedText, TextViewState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::compose::split_quotes;
-pub use wraithgrid_chat::plain::plain_markdown;
-use wraithgrid_chat::present::{step_text, tool_verb, turn_footer};
-use wraithgrid_chat::slash::{leading_command, split_mentions};
-use wraithgrid_chat::ChatItem;
 
 use super::steps::RowPlan;
 use super::ChatView;
@@ -430,15 +430,14 @@ impl ChatView {
                     return Vec::new();
                 }
                 let cwd = self.setup.cwd.to_string_lossy();
-                let home = wraithgrid_core::paths::home_dir();
+                let home = beekumi_core::paths::home_dir();
                 // The row's words as drawn (#236): a shell step without its leading `cd`.
                 let mut out = vec![
                     plain(tool_verb(t.tool_kind).unwrap_or(&t.name)),
                     plain(&step_text(t, &cwd, &home.to_string_lossy()).text),
                 ];
                 let opened = open.contains(&format!("tool:{}", t.id))
-                    != (t.tool_kind == wraithgrid_chat::ToolKind::Todo
-                        || super::prefs::tools_open());
+                    != (t.tool_kind == beekumi_chat::ToolKind::Todo || super::prefs::tools_open());
                 if let (true, Some(o)) = (opened, &t.output) {
                     out.push(plain(o));
                 }

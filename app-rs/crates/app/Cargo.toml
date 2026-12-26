@@ -1,16 +1,17 @@
 [package]
-name = "wraithgrid"
+name = "beekumi"
 version = "2.19.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Wraithgrid on GPUI (#166)"
+description = "Beekumi on GPUI (#166)"
 
 [[bin]]
-name = "wraithgrid"
+name = "beekumi"
 path = "src/main.rs"
 
 [dependencies]
+beekumi-home = { path = "../home" }
 alacritty_terminal = "=0.26.0"
 base64 = "=0.22.1"
 dunce = "=1.0.5"
@@ -22,27 +23,27 @@ gpui-webview = "=0.9.1"
 markdown = "=1.0.0"
 serde.workspace = true
 serde_json.workspace = true
-wraithgrid-cloud = { path = "../cloud" }
-wraithgrid-computer = { path = "../computer" }
-wraithgrid-core = { path = "../core" }
-wraithgrid-docs = { path = "../docs" }
-wraithgrid-chat = { path = "../chat" }
-wraithgrid-files = { path = "../files" }
-wraithgrid-git = { path = "../git" }
-wraithgrid-i18n = { path = "../i18n" }
-wraithgrid-mods = { path = "../mods" }
-wraithgrid-plugins = { path = "../plugins" }
-wraithgrid-process = { path = "../process" }
-wraithgrid-relay = { path = "../relay" }
-wraithgrid-voice = { path = "../voice" }
-wraithgrid-remote = { path = "../remote" }
-wraithgrid-schedule = { path = "../schedule" }
-wraithgrid-team = { path = "../team" }
-wraithgrid-bots = { path = "../bots" }
-wraithgrid-secrets = { path = "../secrets" }
-wraithgrid-tasks = { path = "../tasks" }
-wraithgrid-themes = { path = "../themes" }
-wraithgrid-usage = { path = "../usage" }
+beekumi-cloud = { path = "../cloud" }
+beekumi-computer = { path = "../computer" }
+beekumi-core = { path = "../core" }
+beekumi-docs = { path = "../docs" }
+beekumi-chat = { path = "../chat" }
+beekumi-files = { path = "../files" }
+beekumi-git = { path = "../git" }
+beekumi-i18n = { path = "../i18n" }
+beekumi-mods = { path = "../mods" }
+beekumi-plugins = { path = "../plugins" }
+beekumi-process = { path = "../process" }
+beekumi-relay = { path = "../relay" }
+beekumi-voice = { path = "../voice" }
+beekumi-remote = { path = "../remote" }
+beekumi-schedule = { path = "../schedule" }
+beekumi-team = { path = "../team" }
+beekumi-bots = { path = "../bots" }
+beekumi-secrets = { path = "../secrets" }
+beekumi-tasks = { path = "../tasks" }
+beekumi-themes = { path = "../themes" }
+beekumi-usage = { path = "../usage" }
 wry = { package = "lb-wry", version = "=0.53.3" }
 # Web access (#194): the relay WebSocket, blocking on its own thread (rustls, webpki roots).
 tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }

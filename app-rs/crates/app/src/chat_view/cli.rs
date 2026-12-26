@@ -1,15 +1,15 @@
-//! A chat as `wraithgrid send|read|wait` (#283, `shell/cli.rs`) drives it: a message goes the
+//! A chat as `beekumi send|read|wait` (#283, `shell/cli.rs`) drives it: a message goes the
 //! way a typed one does (into the running turn, or waiting for its end, by the user's setting),
 //! but past the box, so a draft the user is writing stays. Approvals are never answered here.
 
+use beekumi_i18n::t;
 use std::sync::Arc;
-use wraithgrid_i18n::t;
 
+use beekumi_chat::composer::turn_failed;
+use beekumi_chat::said::said;
+use beekumi_chat::slash::leading_command;
+use beekumi_chat::{ChatImage, ChatItem, ChatStatus, CHAT_TEXT_MAX};
 use gpui_kit::*;
-use wraithgrid_chat::composer::turn_failed;
-use wraithgrid_chat::said::said;
-use wraithgrid_chat::slash::leading_command;
-use wraithgrid_chat::{ChatImage, ChatItem, ChatStatus, CHAT_TEXT_MAX};
 
 use super::{ChatView, ChatViewEvent};
 
@@ -69,7 +69,7 @@ impl ChatView {
             return None;
         }
         if !self.waiting.is_empty() {
-            return Some("a queued message was not sent; send or cancel it in Wraithgrid".into());
+            return Some("a queued message was not sent; send or cancel it in Beekumi".into());
         }
         if !turn_failed(self.items()) {
             return None;
@@ -103,13 +103,13 @@ impl ChatView {
             return Err("There is nothing to send.".into());
         }
         if self.has_left() {
-            return Err("Wraithgrid is closing.".into());
+            return Err("Beekumi is closing.".into());
         }
         if text.chars().count() > CHAT_TEXT_MAX {
             return Err(t!("The message is too long to send.").into());
         }
         if let Some(name) = app_command(text) {
-            return Err(format!("/{name} works only in the Wraithgrid window."));
+            return Err(format!("/{name} works only in the Beekumi window."));
         }
         // Making it sends what is in the box too, and may fail after the command is done.
         if self.starts_worktree() {

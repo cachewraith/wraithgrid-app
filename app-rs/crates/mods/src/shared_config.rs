@@ -1,11 +1,12 @@
 //! "Overall" sharing: one brain per provider (port of `src/main/shared-config.ts` and the
 //! shared-mode handlers of `ipc.ts`). Every claude account shares one CLAUDE.md, skills,
 //! plugins…; every codex account one AGENTS.md and skills; and so on. The real files live in
-//! ~/.wraithgrid/shared/<cli>; each account's config dir gets links to them. Logins and
+//! ~/.beekumi/shared/<cli>; each account's config dir gets links to them. Logins and
 //! history stay per account. Nothing inside a config dir is ever read: only link metadata is
 //! inspected, and a real file in the way is renamed to a backup, never deleted. The links and
 //! backups are byte-for-byte what the Electron app makes, so switching apps changes nothing.
 
+use beekumi_i18n::{mark, t, tr};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
@@ -13,7 +14,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
-use wraithgrid_i18n::{mark, t, tr};
 
 use serde::{Deserialize, Serialize};
 
@@ -125,9 +125,9 @@ pub fn share_spec(cli: &str) -> Option<&'static ShareSpec> {
     }
 }
 
-/// Where a CLI's shared brain lives: ~/.wraithgrid/shared/<cli>.
+/// Where a CLI's shared brain lives: ~/.beekumi/shared/<cli>.
 pub fn shared_dir(home_dir: &Path, cli: &str) -> PathBuf {
-    join(&home_dir.join(".wraithgrid").join("shared"), cli)
+    join(&beekumi_home::dir(home_dir).join("shared"), cli)
 }
 
 /// The CLI's own home; claude accounts used to link straight to ~/.claude.
@@ -251,7 +251,7 @@ impl ItemResult {
     }
 }
 
-pub const BACKUP_SUFFIX: &str = ".wraithgrid-backup";
+pub const BACKUP_SUFFIX: &str = ".beekumi-backup";
 
 fn exists_no_follow(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok()
@@ -312,7 +312,7 @@ fn same_inode(_s: &fs::Metadata, _st: &fs::Metadata, src: &Path, dst: &Path) -> 
     same_file::is_same_file(src, dst).unwrap_or(false)
 }
 
-/// A free backup name next to `p`: `name.wraithgrid-backup`, then with a timestamp.
+/// A free backup name next to `p`: `name.beekumi-backup`, then with a timestamp.
 fn backup_path_for(p: &Path, now: SystemTime) -> PathBuf {
     let plain = with_suffix(p, BACKUP_SUFFIX);
     if !exists_no_follow(&plain) {
@@ -489,7 +489,7 @@ pub struct SharedReportEntry {
 /// The UI text when switching the mode fails as a whole.
 pub const SHARED_APPLY_FAILED: &str = mark!("Could not update the shared CLAUDE.md and skills");
 
-/// One brain per provider (~/.wraithgrid/shared/<cli>), seeded once per run.
+/// One brain per provider (~/.beekumi/shared/<cli>), seeded once per run.
 pub struct SharedBrains {
     home_dir: PathBuf,
     /// The shared dir of each CLI seeded so far. The lock is held while seeding, so panes
@@ -701,17 +701,13 @@ mod tests {
         assert_eq!(backed, ["CLAUDE.md", "skills"]);
         assert_eq!(
             res[0].backup.as_deref(),
-            Some(f.target.join("CLAUDE.md.wraithgrid-backup").as_path())
+            Some(f.target.join("CLAUDE.md.beekumi-backup").as_path())
         );
         assert_eq!(
-            read(&f.target.join("CLAUDE.md.wraithgrid-backup")),
+            read(&f.target.join("CLAUDE.md.beekumi-backup")),
             "# work only\n"
         );
-        assert!(f
-            .target
-            .join("skills.wraithgrid-backup")
-            .join("old")
-            .exists());
+        assert!(f.target.join("skills.beekumi-backup").join("old").exists());
     }
 
     #[test]
@@ -719,18 +715,15 @@ mod tests {
         let f = fixture();
         fs::create_dir_all(&f.target).unwrap();
         fs::write(f.target.join("CLAUDE.md"), "# new\n").unwrap();
-        fs::write(f.target.join("CLAUDE.md.wraithgrid-backup"), "# old\n").unwrap();
+        fs::write(f.target.join("CLAUDE.md.beekumi-backup"), "# old\n").unwrap();
         let at = UNIX_EPOCH + Duration::from_millis(1_794_477_000_123);
         let res = link_shared_at(&f.source, &f.target, &SHARED_ITEMS[..1], &|| at).unwrap();
         let backup = f
             .target
-            .join("CLAUDE.md.wraithgrid-backup-2026-11-12T09-50-00-123Z");
+            .join("CLAUDE.md.beekumi-backup-2026-11-12T09-50-00-123Z");
         assert_eq!(res[0].backup.as_deref(), Some(backup.as_path()));
         assert_eq!(read(&backup), "# new\n");
-        assert_eq!(
-            read(&f.target.join("CLAUDE.md.wraithgrid-backup")),
-            "# old\n"
-        );
+        assert_eq!(read(&f.target.join("CLAUDE.md.beekumi-backup")), "# old\n");
     }
 
     #[test]
@@ -745,7 +738,7 @@ mod tests {
             f.source.join("CLAUDE.md")
         );
         assert!(!exists_no_follow(
-            &f.target.join("CLAUDE.md.wraithgrid-backup")
+            &f.target.join("CLAUDE.md.beekumi-backup")
         ));
     }
 
@@ -830,7 +823,7 @@ mod tests {
         let spec = share_spec("claude").unwrap();
         let dir = prepare_shared(home, "claude", spec).unwrap();
         assert_eq!(dir, shared_dir(home, "claude"));
-        assert_eq!(dir, home.join(".wraithgrid/shared/claude"));
+        assert_eq!(dir, home.join(".beekumi/shared/claude"));
         assert_eq!(read(&dir.join("CLAUDE.md")), "# rules\n");
         assert!(dir.join("skills").join("deploy").exists());
         // Links are copied as links, their target text unchanged.
@@ -880,13 +873,13 @@ mod tests {
     fn apply_links_every_account_and_per_account_takes_the_links_out() {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
-        let work = home.join(".wraithgrid/accounts/work");
+        let work = home.join(".beekumi/accounts/work");
         fs::create_dir_all(&work).unwrap();
         fs::write(work.join("CLAUDE.md"), "# work\n").unwrap();
         let accounts = [
-            account("w", "claude", "~/.wraithgrid/accounts/work"),
-            account("g", "gemini", "~/.wraithgrid/accounts/gem"),
-            account("x", "cursor", "~/.wraithgrid/accounts/cur"),
+            account("w", "claude", "~/.beekumi/accounts/work"),
+            account("g", "gemini", "~/.beekumi/accounts/gem"),
+            account("x", "cursor", "~/.beekumi/accounts/cur"),
         ];
         let logs = RefCell::new(Vec::new());
         let log = |l: &str| logs.borrow_mut().push(l.to_string());
@@ -897,15 +890,15 @@ mod tests {
         assert_eq!(report[0].account, "w-name");
         assert_eq!(
             report[0].result.backup,
-            Some(work.join("CLAUDE.md.wraithgrid-backup"))
+            Some(work.join("CLAUDE.md.beekumi-backup"))
         );
         // gemini reads its items from a .gemini folder in the config dir.
-        let gem = home.join(".wraithgrid/accounts/gem/.gemini");
+        let gem = home.join(".beekumi/accounts/gem/.gemini");
         assert_eq!(
             fs::read_link(gem.join("GEMINI.md")).unwrap(),
-            home.join(".wraithgrid/shared/gemini/GEMINI.md")
+            home.join(".beekumi/shared/gemini/GEMINI.md")
         );
-        assert!(!home.join(".wraithgrid/accounts/cur").exists());
+        assert!(!home.join(".beekumi/accounts/cur").exists());
         assert_eq!(
             logs.borrow().last().unwrap(),
             "sharing one brain per provider with 3 accounts"
@@ -927,7 +920,7 @@ mod tests {
     fn unshare_takes_out_new_and_legacy_links_before_a_delete() {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
-        let acc = home.join(".wraithgrid/accounts/old");
+        let acc = home.join(".beekumi/accounts/old");
         let legacy = home.join(".claude");
         ensure_source(&legacy, SHARED_ITEMS).unwrap();
         fs::write(legacy.join("CLAUDE.md"), "# legacy\n").unwrap();

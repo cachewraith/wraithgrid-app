@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Rust host for the macOS app (ADR 0004 phase 3): one universal binary (Apple Silicon and
-# Intel) at host-rs/target/release/wraithgrid-host, where app-rs/packaging/macos/package.sh takes
+# Intel) at host-rs/target/release/beekumi-host, where app-rs/packaging/macos/package.sh takes
 # it from for both the arm64 and the x64 app. Run on a Mac.
 set -euo pipefail
 cd "$(dirname "$0")/../host-rs"
@@ -10,6 +10,6 @@ for t in "${targets[@]}"; do
   cargo build --release --locked --target "$t"
 done
 mkdir -p target/release
-lipo -create -output target/release/wraithgrid-host \
-  "target/${targets[0]}/release/wraithgrid-host" "target/${targets[1]}/release/wraithgrid-host"
-lipo -info target/release/wraithgrid-host
+lipo -create -output target/release/beekumi-host \
+  "target/${targets[0]}/release/beekumi-host" "target/${targets[1]}/release/beekumi-host"
+lipo -info target/release/beekumi-host

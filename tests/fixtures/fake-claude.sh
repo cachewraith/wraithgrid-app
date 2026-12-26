@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stand-in for the claude CLI in E2E tests: prints what Wraithgrid gave it, then waits.
+# Stand-in for the claude CLI in E2E tests: prints what Beekumi gave it, then waits.
 if [ "$1" = "--version" ]; then
   echo "0.0.0 (fake claude)"
   exit 0

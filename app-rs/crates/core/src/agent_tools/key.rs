@@ -1,4 +1,4 @@
-//! What ties a tool call to the pane it comes from (#281). Pane ids are printed by `wraithgrid
+//! What ties a tool call to the pane it comes from (#281). Pane ids are printed by `beekumi
 //! list` and guessable, so each pane's processes also get a key in their environment:
 //! HMAC-SHA256 of the pane's id under a secret kept in the user-data folder. Derived, not
 //! stored: a terminal pane outlives the window, and its key still fits the next one. A chat
@@ -61,7 +61,7 @@ fn hmac(key: &[u8], message: &[u8]) -> [u8; 32] {
         .into()
 }
 
-/// The key the pane's processes carry in `WRAITHGRID_TOOL_KEY`.
+/// The key the pane's processes carry in `BEEKUMI_TOOL_KEY`.
 pub fn pane_key(secret: &[u8; 32], pane_id: &str) -> String {
     hex(&hmac(secret, format!("pane\0{pane_id}").as_bytes()))
 }

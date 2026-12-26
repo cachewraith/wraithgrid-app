@@ -1,4 +1,4 @@
-//! Wraithgrid on GPUI (#166, ADR 0005): the same app as the Electron one, reading the same
+//! Beekumi on GPUI (#166, ADR 0005): the same app as the Electron one, reading the same
 //! config and account folders and attaching to the same background host, so updating from
 //! the Electron build needs no setup.
 // A GUI-subsystem binary on Windows, as the Electron one (no console window beside the app);
@@ -79,16 +79,16 @@ mod web_access;
 
 use std::sync::Arc;
 
+use beekumi_core::paths::{config_file_path, current_user_data_dir};
+use beekumi_core::platform::MIN_WINDOW;
+use beekumi_core::store::ConfigStore;
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
-use wraithgrid_core::paths::{config_file_path, current_user_data_dir};
-use wraithgrid_core::platform::MIN_WINDOW;
-use wraithgrid_core::store::ConfigStore;
 
-use wraithgrid_core::cli::{is_cli_command, run_cli, CliDeps};
-use wraithgrid_core::config::parse_config;
-use wraithgrid_core::host::client::connect_socket;
-use wraithgrid_core::host::paths::current_host_paths;
+use beekumi_core::cli::{is_cli_command, run_cli, CliDeps};
+use beekumi_core::config::parse_config;
+use beekumi_core::host::client::connect_socket;
+use beekumi_core::host::paths::current_host_paths;
 
 use runtime::{electron_running, pane_host, resolve_path_in_background, Router};
 use shell::{AppState, Shell};
@@ -96,30 +96,31 @@ use shell::{AppState, Shell};
 /// The app's id: the macOS bundle's and the Windows installer's `APP_ID`.
 const APP_ID: &str = "dev.cachewraith.wraithgrid";
 /// Windows' AppUserModelID is the 2.16 app's, which installed and pinned shortcuts carry
-/// (packaging/windows/wraithgrid.nsi): another one gives a second taskbar icon (#268).
+/// (packaging/windows/beekumi.nsi): another one gives a second taskbar icon (#268).
 const WINDOWS_AUMID: &str = "com.cachewraith.wraithgrid";
 
 fn main() {
+    beekumi_home::adopt_old_env();
     runtime::force_gdk_x11();
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if is_cli_command(argv.first().map(String::as_str)) {
         std::process::exit(run_command_line(&argv));
     }
-    if wraithgrid_core::agent_tools::client::is_tool_command(argv.first().map(String::as_str)) {
+    if beekumi_core::agent_tools::client::is_tool_command(argv.first().map(String::as_str)) {
         std::process::exit(run_agent_tools(&argv));
     }
     let user_data = current_user_data_dir();
     let blocked = electron_running(&user_data).map(|pid| {
         format!(
-            "The Electron version of Wraithgrid is running (pid {pid}) on {}. Quit it first: both apps write the same config.",
+            "The Electron version of Beekumi is running (pid {pid}) on {}. Quit it first: both apps write the same config.",
             user_data.display()
         )
     });
-    // Launches for the window: a second launch (unix socket), a `wraithgrid://` link this one
+    // Launches for the window: a second launch (unix socket), a `beekumi://` link this one
     // was started with, macOS's open-URL events. Each shows the window; a link opens New
     // project filled in from it (deep_link.rs).
     let (launches, launched) = std::sync::mpsc::channel::<runtime::Launch>();
-    let link = wraithgrid_core::deep_link::link_in_args(std::env::args());
+    let link = beekumi_core::deep_link::link_in_args(std::env::args());
     let mut updated = false;
     if blocked.is_none() {
         if let runtime::Instance::Second =
@@ -141,11 +142,11 @@ fn main() {
     let router = Arc::new(Router::default());
     let (host, _paths) = pane_host(&user_data, router.clone());
     if blocked.is_none() {
-        // Join (or start) the host now, so `wraithgrid` commands work before any pane exists.
+        // Join (or start) the host now, so `beekumi` commands work before any pane exists.
         let host = host.clone();
         std::thread::spawn(move || {
             if let Err(err) = host.connect() {
-                eprintln!("[wraithgrid] host: {err}");
+                eprintln!("[beekumi] host: {err}");
             }
         });
     }
@@ -159,12 +160,12 @@ fn main() {
             let _ = launches.send(None);
         });
     }
-    // macOS hands `wraithgrid://` links (Info.plist CFBundleURLTypes) over as an event.
+    // macOS hands `beekumi://` links (Info.plist CFBundleURLTypes) over as an event.
     if blocked.is_none() {
         let launches = launches.clone();
         app.on_open_urls(move |urls| {
             for url in urls {
-                if wraithgrid_core::deep_link::is_link(&url) {
+                if beekumi_core::deep_link::is_link(&url) {
                     let _ = launches.send(Some(url));
                 }
             }
@@ -177,13 +178,13 @@ fn main() {
         fonts::sync(&store.get().settings.prefs, cx);
         cx.set_app_identity(
             if cfg!(windows) { WINDOWS_AUMID } else { APP_ID },
-            "Wraithgrid",
+            "Beekumi",
         );
         Theme::change(ThemeMode::Dark, None, cx);
         let mono = terminal::resolve_mono(store.get().settings.font_family.as_str(), cx);
         cx.set_global(terminal::MonoFont(mono));
         let app = AppState::new(store, host, router, blocked);
-        let shell = cx.new(|_| Shell::new(app.clone(), wraithgrid_core::windows::MAIN));
+        let shell = cx.new(|_| Shell::new(app.clone(), beekumi_core::windows::MAIN));
         app.join(shell.clone(), cx);
         shell.update(cx, |shell, cx| {
             if updated {
@@ -234,19 +235,19 @@ pub fn open_shell_window(shell: Entity<Shell>, cx: &mut App) -> anyhow::Result<(
         window_bounds: Some(bounds),
         display_id,
         titlebar: Some(TitlebarOptions {
-            title: Some("Wraithgrid".into()),
+            title: Some("Beekumi".into()),
             appears_transparent: true,
             traffic_light_position: Some(point(px(12.), px(11.))),
         }),
         // The Electron app's Wayland app id, so existing window rules keep working.
-        app_id: Some("wraithgrid".into()),
+        app_id: Some("beekumi".into()),
         window_min_size: Some(size(px(MIN_WINDOW.0), px(MIN_WINDOW.1))),
         window_decorations: Some(WindowDecorations::Client),
         // macOS (#217): the title strip moves the window and answers its double-click itself
         // (`Shell::drag_area`); without this AppKit acts on the same double-click too, so a
         // zoom undid ours. gpui gives any window with a titlebar Titled|Closable|
         // Miniaturizable|Resizable (`window_decorations` is X11/Wayland only); AppKit's lights
-        // are hidden behind our own dots unless `WRAITHGRID_MAC_LIGHTS=native`
+        // are hidden behind our own dots unless `BEEKUMI_MAC_LIGHTS=native`
         // (`shell/mac_lights.rs`), and stay at `traffic_light_position` for that and full screen.
         app_owns_titlebar_drag: cfg!(target_os = "macos"),
         ..Default::default()
@@ -266,7 +267,7 @@ pub fn open_shell_window(shell: Entity<Shell>, cx: &mut App) -> anyhow::Result<(
     Ok(())
 }
 
-/// `wraithgrid <command>`: talks to the host and exits, without opening a window.
+/// `beekumi <command>`: talks to the host and exits, without opening a window.
 fn run_command_line(argv: &[String]) -> i32 {
     cli_tty::join_console();
     let user_data = current_user_data_dir();
@@ -284,7 +285,7 @@ fn run_command_line(argv: &[String]) -> i32 {
             }),
             app_version: runtime::APP_VERSION.into(),
             cwd: std::env::current_dir().unwrap_or_default(),
-            pane: std::env::var("WRAITHGRID_PANE").ok(),
+            pane: std::env::var("BEEKUMI_PANE").ok(),
             out: Box::new(|t| println!("{t}")),
             err: Box::new(|t| eprintln!("{t}")),
             sleep: Box::new(std::thread::sleep),
@@ -293,18 +294,18 @@ fn run_command_line(argv: &[String]) -> i32 {
     )
 }
 
-/// `wraithgrid mcp`, `wraithgrid preview …` (#281) and `wraithgrid team …` (#282): an agent's
+/// `beekumi mcp`, `beekumi preview …` (#281) and `beekumi team …` (#282): an agent's
 /// tools, from inside its pane.
 fn run_agent_tools(argv: &[String]) -> i32 {
     let paths = current_host_paths(&current_user_data_dir());
     let (socket, token) = (paths.socket.clone(), paths.token.clone());
-    let deps = wraithgrid_core::agent_tools::client::ClientDeps {
+    let deps = beekumi_core::agent_tools::client::ClientDeps {
         connect: Box::new(move || connect_socket(&socket)),
         read_token: Box::new(move || std::fs::read_to_string(&token)),
         env: Box::new(|k| std::env::var(k).ok()),
         app_version: runtime::APP_VERSION.into(),
     };
-    wraithgrid_core::agent_tools::client::run(
+    beekumi_core::agent_tools::client::run(
         argv,
         &deps,
         std::io::stdin().lock(),
@@ -317,7 +318,7 @@ fn run_agent_tools(argv: &[String]) -> i32 {
 mod tests {
     #[test]
     fn the_installer_stamps_the_id_the_app_sets_on_windows() {
-        let nsi = include_str!("../../../packaging/windows/wraithgrid.nsi");
+        let nsi = include_str!("../../../packaging/windows/beekumi.nsi");
         let define = |name: &str| {
             nsi.lines()
                 .find_map(|l| l.strip_prefix(&format!("!define {name} ")))

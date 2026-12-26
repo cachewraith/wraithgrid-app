@@ -1,13 +1,13 @@
 //! "Send later" (#77) on the window side: a chat's queued message becomes a one-shot job, and
 //! each chat is told its queued messages and when its account's limit resets.
 
+use beekumi_core::config::{ScheduleTarget, ScheduleWhen};
+use beekumi_core::ids::new_id;
+use beekumi_i18n::t;
+use beekumi_schedule::{fmt_when, SendLater};
+use beekumi_usage::format::fmt_until;
+use beekumi_usage::model::live_window;
 use gpui_kit::*;
-use wraithgrid_core::config::{ScheduleTarget, ScheduleWhen};
-use wraithgrid_core::ids::new_id;
-use wraithgrid_i18n::t;
-use wraithgrid_schedule::{fmt_when, SendLater};
-use wraithgrid_usage::format::fmt_until;
-use wraithgrid_usage::model::live_window;
 
 use super::Shell;
 use crate::chat_view::{AccountChoice, Queued};
@@ -34,7 +34,7 @@ impl Shell {
         };
         let tz = chrono::Local;
         let limits = self.job_limits(&account);
-        let Some(job) = wraithgrid_schedule::queue_message(
+        let Some(job) = beekumi_schedule::queue_message(
             &tz,
             new_id("j"),
             &ws.id,
@@ -46,9 +46,9 @@ impl Shell {
         ) else {
             return;
         };
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         self.update(cx, |c| {
-            wraithgrid_schedule::save_job(&tz, &mut c.schedules, job, now, limits.as_ref());
+            beekumi_schedule::save_job(&tz, &mut c.schedules, job, now, limits.as_ref());
         });
     }
 
@@ -64,7 +64,7 @@ impl Shell {
     /// Each chat's queued messages, and when its account's fuller window resets.
     pub(super) fn refresh_chat_later(&mut self, cx: &mut Context<Self>) {
         self.refresh_first_screens(cx);
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let tz = chrono::Local;
         let c = self.config().clone();
         for (pane_id, view) in self.chats.entries() {
@@ -153,7 +153,7 @@ impl Shell {
                         .get(&p.cwd)
                         .filter(|g| g.repo)
                         .and_then(|g| g.branch.clone());
-                    let folder = wraithgrid_core::folders::middle_truncate(&p.cwd, 40);
+                    let folder = beekumi_core::folders::middle_truncate(&p.cwd, 40);
                     std::iter::once(folder).chain(branch).collect()
                 })
                 .unwrap_or_default();

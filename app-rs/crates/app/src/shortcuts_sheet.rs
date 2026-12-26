@@ -4,17 +4,17 @@
 //! also closes it) and the command palette.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{t, tr};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_i18n::{t, tr};
 
 use crate::a11y::A11y as _;
 use crate::keymap::{entries, MAC};
 use crate::settings::logic::{fixed_rows, shortcut_group, when_label, SHORTCUT_GROUPS};
-use wraithgrid_core::config::ShortcutSetting;
-use wraithgrid_core::shortcuts::{binding_keys, label, Entry};
-use wraithgrid_core::types::{ShortcutId, ShortcutWhen};
+use beekumi_core::config::ShortcutSetting;
+use beekumi_core::shortcuts::{binding_keys, label, Entry};
+use beekumi_core::types::{ShortcutId, ShortcutWhen};
 
 pub enum ShortcutsSheetEvent {
     Close,

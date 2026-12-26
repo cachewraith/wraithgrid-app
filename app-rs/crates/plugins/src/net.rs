@@ -187,7 +187,7 @@ pub fn fetch(req: &Request) -> Result<Reply, String> {
         .max_redirects(0)
         .max_redirects_will_error(false)
         .proxy(None)
-        .user_agent("Wraithgrid-Plugin")
+        .user_agent("Beekumi-Plugin")
         .build();
     let agent = ureq::Agent::with_parts(config, DefaultConnector::new(), Fixed(addresses));
     let mut b = http::Request::builder().method(method).uri(&req.url);

@@ -5,7 +5,7 @@
 use crate::agent_cli::AgentCli;
 use crate::config::{is_chat_model, Account, Config};
 use crate::prefs::text;
-use wraithgrid_i18n::t;
+use beekumi_i18n::t;
 
 pub const ACCOUNT_PREF: &str = "draftAccount";
 pub const MODEL_PREF: &str = "draftModel";

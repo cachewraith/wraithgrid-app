@@ -1,10 +1,10 @@
-//! Settings → Profile (`CloudAccountRow.tsx`): the signed-in Wraithgrid account, not the agent
+//! Settings → Profile (`CloudAccountRow.tsx`): the signed-in Beekumi account, not the agent
 //! CLIs' accounts. The name and picture are edited in the Edit profile dialog; the password
 //! (email accounts) here; Sign out leaves the window at the sign-in gate. Signed-in devices
 //! (`CloudDevices.tsx`) lists the account's computers; another one can be signed out from here.
 
+use beekumi_i18n::t;
 use std::collections::HashMap;
-use wraithgrid_i18n::t;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -91,10 +91,7 @@ fn device_line(d: &Device, now: i64) -> String {
         "windows" => "Windows",
         other => other,
     };
-    let mut parts = vec![
-        platform.to_string(),
-        format!("Wraithgrid {}", d.app_version),
-    ];
+    let mut parts = vec![platform.to_string(), format!("Beekumi {}", d.app_version)];
     parts.push(seen(&d.last_seen_at, now));
     parts.retain(|p| !p.is_empty());
     parts.join(" · ")
@@ -122,17 +119,14 @@ impl SettingsView {
                 .text_color(theme.muted_foreground)
                 .child(text)
         };
-        let mut rows: Vec<AnyElement> = vec![
-            set_row(t!("Plan"), None, false, false, value(user.plan_line()), cx),
-            set_row(
-                t!("Signs in with"),
-                None,
-                false,
-                false,
-                value(user.providers_label()),
-                cx,
-            ),
-        ];
+        let mut rows: Vec<AnyElement> = vec![set_row(
+            t!("Signs in with"),
+            None,
+            false,
+            false,
+            value(user.providers_label()),
+            cx,
+        )];
         if user.has_password() {
             rows.push(match self.profile.password.as_ref() {
                 Some((form, _)) => set_row(t!("Password"), None, false, true, form.clone(), cx),
@@ -298,7 +292,7 @@ impl SettingsView {
         let theme = cx.theme().clone();
         let id = dev.id.clone();
         let line = if asking {
-            t!("Sign it out? Wraithgrid there asks to sign in again.").to_string()
+            t!("Sign it out? Beekumi there asks to sign in again.").to_string()
         } else {
             device_line(dev, now)
         };
@@ -409,7 +403,7 @@ impl SettingsView {
         let task = cx.background_spawn(async move {
             let token = cloud
                 .token()
-                .ok_or_else(|| t!("Sign in to Wraithgrid first.").to_string())?;
+                .ok_or_else(|| t!("Sign in to Beekumi first.").to_string())?;
             cloud
                 .client
                 .devices(&token)
@@ -449,7 +443,7 @@ impl SettingsView {
         let task = cx.background_spawn(async move {
             let token = cloud
                 .token()
-                .ok_or_else(|| t!("Sign in to Wraithgrid first.").to_string())?;
+                .ok_or_else(|| t!("Sign in to Beekumi first.").to_string())?;
             cloud
                 .client
                 .revoke_device(&token, &target)
@@ -509,7 +503,7 @@ mod tests {
         };
         assert_eq!(
             device_line(&dev, at + 2 * 86_400_000),
-            "macOS · Wraithgrid 2.17.0 · seen 2d ago"
+            "macOS · Beekumi 2.17.0 · seen 2d ago"
         );
     }
 }

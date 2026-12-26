@@ -3,18 +3,18 @@
 //! here it gets its chat, as a timed job's run does. In the tray the same goes on without a
 //! window, which comes back when a run is to start.
 
+use beekumi_i18n::t;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
+use beekumi_core::config::{ScheduleRun, ScheduleTarget, ScheduleWhen, ScheduledJob};
+use beekumi_core::paths::{current_user_data_dir, home_dir, resolve_user_path};
+use beekumi_core::types::ChatMode;
+use beekumi_schedule::events::{pre_run, run_prompt, Engine, Event, JobHere, Tools};
+use beekumi_schedule::{after_event_run, last_run, reset_of, with_run, RunStart};
+use beekumi_schedule::{RESET_GRACE_MS, SETTLE_AFTER_MS, WAIT_RETRY_MS};
 use gpui_kit::*;
-use wraithgrid_core::config::{ScheduleRun, ScheduleTarget, ScheduleWhen, ScheduledJob};
-use wraithgrid_core::paths::{current_user_data_dir, home_dir, resolve_user_path};
-use wraithgrid_core::types::ChatMode;
-use wraithgrid_schedule::events::{pre_run, run_prompt, Engine, Event, JobHere, Tools};
-use wraithgrid_schedule::{after_event_run, last_run, reset_of, with_run, RunStart};
-use wraithgrid_schedule::{RESET_GRACE_MS, SETTLE_AFTER_MS, WAIT_RETRY_MS};
 
 use super::Shell;
 
@@ -60,8 +60,8 @@ impl Shell {
                 Engine::open(
                     current_user_data_dir().join("schedule-events.json"),
                     jobs,
-                    wraithgrid_usage::now_ms(),
-                    Box::new(|line| eprintln!("[wraithgrid] {line}")),
+                    beekumi_usage::now_ms(),
+                    Box::new(|line| eprintln!("[beekumi] {line}")),
                 )
             })
             .clone()
@@ -131,15 +131,15 @@ impl Shell {
                     let env = crate::runtime::spawn_env_now();
                     let path = env.get(if cfg!(windows) { t!("Path") } else { "PATH" });
                     let tools = Tools {
-                        git: &wraithgrid_git::GitCli::default(),
+                        git: &beekumi_git::GitCli::default(),
                         // A failed check's log comes whole; only its end is kept.
-                        gh: &wraithgrid_git::GitCli {
-                            max_buffer: wraithgrid_git::LOG_BUFFER,
-                            ..wraithgrid_git::gh_cli(path.cloned())
+                        gh: &beekumi_git::GitCli {
+                            max_buffer: beekumi_git::LOG_BUFFER,
+                            ..beekumi_git::gh_cli(path.cloned())
                         },
                         home: &home_dir(),
                     };
-                    looked.step(&here, &tools, wraithgrid_usage::now_ms())
+                    looked.step(&here, &tools, beekumi_usage::now_ms())
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -158,7 +158,7 @@ impl Shell {
 
     /// Runs the jobs' own checks for the events that are next, each on its own.
     fn check_events(&mut self, engine: &Arc<Engine>, cx: &mut Context<Self>) {
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         for job in self.event_jobs() {
             // Not for a run that has to wait anyway: its answer may be old by then.
             if !engine.to_check(&job, now) || self.front_event(&job, now, cx).is_none() {
@@ -171,7 +171,7 @@ impl Shell {
                 let skipped = cx
                     .background_spawn(async move {
                         let env = crate::runtime::spawn_env_now();
-                        engine.check(&here, wraithgrid_usage::now_ms, |line, dir, event| {
+                        engine.check(&here, beekumi_usage::now_ms, |line, dir, event| {
                             pre_run::run(line, dir, &env, event, pre_run::TIME_MAX)
                         })
                     })
@@ -204,7 +204,7 @@ impl Shell {
         let ScheduleTarget::Chat { pane_id } = &job.target else {
             return true;
         };
-        use wraithgrid_chat::ChatStatus::{Approval, Running};
+        use beekumi_chat::ChatStatus::{Approval, Running};
         !matches!(self.chat_states.get(pane_id), Some(Running | Approval))
             && self
                 .chats
@@ -214,7 +214,7 @@ impl Shell {
 
     /// The event the job starts a chat for now.
     fn next_event(&mut self, job: &ScheduledJob, cx: &mut Context<Self>) -> Option<Event> {
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         self.front_event(job, now, cx)?;
         self.events.read().engine.as_ref()?.ready(job, now)
     }
@@ -268,7 +268,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let engine = self.event_engine();
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         if !engine.take(&job.id, &e.key, now) {
             return;
         }
@@ -289,9 +289,9 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::{by_hand, event_mode};
-    use wraithgrid_core::config::{ScheduleTarget, ScheduleWhen, ScheduledJob};
-    use wraithgrid_core::event_job::{EventKind, EventTrigger};
-    use wraithgrid_core::types::ChatMode;
+    use beekumi_core::config::{ScheduleTarget, ScheduleWhen, ScheduledJob};
+    use beekumi_core::event_job::{EventKind, EventTrigger};
+    use beekumi_core::types::ChatMode;
 
     fn job(when: ScheduleWhen) -> ScheduledJob {
         ScheduledJob {

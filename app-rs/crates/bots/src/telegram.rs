@@ -7,8 +7,8 @@
 
 use std::time::Duration;
 
+use beekumi_secrets::Secret;
 use serde_json::{json, Value};
-use wraithgrid_secrets::Secret;
 
 use crate::book::{Arrived, Attached, Book, Heard};
 use crate::net::{time_for, Body, Fail, Http, NoAnswer, Request};

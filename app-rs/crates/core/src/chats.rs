@@ -1,4 +1,4 @@
-//! Chats as the `wraithgrid` command names and sees them (#283): an id that stays the same when
+//! Chats as the `beekumi` command names and sees them (#283): an id that stays the same when
 //! a chat continues in another CLI (#78, which gives it a new pane), and what the window says
 //! about a chat. Chats live in the window, so the command asks it through the host's `gui`
 //! frame, which every host relays as it is: no new frame, no protocol change.

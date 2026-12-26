@@ -68,9 +68,9 @@ impl Host {
             "lock": dir.join("h/host.lock"),
             "log": dir.join("host.log"),
         });
-        let child = Command::new(env!("CARGO_BIN_EXE_wraithgrid-host"))
+        let child = Command::new(env!("CARGO_BIN_EXE_beekumi-host"))
             .env(
-                "WRAITHGRID_HOST",
+                "BEEKUMI_HOST",
                 json!({ "paths": paths, "appVersion": APP_VERSION }).to_string(),
             )
             .stdin(Stdio::null())
@@ -481,7 +481,7 @@ fn welcomes_the_right_token_and_refuses_others() {
         cli.frame(5000, |f| f["t"] == "refused"),
         json!({
             "t": "refused",
-            "error": "Command-line access is off. Turn it on in Wraithgrid: Settings → Command line."
+            "error": "Command-line access is off. Turn it on in Beekumi: Settings → Command line."
         })
     );
 
@@ -683,7 +683,7 @@ fn relays_window_commands_from_the_command_line_and_keeps_the_rest_to_the_window
     gui.send(json!({ "t": "config", "cliAccess": true }));
     sleep(100);
     let mut cli = Client::open_as(&h, "cli");
-    let only_window = json!({ "ok": false, "error": "Only the Wraithgrid window may do that." });
+    let only_window = json!({ "ok": false, "error": "Only the Beekumi window may do that." });
     assert_eq!(
         cli.request(json!({ "t": "spawn", "spec": {} })),
         only_window
@@ -713,7 +713,7 @@ fn relays_window_commands_from_the_command_line_and_keeps_the_rest_to_the_window
     );
     assert_eq!(
         gui.request(json!({ "t": "spawn", "spec": {} })),
-        json!({ "ok": false, "error": "Remote panes are started through wraithgrid host-stdio." })
+        json!({ "ok": false, "error": "Remote panes are started through beekumi host-stdio." })
     );
     gui.send(json!({ "t": "config", "cliAccess": false }));
 }
@@ -726,7 +726,7 @@ fn relays_an_agents_ask_without_command_line_access_and_nothing_else() {
     let ask = json!({ "t": "ask", "name": "agentTool", "body": { "tool": "read" } });
     assert_eq!(
         tool.request(ask.clone()),
-        json!({ "ok": false, "error": "Wraithgrid is not open." })
+        json!({ "ok": false, "error": "Beekumi is not open." })
     );
     let mut gui = Client::open(&h);
     for frame in [
@@ -739,7 +739,7 @@ fn relays_an_agents_ask_without_command_line_access_and_nothing_else() {
     ] {
         assert_eq!(
             tool.request(frame),
-            json!({ "ok": false, "error": "Only the Wraithgrid window may do that." })
+            json!({ "ok": false, "error": "Only the Beekumi window may do that." })
         );
     }
 
@@ -761,7 +761,7 @@ fn relays_an_agents_ask_without_command_line_access_and_nothing_else() {
     drop(gui);
     assert_eq!(
         tool.reply(pending, 10_000),
-        json!({ "ok": false, "error": "The Wraithgrid window closed." })
+        json!({ "ok": false, "error": "The Beekumi window closed." })
     );
 }
 
@@ -791,7 +791,7 @@ fn a_teams_commands_pass_without_command_line_access_which_stays_shut_meanwhile(
         "as it was sent"
     );
 
-    // `wraithgrid list` and `send` begin as role `cli`: refused at the door.
+    // `beekumi list` and `send` begin as role `cli`: refused at the door.
     let hello = json!({ "t": "hello", "protocol": 1, "appVersion": "1.0.0", "token": h.token, "role": "cli" });
     let write = json!({ "t": "write", "paneId": "p1", "data": "hi\n" });
     let mut cli = Client::connect(&h);
@@ -821,7 +821,7 @@ fn a_teams_commands_pass_without_command_line_access_which_stays_shut_meanwhile(
     ] {
         assert_eq!(
             lead.request(frame.clone()),
-            json!({ "ok": false, "error": "Only the Wraithgrid window may do that." }),
+            json!({ "ok": false, "error": "Only the Beekumi window may do that." }),
             "{frame}"
         );
     }

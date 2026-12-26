@@ -9,14 +9,14 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use beekumi_core::paths::current_user_data_dir;
+use beekumi_core::ui_fonts::{for_lang, LangFont};
+use beekumi_i18n::{t, Lang};
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
-use wraithgrid_core::paths::current_user_data_dir;
-use wraithgrid_core::ui_fonts::{for_lang, LangFont};
-use wraithgrid_i18n::{t, Lang};
 
 /// The family of `assets/fonts/LanguageNames.ttf`.
-pub const NAMES: &str = "Wraithgrid Language Names";
+pub const NAMES: &str = "Beekumi Language Names";
 
 /// How the font of the chosen language is doing.
 #[derive(Clone, Debug, PartialEq)]
@@ -48,7 +48,7 @@ fn fonts_dir() -> PathBuf {
 
 /// Takes the language from the config's prefs (like `motion::sync`).
 pub fn sync(prefs: &serde_json::Map<String, serde_json::Value>, cx: &mut App) {
-    let chosen = Lang::from_setting(wraithgrid_core::prefs::text(prefs, "language"));
+    let chosen = Lang::from_setting(beekumi_core::prefs::text(prefs, "language"));
     match cx.try_global::<Current>() {
         Some(c) if c.chosen == chosen => return,
         Some(_) => cx.global_mut::<Current>().chosen = chosen,
@@ -73,7 +73,7 @@ fn show(cx: &mut App) {
         chosen
     };
     cx.global_mut::<Current>().family = family.flatten();
-    wraithgrid_i18n::set(shown);
+    beekumi_i18n::set(shown);
     // The words of gpui-component's own controls (it has some of the languages, else English).
     gpui_kit::component::set_locale(shown.code());
     cx.refresh_windows();
@@ -94,10 +94,7 @@ fn family(lang: Lang, font: &'static LangFont, cx: &mut App) -> Option<&'static 
         .collect::<Result<_, _>>()
         .ok()?;
     if let Err(e) = cx.text_system().add_fonts(files) {
-        eprintln!(
-            "wraithgrid: couldn't load the font for {}: {e}",
-            lang.code()
-        );
+        eprintln!("beekumi: couldn't load the font for {}: {e}", lang.code());
         return None;
     }
     cx.global_mut::<Current>().added.push(lang);
@@ -225,7 +222,7 @@ pub fn placeholder(
 
 /// A line height with room for the language's letters (`Lang::line_height`).
 pub fn line_height(latin: f32) -> DefiniteLength {
-    relative(wraithgrid_i18n::lang().line_height(latin))
+    relative(beekumi_i18n::lang().line_height(latin))
 }
 
 /// How long ago, for a narrow place: `now`, `5m`, `3h`, `2d`, `4w`.

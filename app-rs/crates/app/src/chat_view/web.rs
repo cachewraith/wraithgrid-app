@@ -3,9 +3,9 @@
 //! the agent's question or (when this computer allows it) a tool approval, switch model, effort
 //! or mode.
 
+use beekumi_chat::{ApprovalDecision, ChatItem, ChatMode};
+use beekumi_relay::messages::{WireModel, WireSettings};
 use gpui_kit::*;
-use wraithgrid_chat::{ApprovalDecision, ChatItem, ChatMode};
-use wraithgrid_relay::messages::{WireModel, WireSettings};
 
 use super::ChatView;
 
@@ -36,7 +36,7 @@ impl ChatView {
             .as_ref()
             .map(|c| c.modes.iter().map(|m| mode_str(*m)).collect());
         let mode = self.thread.mode.or(self.setup.mode).map(mode_str);
-        wraithgrid_relay::wire::wire_settings(
+        beekumi_relay::wire::wire_settings(
             self.setup.model.as_deref(),
             self.setup.effort.as_deref(),
             mode.as_deref(),
@@ -53,15 +53,8 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        for (kind, bytes) in images {
-            let format = match kind.as_str() {
-                "image/png" => ImageFormat::Png,
-                "image/jpeg" => ImageFormat::Jpeg,
-                "image/gif" => ImageFormat::Gif,
-                "image/webp" => ImageFormat::Webp,
-                _ => continue,
-            };
-            self.attach_image(Image::from_bytes(format, bytes), cx);
+        for (_, bytes) in images {
+            self.attach_image(bytes, cx);
         }
         self.send_now(text, window, cx);
     }

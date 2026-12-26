@@ -2,9 +2,9 @@
 //! listens to the window it was made in, so the boxes are made again with what was typed. The
 //! CLI, the conversation and what is unsent stay as they are.
 
+use beekumi_i18n::t;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::*;
-use wraithgrid_i18n::t;
 
 use super::{cards, ChatView};
 

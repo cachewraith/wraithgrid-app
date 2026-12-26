@@ -1,14 +1,14 @@
 //! A chat as a messenger's bot drives it (#288, `shell/bots.rs`): sent to as the command line
 //! sends (`outside_send`), with pictures and files; the rest is what web access uses.
 
+use beekumi_i18n::t;
 use std::path::PathBuf;
 use std::sync::Arc;
-use wraithgrid_i18n::t;
 
+use beekumi_bots::Refused;
+use beekumi_chat::attach::read_picked;
+use beekumi_chat::ChatImage;
 use gpui_kit::*;
-use wraithgrid_bots::Refused;
-use wraithgrid_chat::attach::read_picked;
-use wraithgrid_chat::ChatImage;
 
 use super::ChatView;
 
@@ -49,7 +49,7 @@ impl ChatView {
             }
             Ok(None) if self.thread.busy => Err(Refused::Busy),
             Ok(None) => Err(Refused::No(
-                t!("Not sent: another message waits in this chat. Send or cancel that one in Wraithgrid first.")
+                t!("Not sent: another message waits in this chat. Send or cancel that one in Beekumi first.")
                     .into(),
             )),
             Err(e) => Err(Refused::No(e)),
@@ -59,7 +59,7 @@ impl ChatView {
     /// What the chat last said went wrong, if that is the last thing in it.
     pub fn last_notice(&self) -> Option<String> {
         match self.items().last()? {
-            wraithgrid_chat::ChatItem::Notice { text, .. } => Some(text.clone()),
+            beekumi_chat::ChatItem::Notice { text, .. } => Some(text.clone()),
             _ => None,
         }
     }

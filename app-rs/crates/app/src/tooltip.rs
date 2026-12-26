@@ -122,7 +122,7 @@ mod tests {
     fn the_reported_command_fits() {
         // The step from the bug report: one long `f=…; python -c "…"` command.
         let cmd = format!(
-            "f=\"C:/Users/u/.wraithgrid/accounts/a/projects/{}/tool-results/x.txt\"; python -I -c \"\nimport json,sys\n{}\n\" \"$f\"",
+            "f=\"C:/Users/u/.beekumi/accounts/a/projects/{}/tool-results/x.txt\"; python -I -c \"\nimport json,sys\n{}\n\" \"$f\"",
             "p".repeat(120),
             "print(1)\n".repeat(30)
         );

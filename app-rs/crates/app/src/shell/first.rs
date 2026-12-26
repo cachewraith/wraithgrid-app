@@ -4,15 +4,15 @@
 //! rows do (move the chat to another folder, clone a repository as a project, reopen a chat,
 //! send the first message in a worktree of its own).
 
+use beekumi_i18n::t;
 use std::collections::HashMap;
-use wraithgrid_i18n::t;
 
+use beekumi_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
+use beekumi_core::types::PaneView;
+use beekumi_git::{add_worktree, GitCli, WorktreeFrom};
+use beekumi_usage::format::{fmt_until, local_hhmm};
+use beekumi_usage::model::live_window;
 use gpui_kit::*;
-use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
-use wraithgrid_core::types::PaneView;
-use wraithgrid_git::{add_worktree, GitCli, WorktreeFrom};
-use wraithgrid_usage::format::{fmt_until, local_hhmm};
-use wraithgrid_usage::model::live_window;
 
 use super::{auto_title, Modal, Shell};
 use crate::chat_view::{ChatViewEvent, FirstChat, FirstCtx, LimitSay};
@@ -192,7 +192,7 @@ impl Shell {
                 }
                 FolderPickerEvent::Close => this.close_modal(window, cx),
                 FolderPickerEvent::TogglePin(dir) => {
-                    let pins = wraithgrid_core::folders::toggle_pin(
+                    let pins = beekumi_core::folders::toggle_pin(
                         &this.config().settings.pinned_folders,
                         dir,
                     );
@@ -369,7 +369,7 @@ impl Shell {
         .max_by_key(|(_, w)| w.resets_at)?;
         let accounts = self.usage_accounts();
         let from = accounts.iter().find(|u| u.id == a.id)?;
-        let to = wraithgrid_usage::auto_switch::next_account_in(
+        let to = beekumi_usage::auto_switch::next_account_in(
             &accounts,
             from,
             &self.limits.read(),
@@ -378,9 +378,8 @@ impl Shell {
             self.switch_order(),
         )
         .map(|t| {
-            let used =
-                wraithgrid_usage::auto_switch::peak_use(self.limits.get(&t.id).as_ref(), now)
-                    .map_or(0, |p| p.pct);
+            let used = beekumi_usage::auto_switch::peak_use(self.limits.get(&t.id).as_ref(), now)
+                .map_or(0, |p| p.pct);
             (t.id.clone(), t.name.clone(), (100 - used).max(0))
         });
         Some(LimitSay {
@@ -395,7 +394,7 @@ impl Shell {
 
 /// Pushes each empty chat's first-screen facts (called with the rest of the per-chat sync).
 pub(super) fn first_ctxs(shell: &Shell, cx: &App) -> HashMap<String, FirstCtx> {
-    let now = wraithgrid_usage::now_ms();
+    let now = beekumi_usage::now_ms();
     shell
         .chats
         .entries()

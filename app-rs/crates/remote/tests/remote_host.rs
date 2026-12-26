@@ -6,17 +6,17 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use wraithgrid_core::agent_cli::AgentCli;
-use wraithgrid_core::pane_env::{apply_env_plan, build_pane_env, pane_env_plan, Os, PaneEnvInput};
-use wraithgrid_core::spawn::SpawnSpec;
-use wraithgrid_remote::*;
+use beekumi_core::agent_cli::AgentCli;
+use beekumi_core::pane_env::{apply_env_plan, build_pane_env, pane_env_plan, Os, PaneEnvInput};
+use beekumi_core::spawn::SpawnSpec;
+use beekumi_remote::*;
 
 fn spec() -> SpawnSpec {
     SpawnSpec {
         pane_id: "p-1".into(),
         cli: AgentCli::Claude,
         shell: false,
-        config_dir: Some("~/.wraithgrid/accounts/work".into()),
+        config_dir: Some("~/.beekumi/accounts/work".into()),
         cwd: "~/proj".into(),
         args: vec!["--model".into(), "opus".into()],
         resume: true,
@@ -32,8 +32,8 @@ fn the_plan_carries_the_rules_and_the_machine_fills_in_its_own_paths() {
     assert!(plan.args.iter().any(|a| a == "--continue"));
     assert_eq!(plan.cwd, "~/proj");
     for (k, v) in [
-        ("CLAUDE_CONFIG_DIR", "~/.wraithgrid/accounts/work"),
-        ("WRAITHGRID_PANE", "p-1"),
+        ("CLAUDE_CONFIG_DIR", "~/.beekumi/accounts/work"),
+        ("BEEKUMI_PANE", "p-1"),
         ("TERM", "xterm-256color"),
     ] {
         assert_eq!(plan.env.set.get(k).map(String::as_str), Some(v));
@@ -101,7 +101,7 @@ fn checks_that_the_binary_runs_before_trusting_it() {
     assert!(preflight_command("1.2.3").contains(&format!("{} --version", remote_bin_path("1.2.3"))));
     assert!(upload_command("1.2.3").contains("--version >/dev/null && mv -f"));
     // A fish function named find must not stand in for it (docs/CONTEXT.md).
-    assert!(preflight_command("1.2.3").contains("command find .wraithgrid/bin"));
+    assert!(preflight_command("1.2.3").contains("command find .beekumi/bin"));
 }
 
 /// Run for real by the shells a machine may have: sh, and fish when it is installed here.
@@ -121,7 +121,7 @@ fn marks_the_version_in_use_and_deletes_others_unused_for_30_days() {
     let day = Duration::from_secs(86_400);
     for sh in ["sh", "fish"].into_iter().filter(|sh| installed(sh)) {
         let home = tempfile::tempdir().unwrap();
-        let dir = home.path().join(".wraithgrid/bin");
+        let dir = home.path().join(".beekumi/bin");
         std::fs::create_dir_all(&dir).unwrap();
         let file = |version: &str, age_days: u32| {
             let name = Path::new(&remote_bin_path(version))
@@ -146,7 +146,7 @@ fn marks_the_version_in_use_and_deletes_others_unused_for_30_days() {
             .unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(
-            stdout.contains("__WRAITHGRID_HOST_PRESENT__"),
+            stdout.contains("__BEEKUMI_HOST_PRESENT__"),
             "{sh}: {stdout}"
         );
         assert!(!stale.exists(), "{sh}");
@@ -208,7 +208,7 @@ fn uses_the_copy_already_there() {
     let runs = Runs::default();
     let out = prepare(
         "1.2.3",
-        "Linux x86_64\n__WRAITHGRID_HOST_PRESENT__\n",
+        "Linux x86_64\n__BEEKUMI_HOST_PRESENT__\n",
         None,
         0,
         &runs,
@@ -231,7 +231,7 @@ fn copies_this_builds_binary_when_the_machine_has_none() {
 }
 
 #[test]
-fn falls_back_to_wraithgrid_host_stdio_otherwise() {
+fn falls_back_to_beekumi_host_stdio_otherwise() {
     let runs = Runs::default();
     assert_eq!(
         prepare("1.2.3", "Darwin arm64\n", Some(b"x"), 0, &runs),
@@ -277,6 +277,6 @@ fn a_failed_ssh_is_an_error_not_a_fallback() {
     assert_eq!(r, Ok(None));
     assert_eq!(
         logged.borrow()[0],
-        "no Rust host for \"Darwin arm64\"; using wraithgrid host-stdio"
+        "no Rust host for \"Darwin arm64\"; using beekumi host-stdio"
     );
 }

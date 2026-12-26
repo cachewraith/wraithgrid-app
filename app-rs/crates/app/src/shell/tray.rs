@@ -67,10 +67,10 @@ impl Shell {
         true
     }
 
-    /// Settings → Start in tray is on (and the app isn't blocked by an Electron Wraithgrid).
+    /// Settings → Start in tray is on (and the app isn't blocked by an Electron Beekumi).
     pub fn starts_in_tray(&self) -> bool {
         self.blocked.is_none()
-            && wraithgrid_core::prefs::flag(&self.config().settings.prefs, "startInTray")
+            && beekumi_core::prefs::flag(&self.config().settings.prefs, "startInTray")
     }
 
     /// Start in tray (2.16 `start_in_tray`): only the icon at launch. At login the desktop's
@@ -130,9 +130,9 @@ impl Shell {
                     return this.reopen_window(cx);
                 }
                 let jobs = &this.config().schedules;
-                let now = wraithgrid_usage::now_ms();
+                let now = beekumi_usage::now_ms();
                 // Electron opens a hidden window for it; GPUI can't hide one on Linux.
-                if wraithgrid_schedule::soonest_run(jobs).is_some_and(|t| t <= now + 10_000) {
+                if beekumi_schedule::soonest_run(jobs).is_some_and(|t| t <= now + 10_000) {
                     return this.reopen_window(cx);
                 }
                 // Started in the tray and not opened yet: it stays with nothing running.
@@ -213,7 +213,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// Wraithgrid launched again (`second-instance`), or with a `wraithgrid://` link: show this
+    /// Beekumi launched again (`second-instance`), or with a `beekumi://` link: show this
     /// window, from the tray too; a link opens New project from it (links.rs).
     pub fn listen_for_second_launch(
         &mut self,

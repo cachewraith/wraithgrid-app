@@ -1,10 +1,10 @@
 //! Adding, renaming and removing accounts (`addAccount`, `renameAccount`, `removeAccount` in
 //! the Electron store, `account:createDir` in main). New accounts get a config dir under
-//! ~/.wraithgrid/accounts named after them, written as `~/…` like the Electron app writes it.
+//! ~/.beekumi/accounts named after them, written as `~/…` like the Electron app writes it.
 
+use beekumi_i18n::t;
 use std::collections::HashSet;
 use std::path::Path;
-use wraithgrid_i18n::t;
 
 use crate::agent_cli::AgentCli;
 use crate::config::{Account, AccountFolder, Config, Extra};
@@ -56,7 +56,7 @@ pub fn add_account(
         return Err(t!("An account with that name already exists.").into());
     }
     if config.accounts.len() >= 64 {
-        return Err(t!("Wraithgrid holds up to 64 accounts.").into());
+        return Err(t!("Beekumi holds up to 64 accounts.").into());
     }
     let taken: HashSet<String> = config
         .accounts
@@ -292,9 +292,9 @@ mod tests {
         let id = add_account(&mut c, "  Work Stuff ", "#7c5cff", AgentCli::Claude, &h).unwrap();
         assert_eq!(
             c.accounts[0].config_dir,
-            tilde("/.wraithgrid/accounts/work-stuff")
+            tilde("/.beekumi/accounts/work-stuff")
         );
-        assert!(h.join(".wraithgrid/accounts/work-stuff").is_dir());
+        assert!(h.join(".beekumi/accounts/work-stuff").is_dir());
         assert!(!c.accounts[0].signed_in);
         assert_eq!(c.settings.default_account_id.as_deref(), Some(id.as_str()));
         assert_eq!(
@@ -304,7 +304,7 @@ mod tests {
         let second = add_account(&mut c, "Work-Stuff!", "#2dd4bf", AgentCli::Gemini, &h).unwrap();
         assert_eq!(
             c.accounts[1].config_dir,
-            tilde("/.wraithgrid/accounts/work-stuff-2")
+            tilde("/.beekumi/accounts/work-stuff-2")
         );
         assert!(c.accounts[1].signed_in);
         assert_eq!(
@@ -317,7 +317,7 @@ mod tests {
         assert_eq!(c.accounts.len(), 1);
         assert_eq!(c.settings.default_account_id, None);
         assert!(
-            h.join(".wraithgrid/accounts/work-stuff").is_dir(),
+            h.join(".beekumi/accounts/work-stuff").is_dir(),
             "the folder stays"
         );
         let _ = std::fs::remove_dir_all(h);

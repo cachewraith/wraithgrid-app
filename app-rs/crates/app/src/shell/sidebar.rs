@@ -7,22 +7,22 @@
 //! (`ContextMenu`). Icon sets are bundled (`assets/`), never read from config or the network.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{t, tn};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::OnceLock;
-use wraithgrid_i18n::{t, tn};
 
 use crate::keymap::bindings;
+use beekumi_core::config::{Pane, Workspace};
+use beekumi_core::paths::{home_dir, resolve_user_path};
+use beekumi_core::shortcuts::Binding;
+use beekumi_core::types::{
+    AutoSwitchMode, ShortcutId, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN,
+};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_core::config::{Pane, Workspace};
-use wraithgrid_core::paths::{home_dir, resolve_user_path};
-use wraithgrid_core::shortcuts::Binding;
-use wraithgrid_core::types::{
-    AutoSwitchMode, ShortcutId, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN,
-};
 
 use super::icons::{glyph, hex, svg_image, z, Glyph};
 use super::menu::MenuItem;
@@ -161,7 +161,7 @@ pub(super) enum Act {
     Settings,
     /// Mods, MCP servers, Keyboard shortcuts.
     Util(UtilAct),
-    /// The Wraithgrid account's rows (`account.rs`).
+    /// The Beekumi account's rows (`account.rs`).
     Cloud(super::account::CloudAct),
 }
 
@@ -563,7 +563,7 @@ pub(super) fn chord(parts: &[&str]) -> String {
 
 /// A rebindable shortcut as its keys.
 pub(super) fn binding_hint(b: &Binding) -> String {
-    wraithgrid_core::shortcuts::binding_hint(b, cfg!(target_os = "macos"))
+    beekumi_core::shortcuts::binding_hint(b, cfg!(target_os = "macos"))
 }
 
 // ---- Small pure helpers -----------------------------------------------------------------
@@ -805,7 +805,7 @@ impl Shell {
     /// are 32px with 7px corners, the hover fill 8% and the current row 11% of the text.
     pub(super) fn side_lane(&self, cx: &App) -> bool {
         let prefs = &self.config().settings.prefs;
-        crate::theme::lane_layout(wraithgrid_core::prefs::text(prefs, "chatLayout"), cx)
+        crate::theme::lane_layout(beekumi_core::prefs::text(prefs, "chatLayout"), cx)
     }
 
     /// Back to the panes (`setView('grid')`).
@@ -828,7 +828,7 @@ impl Shell {
             self.running.view = None;
         }
         self.places_tick(cx);
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let busy: Vec<String> = self
             .config()
             .workspaces
@@ -1738,7 +1738,7 @@ impl Shell {
         let label = current
             .as_ref()
             .map_or(t!("No account").to_string(), |a| a.name.clone());
-        // Signed in: the Wraithgrid account, its name and plan (`account.rs`).
+        // Signed in: the Beekumi account's name (`account.rs`).
         let me = self.cloud_footer();
         let me_avatar = self.cloud_avatar(22., cx);
         let open = self
@@ -1751,7 +1751,7 @@ impl Shell {
             self.menu_list(t!("Accounts"), items, Some(312.), window, cx)
         });
         let tip = match &me {
-            Some((name, plan)) => t!("{name}, {plan}. Account menu", name = name, plan = plan),
+            Some(name) => t!("{name}. Account menu", name = name),
             None => t!("New chats use {label}", label = label),
         };
         div()
@@ -1935,7 +1935,7 @@ impl Shell {
             let hint = |id: ShortcutId| {
                 keys.iter()
                     .find(|(i, _)| *i == id)
-                    .map(|(_, b)| wraithgrid_core::shortcuts::binding_hint(b, crate::keymap::MAC))
+                    .map(|(_, b)| beekumi_core::shortcuts::binding_hint(b, crate::keymap::MAC))
                     .unwrap_or_default()
             };
             let down = crate::icons::named("ArrowDown", z(14.), p.mu);
@@ -2191,7 +2191,7 @@ impl Shell {
         out
     }
 
-    /// The footer's account menu open (`WRAITHGRID_OPEN=account-menu`, for screenshots).
+    /// The footer's account menu open (`BEEKUMI_OPEN=account-menu`, for screenshots).
     pub(super) fn open_account_menu(&mut self, cx: &mut Context<Self>) {
         self.close_menus(cx);
         self.sidebar.menu = Some(Menu {
@@ -2831,7 +2831,7 @@ mod tests {
         if !cfg!(target_os = "macos") {
             assert_eq!(
                 binding_hint(&Binding {
-                    modifier: Some(wraithgrid_core::shortcuts::Modifier::Mod),
+                    modifier: Some(beekumi_core::shortcuts::Modifier::Mod),
                     shift: true,
                     alt: false,
                     code: "KeyN".into()

@@ -1,5 +1,5 @@
 //! The Running page (2.16, `RunningView.tsx`, `RunPeek.tsx`, `lib/running.ts`,
-//! `styles/running.css`): everything Wraithgrid keeps running (chat CLIs, side chats,
+//! `styles/running.css`): everything Beekumi keeps running (chat CLIs, side chats,
 //! terminals, dev servers), one plain row each with what, where, since when and Stop; Stop
 //! idle and Stop all at the top. A row opens a viewer on this page showing what runs there;
 //! only its Open button leaves the page. Rows are split by hairlines; a state is a word in its
@@ -9,17 +9,17 @@
 //! (`shell/running.rs`) gathers what runs, does the stops and fills the viewer.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{mark, t, tn, tr};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use wraithgrid_i18n::{mark, t, tn, tr};
 
+use beekumi_core::config::{drawer_owner, Config, Pane, Workspace};
+use beekumi_core::types::PaneView;
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_core::config::{drawer_owner, Config, Pane, Workspace};
-use wraithgrid_core::types::PaneView;
 
 use crate::a11y::A11y as _;
 use crate::page::Btn;
@@ -262,7 +262,7 @@ pub fn running_groups(input: &RunningInput) -> RunGroups {
     let mut g = RunGroups::default();
 
     for chat in &input.chats {
-        let owner = wraithgrid_core::config::pane_owner(&chat.pane_id);
+        let owner = beekumi_core::config::pane_owner(&chat.pane_id);
         let found = pane_by_id.get(owner).copied();
         // The pane shows this chat only while it is a chat.
         let shown = found.is_some_and(|(p, _)| (input.view_of)(p) == PaneView::Chat);
@@ -561,7 +561,7 @@ where
     if a.date_naive() == b.date_naive() {
         t!("since {when}", when = a.format("%H:%M"))
     } else {
-        t!("since {when}", when = wraithgrid_i18n::day(&a))
+        t!("since {when}", when = beekumi_i18n::day(&a))
     }
 }
 
@@ -1594,7 +1594,7 @@ impl Render for RunningView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_markdown(cx);
         let p = pal(cx);
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let rows = self.groups.all();
         let idle = self.groups.idle();
         let narrow = self.width.get() < NARROW_PX;
@@ -1706,7 +1706,7 @@ impl Render for RunningView {
                                             .line_height(relative(1.5))
                                             .text_color(p.fa)
                                             .child(
-                                                t!("Chats, terminals and dev servers Wraithgrid keeps running in the background."),
+                                                t!("Chats, terminals and dev servers Beekumi keeps running in the background."),
                                             ),
                                     ),
                             )
@@ -1811,7 +1811,7 @@ mod tests {
     use core::prelude::v1::test;
 
     fn config() -> Config {
-        use wraithgrid_core::config::{default_config, default_workspace, Account, ProjectAction};
+        use beekumi_core::config::{default_config, default_workspace, Account, ProjectAction};
         let pane = |id: &str, title: &str, shell: bool, view: PaneView| {
             let mut p = crate::chat_places::tests::pane(id);
             p.title = title.into();
@@ -1824,7 +1824,7 @@ mod tests {
         c.accounts = vec![Account {
             id: "a1".into(),
             name: "work".into(),
-            cli: wraithgrid_core::agent_cli::AgentCli::Claude,
+            cli: beekumi_core::agent_cli::AgentCli::Claude,
             config_dir: "~/.wg/work".into(),
             color: "#7c5cff".into(),
             signed_in: true,

@@ -1,10 +1,10 @@
 //! Which chat may use which apps (#289). Kept in memory only: access ends with the chat, with
-//! the conversation in it, with a switch to another account or CLI, and with Wraithgrid.
+//! the conversation in it, with a switch to another account or CLI, and with Beekumi.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use wraithgrid_core::config::{Config, Pane};
+use beekumi_core::config::{Config, Pane};
 
 use crate::policy::App;
 
@@ -164,8 +164,8 @@ impl Grants {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use beekumi_core::config::{parse_config, CONFIG_VERSION};
     use serde_json::json;
-    use wraithgrid_core::config::{parse_config, CONFIG_VERSION};
 
     fn app(name: &str) -> App {
         App {
@@ -219,10 +219,10 @@ mod tests {
         let mut next = old.clone();
         next.id = "p-new".into();
         next.account_id = Some("codex".into());
-        wraithgrid_core::chats::carry_id(&mut old, &mut next);
+        beekumi_core::chats::carry_id(&mut old, &mut next);
         c.workspaces[0].panes[0] = next;
         assert_eq!(g.keep(&c), ["p-1"]);
-        let now = wraithgrid_core::agent_tools::access::caller(&c, "p-1").unwrap();
+        let now = beekumi_core::agent_tools::access::caller(&c, "p-1").unwrap();
         assert!(!g.of(&Who::of(now.pane)).allows(&app("gedit")));
 
         // Also when no change of the config was seen in between.

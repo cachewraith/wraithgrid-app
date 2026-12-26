@@ -144,7 +144,7 @@ impl X11 {
                 .iter()
                 .any(|f| f.depth == r.depth && f.bits_per_pixel == 32);
             if !four || !matches!(r.depth, 24 | 32) || r.data.len() < ww * rows * 4 {
-                return Err("The window's picture has a format Wraithgrid can't read.".into());
+                return Err("The window's picture has a format Beekumi can't read.".into());
             }
             let msb = setup.image_byte_order == xproto::ImageOrder::MSB_FIRST;
             rgb.extend(
@@ -171,4 +171,4 @@ impl X11 {
 }
 
 /// The sign's own name (`watch`).
-const SIGN: &str = "Wraithgrid computer use";
+const SIGN: &str = "Beekumi computer use";

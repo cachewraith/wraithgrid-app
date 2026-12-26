@@ -1,10 +1,10 @@
 //! Settings → Advanced → Machines (`MachinesRow` in SettingsView.tsx, H5): the computers a
 //! project's panes can run on over ssh. Add (an ssh host from `~/.ssh/config` or user@host,
-//! and a name), Test (connects, starting Wraithgrid's host there if needed) and Remove.
+//! and a name), Test (connects, starting Beekumi's host there if needed) and Remove.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::collections::HashMap;
-use wraithgrid_i18n::t;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
@@ -12,8 +12,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::a11y::A11y as _;
-use wraithgrid_core::config::{is_ssh_host, Machine};
-use wraithgrid_core::ids::new_id;
+use beekumi_core::config::{is_ssh_host, Machine};
+use beekumi_core::ids::new_id;
 
 pub enum MachinesEvent {
     Add(Machine),
@@ -50,9 +50,9 @@ impl MachinesRow {
         cx.spawn(async move |this, cx| {
             let hosts = cx
                 .background_spawn(async {
-                    let home = wraithgrid_core::paths::home_dir();
+                    let home = beekumi_core::paths::home_dir();
                     std::fs::read_to_string(home.join(".ssh").join("config"))
-                        .map(|t| wraithgrid_remote::ssh_config_hosts(&t))
+                        .map(|t| beekumi_remote::ssh_config_hosts(&t))
                         .unwrap_or_default()
                 })
                 .await;

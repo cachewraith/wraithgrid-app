@@ -2,6 +2,7 @@
 //! crash ends the instance, not the thread; the next message starts a fresh one. Three crashes
 //! in five minutes and it is turned off.
 
+use beekumi_i18n::t;
 use std::collections::VecDeque;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,7 +10,6 @@ use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::t;
 
 use serde_json::{json, Value};
 
@@ -230,9 +230,7 @@ impl Worker {
                 Ok(())
             }
             Ok(Err(e)) => Err(e),
-            Err(_) => Err(Stopped::Crashed(
-                "Wraithgrid failed while running it".into(),
-            )),
+            Err(_) => Err(Stopped::Crashed("Beekumi failed while running it".into())),
         }
     }
 }

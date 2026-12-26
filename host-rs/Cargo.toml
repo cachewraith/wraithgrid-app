@@ -1,13 +1,13 @@
 [package]
-name = "wraithgrid-host"
+name = "beekumi-host"
 version = "0.1.0"
 edition = "2021"
-description = "Wraithgrid's background pty host (ADR 0004)"
+description = "Beekumi's background pty host (ADR 0004)"
 license = "MIT"
 publish = false
 
 [[bin]]
-name = "wraithgrid-host"
+name = "beekumi-host"
 path = "src/main.rs"
 
 [dependencies]

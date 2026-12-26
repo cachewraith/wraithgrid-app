@@ -1,6 +1,6 @@
 //! The host's core, as `src/host/server.ts`: owns every pane process and its screen and serves
 //! any number of clients. A client sees a pane's output only after it created or attached it.
-//! `wraithgrid` commands (role `cli`) may read, type into and wait on panes, and ask the window
+//! `beekumi` commands (role `cli`) may read, type into and wait on panes, and ask the window
 //! for new ones, only while the GUI has command-line access turned on.
 
 use std::collections::{HashMap, HashSet};
@@ -37,9 +37,8 @@ const CLI_FRAMES: [&str; 10] = [
     "hello", "list", "read", "wait", "write", "gui", "shutdown", "attach", "resize", "ask",
 ];
 const TOOL_FRAMES: [&str; 2] = ["hello", "ask"];
-const GUI_ONLY: &str = "Only the Wraithgrid window may do that.";
-const CLI_OFF: &str =
-    "Command-line access is off. Turn it on in Wraithgrid: Settings → Command line.";
+const GUI_ONLY: &str = "Only the Beekumi window may do that.";
+const CLI_OFF: &str = "Command-line access is off. Turn it on in Beekumi: Settings → Command line.";
 
 pub struct Config {
     pub token: String,
@@ -319,7 +318,7 @@ impl Host {
             .collect();
         for k in gone {
             if let Some(r) = s.relays.remove(&k) {
-                let _ = r.done.send(protocol::err("The Wraithgrid window closed."));
+                let _ = r.done.send(protocol::err("The Beekumi window closed."));
             }
         }
         drop(s);
@@ -506,7 +505,7 @@ impl Host {
     async fn request(self: Arc<Self>, client: u64, f: ClientFrame) -> Option<Value> {
         match f {
             ClientFrame::Spawn { .. } => Some(protocol::err(
-                "Remote panes are started through wraithgrid host-stdio.",
+                "Remote panes are started through beekumi host-stdio.",
             )),
             ClientFrame::Create { id: _, req } => {
                 let old = {
@@ -693,9 +692,7 @@ impl Host {
                         .map(|(k, _)| *k)
                         .max();
                     let Some(gui) = gui else {
-                        return Some(protocol::err(
-                            "Wraithgrid is not open. Start it to add panes.",
-                        ));
+                        return Some(protocol::err("Beekumi is not open. Start it to add panes."));
                     };
                     s.next_relay += 1;
                     let rid = s.next_relay;
@@ -707,10 +704,10 @@ impl Host {
                 };
                 match tokio::time::timeout(GUI_TIMEOUT, rx).await {
                     Ok(Ok(reply)) => Some(reply),
-                    Ok(Err(_)) => Some(protocol::err("The Wraithgrid window closed.")),
+                    Ok(Err(_)) => Some(protocol::err("The Beekumi window closed.")),
                     Err(_) => {
                         self.lock().relays.remove(&rid);
-                        Some(protocol::err("The Wraithgrid window did not answer."))
+                        Some(protocol::err("The Beekumi window did not answer."))
                     }
                 }
             }
@@ -755,7 +752,7 @@ impl Host {
                 .map(|(k, _)| *k)
                 .max();
             let Some(gui) = gui else {
-                return protocol::err("Wraithgrid is not open.");
+                return protocol::err("Beekumi is not open.");
             };
             s.next_relay += 1;
             let rid = s.next_relay;
@@ -767,10 +764,10 @@ impl Host {
         };
         match tokio::time::timeout(ASK_TIMEOUT, rx).await {
             Ok(Ok(reply)) => reply,
-            Ok(Err(_)) => protocol::err("The Wraithgrid window closed."),
+            Ok(Err(_)) => protocol::err("The Beekumi window closed."),
             Err(_) => {
                 self.lock().relays.remove(&rid);
-                protocol::err("The Wraithgrid window did not answer.")
+                protocol::err("The Beekumi window did not answer.")
             }
         }
     }

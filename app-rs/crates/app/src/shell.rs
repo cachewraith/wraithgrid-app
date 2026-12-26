@@ -4,13 +4,13 @@
 //! after, in the same file and shape the Electron app uses.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{t, tr};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
-use wraithgrid_i18n::{t, tr};
 
 use futures::StreamExt as _;
 use gpui_kit::component::ActiveTheme as _;
@@ -19,17 +19,18 @@ use gpui_kit::*;
 
 use crate::a11y::A11y as _;
 use crate::keymap::{bindings, entries};
-use wraithgrid_core::agent_cli::AgentCli;
-use wraithgrid_core::config::{Config, LayoutNode, Pane};
-use wraithgrid_core::ids::new_id;
-use wraithgrid_core::layout::{open_tab, pane_ids, remove_pane, set_sizes_at, shown_layout};
-use wraithgrid_core::pane_env::Os;
-use wraithgrid_core::paths::{base_name, home_dir};
-use wraithgrid_core::platform::{detect_desktop, Chrome};
-use wraithgrid_core::shortcuts::{match_shortcut, Action, Context as KeyContext, Direction, Press};
-use wraithgrid_core::spawn::{resolve_spawn_with, ResolveContext, SpawnSpec};
-use wraithgrid_core::types::{step_zoom, CloseMode, PaneView, ShortcutId, SplitDir};
-use wraithgrid_core::update;
+use beekumi_core::agent_cli::AgentCli;
+use beekumi_core::agent_tools::{OLD_PANE_VAR, PANE_VAR};
+use beekumi_core::config::{Config, LayoutNode, Pane};
+use beekumi_core::ids::new_id;
+use beekumi_core::layout::{open_tab, pane_ids, remove_pane, set_sizes_at, shown_layout};
+use beekumi_core::pane_env::Os;
+use beekumi_core::paths::{base_name, home_dir};
+use beekumi_core::platform::{detect_desktop, Chrome};
+use beekumi_core::shortcuts::{match_shortcut, Action, Context as KeyContext, Direction, Press};
+use beekumi_core::spawn::{resolve_spawn_with, ResolveContext, SpawnSpec};
+use beekumi_core::types::{step_zoom, CloseMode, PaneView, ShortcutId, SplitDir};
+use beekumi_core::update;
 
 use crate::accounts_view::{AccountsEvent, AccountsView};
 use crate::changes::ChangesPanel;
@@ -58,6 +59,7 @@ mod agent_tools;
 mod alerts;
 mod app_state;
 mod areas;
+mod as_cli;
 mod auto_switch;
 mod bench;
 pub mod bots;
@@ -137,7 +139,7 @@ const SAVE_DELAY: Duration = Duration::from_millis(300);
 /// which every window's shell shares and derefs to (ADR 0011).
 pub struct Shell {
     app: AppState,
-    /// This window's record in the config (`wraithgrid_core::windows`).
+    /// This window's record in the config (`beekumi_core::windows`).
     id: String,
     _place_task: Option<Task<()>>,
     /// How far from its saved place it came up; None until that is known.
@@ -147,8 +149,8 @@ pub struct Shell {
     conf: Rc<Config>,
     gate: Option<Entity<crate::auth_gate::AuthGate>>,
     chrome: Chrome,
-    /// macOS: our three dots or AppKit's traffic lights (`WRAITHGRID_MAC_LIGHTS`, #217).
-    mac_lights: wraithgrid_core::window_buttons::MacLights,
+    /// macOS: our three dots or AppKit's traffic lights (`BEEKUMI_MAC_LIGHTS`, #217).
+    mac_lights: beekumi_core::window_buttons::MacLights,
     /// The window's own focus: holds the keys when no pane or screen has them, so shortcuts
     /// and Esc still reach the shell.
     focus: Option<FocusHandle>,
@@ -238,16 +240,16 @@ impl Shell {
         let mut chrome = detect_desktop(Os::current(), |k| std::env::var(k).ok()).chrome;
         // Debug builds: the macOS title strip and dots, to look at them headless (#217).
         #[cfg(debug_assertions)]
-        if std::env::var("WRAITHGRID_CHROME").as_deref() == Ok("mac") {
+        if std::env::var("BEEKUMI_CHROME").as_deref() == Ok("mac") {
             chrome = Chrome::Mac;
         }
-        let mac_lights = wraithgrid_core::window_buttons::MacLights::from_env(
-            std::env::var(wraithgrid_core::window_buttons::MAC_LIGHTS_ENV)
+        let mac_lights = beekumi_core::window_buttons::MacLights::from_env(
+            std::env::var(beekumi_core::window_buttons::MAC_LIGHTS_ENV)
                 .ok()
                 .as_deref(),
         );
         let mut conf = app.store.read().get().clone();
-        wraithgrid_core::windows::seen_from(&mut conf, id);
+        beekumi_core::windows::seen_from(&mut conf, id);
         let conf = Rc::new(conf);
         Shell {
             app,
@@ -319,7 +321,7 @@ impl Shell {
             // Back to the front: the live checks, if the last ones are old enough (#224).
             if this.window_active && !was {
                 this.app.used(&cx.entity());
-                this.live_round(wraithgrid_core::live::Trigger::Focus, cx);
+                this.live_round(beekumi_core::live::Trigger::Focus, cx);
             }
         })
         .detach();
@@ -347,15 +349,14 @@ impl Shell {
                 .timer(Duration::from_secs(20))
                 .await;
             let Ok(choice) = this.update(cx, |this, _| {
-                wraithgrid_core::prefs::text(&this.config().settings.prefs, "voiceUnload")
-                    .to_string()
+                beekumi_core::prefs::text(&this.config().settings.prefs, "voiceUnload").to_string()
             }) else {
                 break;
             };
             let hub = cx.update(crate::voice::hub);
             cx.background_spawn(async move {
                 if hub.unload_if_idle(&choice) {
-                    eprintln!("wraithgrid: voice: freed the idle speech model");
+                    eprintln!("beekumi: voice: freed the idle speech model");
                 }
             })
             .await;
@@ -468,7 +469,7 @@ impl Shell {
     /// notification "title · pane · project" unless pane notifications are off or the pane is
     /// in view (2.16's `paneNotice`).
     fn pane_notice(&mut self, pty_id: &str, title: &str, body: &str, cx: &mut Context<Self>) {
-        let pane_id = wraithgrid_core::config::drawer_owner(pty_id);
+        let pane_id = beekumi_core::config::drawer_owner(pty_id);
         let c = self.config();
         let found = c
             .workspaces
@@ -561,9 +562,7 @@ impl Shell {
     /// is made to the store as it is now, so what another window wrote stays.
     fn update(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Config)) {
         let id = self.id.clone();
-        self.update_windows(cx, |c| {
-            wraithgrid_core::windows::change_from(c, &id, change)
-        });
+        self.update_windows(cx, |c| beekumi_core::windows::change_from(c, &id, change));
     }
 
     /// The same on the config as it is saved: for what windows show (`windows.rs`).
@@ -599,7 +598,7 @@ impl Shell {
     /// made elsewhere (zoom, pins, another window) shows there.
     fn config_changed(&mut self, cx: &mut Context<Self>) {
         let mut config = self.store.read().get().clone();
-        wraithgrid_core::windows::seen_from(&mut config, &self.id);
+        beekumi_core::windows::seen_from(&mut config, &self.id);
         self.conf = Rc::new(config);
         // A pane that went to another window, or closed there, leaves this one's screen.
         if (self.zoomed.as_ref())
@@ -662,7 +661,7 @@ impl Shell {
         let home = home_dir();
         let cli = account.map_or(AgentCli::Claude, |a| a.cli);
         let mut pane_env =
-            wraithgrid_core::pane_env::build_pane_env(wraithgrid_core::pane_env::PaneEnvInput {
+            beekumi_core::pane_env::build_pane_env(beekumi_core::pane_env::PaneEnvInput {
                 base: &env,
                 shell: false,
                 cli,
@@ -671,21 +670,23 @@ impl Shell {
                 mod_dirs: &config.settings.mod_dirs,
                 os: Os::current(),
             });
-        let shown = wraithgrid_core::chats::shown_id(&config, pane);
+        let shown = beekumi_core::chats::shown_id(&config, pane);
         // A running team's coordinator, and nobody else, may hand out its tasks (#282).
-        pane_env.remove(wraithgrid_core::agent_tools::team::TEAM_ENV);
+        pane_env.remove(beekumi_core::agent_tools::team::TEAM_ENV);
         if let Some(key) = self.teams.write().hand_key(&shown) {
-            pane_env.insert(wraithgrid_core::agent_tools::team::TEAM_ENV.into(), key);
+            pane_env.insert(beekumi_core::agent_tools::team::TEAM_ENV.into(), key);
         }
-        pane_env.insert("WRAITHGRID_PANE".into(), shown);
+        for var in [PANE_VAR, OLD_PANE_VAR] {
+            pane_env.insert(var.into(), shown.clone());
+        }
         crate::runtime::keep_cli_paths(&config);
         let setup = ChatSetup {
             host: self.host.clone(),
             cli: cli.as_str().into(),
-            cwd: wraithgrid_core::paths::resolve_user_path(&pane.cwd, &home),
+            cwd: beekumi_core::paths::resolve_user_path(&pane.cwd, &home),
             env: pane_env,
             config_dir: account
-                .map(|a| wraithgrid_core::paths::resolve_user_path(&a.config_dir, &home)),
+                .map(|a| beekumi_core::paths::resolve_user_path(&a.config_dir, &home)),
             session_id: pane.chat_session_id.clone(),
             model: pane.model.clone(),
             effort: pane.effort.map(|e| e.as_str().to_string()),
@@ -703,7 +704,7 @@ impl Shell {
         if let Some(account) = account {
             crate::mods_glue::sync_before_start(&config, &account.id);
         }
-        let views_dir = wraithgrid_core::paths::current_user_data_dir().join("chats");
+        let views_dir = beekumi_core::paths::current_user_data_dir().join("chats");
         let pane_id = pane.id.clone();
         let view = cx.new(|cx| ChatView::new(pane_id.clone(), setup, views_dir, window, cx));
         if *self.leaving.read() {
@@ -712,7 +713,7 @@ impl Shell {
         }
         self.subscribe_chat(&view, pane_id.clone(), window, cx);
         self.chats.insert(pane.id.clone(), view.clone());
-        let ctx = self.first_ctx(&pane_id, wraithgrid_usage::now_ms());
+        let ctx = self.first_ctx(&pane_id, beekumi_usage::now_ms());
         view.update(cx, |v, cx| v.set_first_ctx(ctx, cx));
         self.show_task_link(&pane.id, cx);
         self.show_computer_line(&pane.id, cx);
@@ -767,7 +768,7 @@ impl Shell {
                     let from = this.chat_states.insert(pane_id.clone(), *status);
                     if from != Some(*status) {
                         this.chat_status_alert(&pane_id, from, *status, cx);
-                        if *status == wraithgrid_chat::ChatStatus::Idle {
+                        if *status == beekumi_chat::ChatStatus::Idle {
                             this.computer_idle(&pane_id, cx);
                         }
                     }
@@ -785,12 +786,11 @@ impl Shell {
                     let id = pane_id.clone();
                     let model = model
                         .clone()
-                        .filter(|m| wraithgrid_core::config::is_chat_model(m));
+                        .filter(|m| beekumi_core::config::is_chat_model(m));
                     let effort = effort
                         .as_deref()
-                        .and_then(wraithgrid_core::types::ChatEffort::parse);
-                    let mode =
-                        mode.and_then(|m| wraithgrid_core::types::ChatMode::parse(m.as_str()));
+                        .and_then(beekumi_core::types::ChatEffort::parse);
+                    let mode = mode.and_then(|m| beekumi_core::types::ChatMode::parse(m.as_str()));
                     this.update(cx, |c| {
                         for p in c
                             .workspaces
@@ -944,6 +944,7 @@ impl Shell {
                     account,
                     cwd,
                     args,
+                    chat,
                     worktree_panes,
                 } = event
                 {
@@ -955,7 +956,7 @@ impl Shell {
                         this.config().settings.default_account_id.as_ref() != Some(*id)
                     }) {
                         this.update(cx, |c| {
-                            wraithgrid_core::accounts::remember_last_account(c, id);
+                            beekumi_core::accounts::remember_last_account(c, id);
                         });
                     }
                     let shell = account.is_none();
@@ -965,7 +966,7 @@ impl Shell {
                         cwd.clone(),
                         args.clone(),
                         shell,
-                        true,
+                        *chat,
                         cx,
                     );
                     this.focused = Some(id);
@@ -1095,9 +1096,9 @@ impl Shell {
                     PaletteCommand::SetTheme { dark } => {
                         this.update(cx, |c| {
                             c.settings.theme = if dark {
-                                wraithgrid_core::types::ThemePreference::Dark
+                                beekumi_core::types::ThemePreference::Dark
                             } else {
-                                wraithgrid_core::types::ThemePreference::Light
+                                beekumi_core::types::ThemePreference::Light
                             }
                         });
                         let resolved =
@@ -1105,7 +1106,8 @@ impl Shell {
                         crate::theme::apply(&resolved, Some(window), cx);
                     }
                     PaletteCommand::NewPaneAs { account, cwd } => {
-                        let id = this.add_pane(None, Some(account), cwd, vec![], false, true, cx);
+                        let chat = this.config().new_as_chat();
+                        let id = this.add_pane(None, Some(account), cwd, vec![], false, chat, cx);
                         this.focused = Some(id);
                     }
                     PaletteCommand::Race => {
@@ -1174,23 +1176,23 @@ impl Shell {
         cx.notify();
     }
 
-    /// Debug builds only: `WRAITHGRID_OPEN=new-pane|palette` opens an overlay at start, so
+    /// Debug builds only: `BEEKUMI_OPEN=new-pane|palette` opens an overlay at start, so
     /// screenshots of it can be taken without driving the keyboard.
     pub fn open_from_env(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !cfg!(debug_assertions) {
             return;
         }
-        // `WRAITHGRID_SEND=<text>` sends a message in the first chat pane once it is drawn.
-        if let Ok(text) = std::env::var("WRAITHGRID_SEND") {
+        // `BEEKUMI_SEND=<text>` sends a message in the first chat pane once it is drawn.
+        if let Ok(text) = std::env::var("BEEKUMI_SEND") {
             cx.on_next_frame(window, move |this, window, cx| {
                 if let Some(chat) = this.chats.values().into_iter().next() {
                     chat.update(cx, |c, cx| c.send_text(&text, window, cx));
                 }
             });
         }
-        // `WRAITHGRID_ATTACH=<path>[:<path>…]` (debug builds) attaches files to the first chat's
+        // `BEEKUMI_ATTACH=<path>[:<path>…]` (debug builds) attaches files to the first chat's
         // box as a drop does: images as images, the rest as paths.
-        if let Some(paths) = std::env::var("WRAITHGRID_ATTACH")
+        if let Some(paths) = std::env::var("BEEKUMI_ATTACH")
             .ok()
             .filter(|_| cfg!(debug_assertions))
         {
@@ -1201,8 +1203,8 @@ impl Shell {
                 }
             });
         }
-        // `WRAITHGRID_TYPE=<text>` types into the first chat's box a moment after start.
-        if let Ok(text) = std::env::var("WRAITHGRID_TYPE") {
+        // `BEEKUMI_TYPE=<text>` types into the first chat's box a moment after start.
+        if let Ok(text) = std::env::var("BEEKUMI_TYPE") {
             cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(Duration::from_secs(3)).await;
                 let _ = this.update_in(cx, |this, window, cx| {
@@ -1213,7 +1215,7 @@ impl Shell {
             })
             .detach();
         }
-        match std::env::var("WRAITHGRID_OPEN").as_deref() {
+        match std::env::var("BEEKUMI_OPEN").as_deref() {
             Ok("new-pane") => self.open_new_pane(window, cx),
             // Once the chats are up and one is focused, as a real Ctrl+K would find them.
             Ok("palette") => cx
@@ -1360,7 +1362,7 @@ impl Shell {
                     let config = this.config().clone();
                     let s = &config.settings;
                     this.host.set_cli_access(s.cli_access);
-                    let look = |s: &wraithgrid_core::config::Settings| {
+                    let look = |s: &beekumi_core::config::Settings| {
                         (
                             s.theme,
                             s.theme_dark.clone(),
@@ -1587,11 +1589,11 @@ impl Shell {
             return Err(t!("A project named {name} exists.", name = name));
         }
         if self.config().workspaces.len() >= 32 {
-            return Err(t!("Wraithgrid holds up to 32 projects.").into());
+            return Err(t!("Beekumi holds up to 32 projects.").into());
         }
         let account = account.filter(|id| self.config().account(id).is_some());
         let folder: String = folder.trim().chars().take(4096).collect();
-        let ws = wraithgrid_core::config::Workspace {
+        let ws = beekumi_core::config::Workspace {
             id: new_id("ws"),
             name,
             folder: folder.clone(),
@@ -1599,11 +1601,11 @@ impl Shell {
             // Settings → Project order → Created (#212).
             extra: [(
                 "createdAt".to_string(),
-                serde_json::json!(wraithgrid_usage::now_ms()),
+                serde_json::json!(beekumi_usage::now_ms()),
             )]
             .into_iter()
             .collect(),
-            ..wraithgrid_core::config::default_workspace()
+            ..beekumi_core::config::default_workspace()
         };
         let id = ws.id.clone();
         self.update(cx, |c| {
@@ -1612,7 +1614,8 @@ impl Shell {
         });
         let first = match (start_chat, folder.is_empty(), account) {
             (true, false, Some(account)) => {
-                Some(self.add_pane(None, Some(account), folder, vec![], false, true, cx))
+                let chat = self.config().new_as_chat();
+                Some(self.add_pane(None, Some(account), folder, vec![], false, chat, cx))
             }
             _ => None,
         };
@@ -1680,7 +1683,7 @@ impl Shell {
                             None => None,
                             Some(a) => {
                                 let cli = a.cli.as_str().to_string();
-                                match wraithgrid_core::accounts::deletable_config_dir(
+                                match beekumi_core::accounts::deletable_config_dir(
                                     &next,
                                     &a.config_dir,
                                     &home,
@@ -1696,7 +1699,7 @@ impl Shell {
                             }
                         };
                         // Panes first: a running agent must not keep writing into its account.
-                        for pane in wraithgrid_core::accounts::remove_account(&mut next, id) {
+                        for pane in beekumi_core::accounts::remove_account(&mut next, id) {
                             this.close_pane(pane.clone(), cx);
                             for w in &mut next.workspaces {
                                 w.panes.retain(|p| p.id != pane);
@@ -1711,7 +1714,7 @@ impl Shell {
                         // The shared links out first, so the delete can never reach through
                         // them; then the folder, off the main thread; the account goes once
                         // it is gone.
-                        wraithgrid_mods::shared_config::SharedBrains::new(home.clone())
+                        beekumi_mods::shared_config::SharedBrains::new(home.clone())
                             .unshare(&cli, &real.to_string_lossy());
                         let task = cx.background_spawn(async move {
                             std::fs::remove_dir_all(&real).map_err(|e| e.to_string())
@@ -1724,8 +1727,7 @@ impl Shell {
                                     // On the config of now: any window may have changed it.
                                     let mut opened = vec![];
                                     this.update(cx, |c| {
-                                        opened =
-                                            wraithgrid_core::accounts::remove_account(c, &gone);
+                                        opened = beekumi_core::accounts::remove_account(c, &gone);
                                     });
                                     for pane in opened {
                                         this.close_pane(pane, cx);
@@ -1868,9 +1870,8 @@ impl Shell {
         let usage = self.usage.clone();
         let this = self.lead();
         self._usage_task.set(Some(cx.spawn(async move |_, cx| {
-            let mut poller = wraithgrid_usage::poll::UsagePoller::new(
-                wraithgrid_usage::poll::UsagePollDeps::live(),
-            );
+            let mut poller =
+                beekumi_usage::poll::UsagePoller::new(beekumi_usage::poll::UsagePollDeps::live());
             {
                 let usage = usage.clone();
                 let limits = cx
@@ -1896,12 +1897,12 @@ impl Shell {
                     this.config()
                         .accounts
                         .iter()
-                        .map(|a| wraithgrid_usage::UsageAccount {
+                        .map(|a| beekumi_usage::UsageAccount {
                             id: a.id.clone(),
                             name: a.name.clone(),
                             cli: a.cli.as_str().into(),
                             signed_in: a.signed_in,
-                            config_dir: wraithgrid_core::paths::resolve_user_path(
+                            config_dir: beekumi_core::paths::resolve_user_path(
                                 &a.config_dir,
                                 &home,
                             ),
@@ -1934,9 +1935,7 @@ impl Shell {
                     cx.notify();
                 });
                 cx.background_executor()
-                    .timer(Duration::from_millis(
-                        wraithgrid_usage::poll::POLL_MS as u64,
-                    ))
+                    .timer(Duration::from_millis(beekumi_usage::poll::POLL_MS as u64))
                     .await;
             }
         })));
@@ -1960,7 +1959,7 @@ impl Shell {
                         .iter()
                         .filter(|a| a.signed_in)
                         .filter_map(|a| {
-                            let flow = wraithgrid_core::login::login_flow(a.cli)?;
+                            let flow = beekumi_core::login::login_flow(a.cli)?;
                             let program = if a.cli == AgentCli::Claude {
                                 crate::mods_glue::claude_binary(&c, &env)
                             } else {
@@ -1969,18 +1968,18 @@ impl Shell {
                                     .iter()
                                     .find(|(cli, p)| *cli == a.cli && !p.trim().is_empty())
                                     .map(|(_, p)| {
-                                        wraithgrid_core::paths::resolve_user_path(p.trim(), &home)
+                                        beekumi_core::paths::resolve_user_path(p.trim(), &home)
                                     })
                                     .or_else(|| {
-                                        wraithgrid_core::platform::find_on_path(
+                                        beekumi_core::platform::find_on_path(
                                             a.cli.spec().bin,
                                             |k| env.get(k).cloned(),
                                             Os::current(),
                                         )
                                     })
                             }?;
-                            let pane_env = wraithgrid_core::pane_env::build_pane_env(
-                                wraithgrid_core::pane_env::PaneEnvInput {
+                            let pane_env = beekumi_core::pane_env::build_pane_env(
+                                beekumi_core::pane_env::PaneEnvInput {
                                     base: &env,
                                     shell: false,
                                     cli: a.cli,
@@ -1990,7 +1989,7 @@ impl Shell {
                                     os: Os::current(),
                                 },
                             );
-                            let o = wraithgrid_process::background(program)
+                            let o = beekumi_process::background(program)
                                 .args(flow.status)
                                 .current_dir(&home)
                                 .env_clear()
@@ -2021,10 +2020,10 @@ impl Shell {
     /// An account's live use as `5h 34% · wk 12%`, and the worse of the two as a fraction.
     fn limits_label(&self, account_id: &str) -> Option<(String, f64)> {
         let l = self.limits.get(account_id)?;
-        let now = wraithgrid_usage::now_ms();
-        let five = wraithgrid_usage::model::live_window(l.five_hour, now);
-        let week = wraithgrid_usage::model::live_window(l.seven_day, now);
-        let pct = |w: Option<wraithgrid_usage::model::UsageWindow>| {
+        let now = beekumi_usage::now_ms();
+        let five = beekumi_usage::model::live_window(l.five_hour, now);
+        let week = beekumi_usage::model::live_window(l.seven_day, now);
+        let pct = |w: Option<beekumi_usage::model::UsageWindow>| {
             w.map(|w| (w.utilization * 100.0).round() as i64)
         };
         let parts: Vec<String> = [("5h", pct(five)), ("wk", pct(week))]
@@ -2150,7 +2149,7 @@ impl Shell {
             window,
             |this, _, event: &ScheduledEvent, window, cx| {
                 let tz = chrono::Local;
-                let now = wraithgrid_usage::now_ms();
+                let now = beekumi_usage::now_ms();
                 match event {
                     ScheduledEvent::Close => {
                         this.scheduled_view = None;
@@ -2167,7 +2166,7 @@ impl Shell {
                                     w.folder = folder.clone();
                                 }
                             }
-                            wraithgrid_schedule::save_job(
+                            beekumi_schedule::save_job(
                                 &tz,
                                 &mut c.schedules,
                                 (**job).clone(),
@@ -2189,13 +2188,8 @@ impl Shell {
                             .cloned()
                         {
                             let limits = this.job_limits(&job.account_id);
-                            let job = wraithgrid_schedule::set_enabled(
-                                &tz,
-                                job,
-                                *on,
-                                now,
-                                limits.as_ref(),
-                            );
+                            let job =
+                                beekumi_schedule::set_enabled(&tz, job, *on, now, limits.as_ref());
                             this.replace_job(job, cx);
                         }
                     }
@@ -2213,7 +2207,7 @@ impl Shell {
     /// A pane's status as Electron's `PaneStatus` names it (`deriveStatus`): a terminal shown
     /// but not in the host yet is starting; one whose account has not signed in needs login.
     fn pane_status(&self, pane_id: &str) -> Option<&'static str> {
-        use wraithgrid_chat::ChatStatus;
+        use beekumi_chat::ChatStatus;
         if let Some(s) = self.chat_states.get(pane_id) {
             return Some(match s {
                 ChatStatus::Running => "running",
@@ -2327,7 +2321,7 @@ impl Shell {
     /// `checkpointKeepDays` (0 keeps them): over every chat's folder here.
     fn prune_checkpoints(&self) {
         let c = self.config();
-        let days = wraithgrid_core::prefs::number(&c.settings.prefs, "checkpointKeepDays");
+        let days = beekumi_core::prefs::number(&c.settings.prefs, "checkpointKeepDays");
         let home = home_dir();
         let mut dirs: Vec<std::path::PathBuf> = c
             .workspaces
@@ -2335,7 +2329,7 @@ impl Shell {
             .filter(|w| w.machine_id.is_none())
             .flat_map(|w| w.panes.iter().chain(w.history.iter().map(|h| &h.pane)))
             .filter(|p| !p.shell)
-            .map(|p| wraithgrid_core::paths::resolve_user_path(&p.cwd, &home))
+            .map(|p| beekumi_core::paths::resolve_user_path(&p.cwd, &home))
             .collect();
         dirs.sort();
         dirs.dedup();
@@ -2361,7 +2355,7 @@ impl Shell {
             .find(|h| h.pane.id == id)
         {
             crate::chat_view::forget_checkpoints(
-                wraithgrid_core::paths::resolve_user_path(&h.pane.cwd, &home_dir()),
+                beekumi_core::paths::resolve_user_path(&h.pane.cwd, &home_dir()),
                 id.clone(),
             );
         }
@@ -2370,8 +2364,8 @@ impl Shell {
                 w.history.retain(|h| h.pane.id != id);
             }
         });
-        let views = wraithgrid_core::paths::current_user_data_dir().join("chats");
-        let _ = wraithgrid_chat::views::delete_view(&views, pane_id);
+        let views = beekumi_core::paths::current_user_data_dir().join("chats");
+        let _ = beekumi_chat::views::delete_view(&views, pane_id);
         crate::chat_view::delete_draft(&views, pane_id);
     }
 
@@ -2386,7 +2380,7 @@ impl Shell {
             let Ok(folders) = this.update(cx, |this, _| {
                 let c = this.config();
                 // The projects open in any of the windows.
-                let open = |w: &&wraithgrid_core::config::Workspace| {
+                let open = |w: &&beekumi_core::config::Workspace| {
                     w.id == c.active_workspace
                         || c.windows.iter().any(|x| x.active_workspace == w.id)
                 };
@@ -2406,14 +2400,14 @@ impl Shell {
             };
             let heads = cx
                 .background_spawn(async move {
-                    let git = wraithgrid_git::GitCli::default();
+                    let git = beekumi_git::GitCli::default();
                     let home = home_dir();
                     folders
                         .into_iter()
                         .map(|f| {
-                            let status = wraithgrid_git::git_status(
+                            let status = beekumi_git::git_status(
                                 &git,
-                                &wraithgrid_core::paths::resolve_user_path(&f, &home),
+                                &beekumi_core::paths::resolve_user_path(&f, &home),
                             );
                             (f, status)
                         })
@@ -2443,7 +2437,7 @@ impl Shell {
     pub(crate) fn check_updates(&mut self, background: bool, cx: &mut Context<Self>) {
         self.update.set(UpdateState::Checking);
         // The beta channel is chosen in Settings (`prefs.channel`).
-        let beta = wraithgrid_core::prefs::text(&self.config().settings.prefs, "channel") == "beta";
+        let beta = beekumi_core::prefs::text(&self.config().settings.prefs, "channel") == "beta";
         let launch = background
             && crate::sounds::may_notify_update(
                 &crate::sounds::prefs(&self.config().settings.prefs),
@@ -2454,7 +2448,7 @@ impl Shell {
         self._update_task.set(Some(cx.spawn(async move |_, cx| {
             let (result, notice) = cx
                 .background_spawn(async move {
-                    let ua = format!("Wraithgrid/{}", crate::runtime::APP_VERSION);
+                    let ua = format!("Beekumi/{}", crate::runtime::APP_VERSION);
                     let result = update::check(crate::runtime::APP_VERSION, beta, &|url| {
                         update::fetch(url, &ua)
                     });
@@ -2466,7 +2460,7 @@ impl Shell {
                 this.update.set(match result {
                     update::CheckResult::Available { latest, .. } => UpdateState::Available(latest),
                     update::CheckResult::Current { .. } => {
-                        UpdateState::Current(wraithgrid_usage::now_ms())
+                        UpdateState::Current(beekumi_usage::now_ms())
                     }
                     update::CheckResult::Error { error, .. } => UpdateState::Error(error),
                 });
@@ -2507,11 +2501,11 @@ impl Shell {
                     cancel: cancel.clone(),
                 });
                 let (tx, mut rx) = futures::channel::mpsc::unbounded::<update::DownloadProgress>();
-                let dir = std::env::temp_dir().join("wraithgrid-update");
+                let dir = std::env::temp_dir().join("beekumi-update");
                 let job = cx.background_spawn({
                     let release = release.clone();
                     async move {
-                        let ua = format!("Wraithgrid/{}", crate::runtime::APP_VERSION);
+                        let ua = format!("Beekumi/{}", crate::runtime::APP_VERSION);
                         update::fetch_update(
                             &release,
                             kind,
@@ -2574,7 +2568,7 @@ impl Shell {
                             if kind == update::PackageKind::Mac {
                                 let (sh, args) = crate::about_view::install_mac(&file)?;
                                 if let Err(e) = std::process::Command::new(sh).args(args).spawn() {
-                                    eprintln!("[wraithgrid] update: relaunch: {e}");
+                                    eprintln!("[beekumi] update: relaunch: {e}");
                                 }
                                 return Ok(None);
                             }
@@ -2674,7 +2668,7 @@ impl Shell {
     fn record_usage(
         &mut self,
         pane_id: &str,
-        e: &wraithgrid_usage::store::UsageEvent,
+        e: &beekumi_usage::store::UsageEvent,
         cx: &mut Context<Self>,
     ) {
         let mut store = self.usage.lock().unwrap();
@@ -2698,17 +2692,17 @@ impl Shell {
         cx.notify();
     }
 
-    fn usage_accounts(&self) -> Vec<wraithgrid_usage::UsageAccount> {
+    fn usage_accounts(&self) -> Vec<beekumi_usage::UsageAccount> {
         let home = home_dir();
         self.config()
             .accounts
             .iter()
-            .map(|a| wraithgrid_usage::UsageAccount {
+            .map(|a| beekumi_usage::UsageAccount {
                 id: a.id.clone(),
                 name: a.name.clone(),
                 cli: a.cli.as_str().into(),
                 signed_in: a.signed_in,
-                config_dir: wraithgrid_core::paths::resolve_user_path(&a.config_dir, &home),
+                config_dir: beekumi_core::paths::resolve_user_path(&a.config_dir, &home),
             })
             .collect()
     }
@@ -2729,7 +2723,7 @@ impl Shell {
         };
         // This CLI's accounts first (the whole conversation moves), then the others (a new
         // chat there starts from the visible text, #78; a CLI without chat gets a terminal).
-        let mut others: Vec<&wraithgrid_core::config::Account> =
+        let mut others: Vec<&beekumi_core::config::Account> =
             c.accounts.iter().filter(|a| a.id != from.id).collect();
         others.sort_by_key(|a| a.cli != from.cli);
         let choices: Vec<(String, String, String)> = others
@@ -2849,14 +2843,14 @@ impl Shell {
             if let Some(sid) = session {
                 let home = home_dir();
                 let (fd, td) = (
-                    wraithgrid_core::paths::resolve_user_path(&from.config_dir, &home),
-                    wraithgrid_core::paths::resolve_user_path(&to.config_dir, &home),
+                    beekumi_core::paths::resolve_user_path(&from.config_dir, &home),
+                    beekumi_core::paths::resolve_user_path(&to.config_dir, &home),
                 );
-                let root = wraithgrid_core::paths::accounts_root(&home);
+                let root = beekumi_core::paths::accounts_root(&home);
                 let copied = if from.cli == AgentCli::Codex {
-                    wraithgrid_chat::transcript::copy_codex_rollout(&fd, &td, &sid, &root)
+                    beekumi_chat::transcript::copy_codex_rollout(&fd, &td, &sid, &root)
                 } else {
-                    wraithgrid_chat::transcript::copy_transcript(&fd, &td, &sid, &root)
+                    beekumi_chat::transcript::copy_transcript(&fd, &td, &sid, &root)
                 };
                 copied.map_err(|e| e.to_string())?;
             }
@@ -2868,7 +2862,7 @@ impl Shell {
                 if let Some(chat) = self.chats.get(pane_id) {
                     chat.update(cx, |c, cx| {
                         c.add_notice(
-                            wraithgrid_chat::ItemLevel::Error,
+                            beekumi_chat::ItemLevel::Error,
                             &t!("Could not switch: {e}", e = e),
                             cx,
                         )
@@ -2881,7 +2875,7 @@ impl Shell {
         if let Some(chat) = self.chats.remove(pane_id) {
             chat.update(cx, |c, cx| {
                 c.add_notice(
-                    wraithgrid_chat::ItemLevel::Divider,
+                    beekumi_chat::ItemLevel::Divider,
                     &t!("Continued as {to_name} · {at}", to_name = to_name, at = at),
                     cx,
                 )
@@ -3039,9 +3033,9 @@ impl Shell {
         // Last, and with this app's claim given up: the new one would find it and exit.
         let open = move || {
             if let Some(app) = relaunch {
-                crate::runtime::release_instance(&wraithgrid_core::paths::current_user_data_dir());
+                crate::runtime::release_instance(&beekumi_core::paths::current_user_data_dir());
                 if let Err(e) = std::process::Command::new(app).spawn() {
-                    eprintln!("[wraithgrid] update: relaunch: {e}");
+                    eprintln!("[beekumi] update: relaunch: {e}");
                 }
             }
         };
@@ -3220,6 +3214,10 @@ impl Shell {
         } else {
             PaneView::Terminal
         };
+        // The conversation claude's own screen begins, so it is this pane's after a restart too.
+        let session = (view == PaneView::Terminal && !shell && !remote)
+            .then(|| as_cli::fresh_session(acct?.cli, &args))
+            .flatten();
         let pane = Pane {
             id: new_id("p"),
             account_id: if shell { None } else { account },
@@ -3230,7 +3228,7 @@ impl Shell {
             resume: true,
             has_conversation: false,
             view,
-            chat_session_id: None,
+            chat_session_id: session,
             model: s.chat_model.clone(),
             effort: s.chat_effort,
             chat_mode: s.chat_mode,
@@ -3275,7 +3273,7 @@ impl Shell {
         pane_id
     }
 
-    /// Answers the commands `wraithgrid` relays through the host (H6).
+    /// Answers the commands `beekumi` relays through the host (H6).
     pub fn listen_for_commands(&mut self, cx: &mut Context<Self>) {
         if self.blocked.is_some() {
             return;
@@ -3292,7 +3290,7 @@ impl Shell {
                 } else {
                     cli::window_for(&this, &action, cx)
                     .update(cx, |this, cx| this.cli_action(&action, cx))
-                    .unwrap_or_else(|_| serde_json::json!({ "ok": false, "error": "The Wraithgrid window is closed. Open it to add panes." }))
+                    .unwrap_or_else(|_| serde_json::json!({ "ok": false, "error": "The Beekumi window is closed. Open it to add panes." }))
                 };
                 let host = this.update(cx, |this, _| this.host.clone());
                 if let Ok(host) = host {
@@ -3302,7 +3300,7 @@ impl Shell {
         })));
     }
 
-    /// `wraithgrid new|split|send` (`runCliAction`): picks the account, project and folder,
+    /// `beekumi new|split|send` (`runCliAction`): picks the account, project and folder,
     /// then adds the pane; `sent` marks a conversation, as Enter typed in the pane does.
     fn cli_action(
         &mut self,
@@ -3331,7 +3329,7 @@ impl Shell {
         }
         let home = home_dir();
         if let Some(cwd) = text("cwd") {
-            match std::fs::metadata(wraithgrid_core::paths::resolve_user_path(&cwd, &home)) {
+            match std::fs::metadata(beekumi_core::paths::resolve_user_path(&cwd, &home)) {
                 Ok(m) if m.is_dir() => {}
                 Ok(_) => return fail(t!("Not a folder: {cwd}", cwd = cwd)),
                 Err(_) => return fail(t!("Folder not found: {cwd}", cwd = cwd)),
@@ -3498,7 +3496,7 @@ impl Shell {
             .is_some_and(|p| !p.shell && p.has_conversation);
         let closed = self.closing_pane(&pane_id);
         self.drop_pane(&pane_id, archive, cx);
-        // The last pane on a Wraithgrid worktree: keep, ask or remove its folder.
+        // The last pane on a Beekumi worktree: keep, ask or remove its folder.
         let folder_goes = self.offer_remove_worktree(closed, cx);
         // A kept conversation can come back from History: Undo, in its old place when nothing
         // moved meanwhile.
@@ -3519,7 +3517,7 @@ impl Shell {
             sidebar::UNDO_MS,
             Box::new(move |this, cx| {
                 let same = layout_of(this) == after
-                    && wraithgrid_core::layout::tab_ids(before.as_ref()).contains(&pane_id);
+                    && beekumi_core::layout::tab_ids(before.as_ref()).contains(&pane_id);
                 if this.reopen_chat(&ws_id, &pane_id, true, cx) && same {
                     this.update(cx, |c| {
                         if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == ws_id) {
@@ -3536,7 +3534,7 @@ impl Shell {
     /// `dropPane`: ends the pane's process (terminal or chat CLI) and removes it; `archive`
     /// keeps it, with its saved chat view, at the top of the project's History.
     fn drop_pane(&mut self, pane_id: &str, archive: bool, cx: &mut Context<Self>) {
-        let siblings = wraithgrid_core::layout::tabs_with(self.layout_now().as_ref(), pane_id)
+        let siblings = beekumi_core::layout::tabs_with(self.layout_now().as_ref(), pane_id)
             .unwrap_or_default();
         self.host_for(pane_id).kill(pane_id);
         self.router.unregister(pane_id);
@@ -3555,12 +3553,12 @@ impl Shell {
             cx.background_spawn(async move { host.chat_kill_pane(&id) })
                 .detach();
         }
-        let views = wraithgrid_core::paths::current_user_data_dir().join("chats");
+        let views = beekumi_core::paths::current_user_data_dir().join("chats");
         let mut forget: Vec<String> = vec![];
         if !archive {
             forget.push(pane_id.to_string());
         }
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let id = pane_id.to_string();
         self.update(cx, |c| {
             for w in &mut c.workspaces {
@@ -3572,13 +3570,13 @@ impl Shell {
                 if archive {
                     w.history.insert(
                         0,
-                        wraithgrid_core::config::ArchivedChat {
+                        beekumi_core::config::ArchivedChat {
                             pane,
                             closed_at: now,
                         },
                     );
                     // Past the limit, the oldest entries go, with their saved views.
-                    let max = wraithgrid_core::types::HISTORY_MAX;
+                    let max = beekumi_core::types::HISTORY_MAX;
                     forget.extend(
                         w.history
                             .drain(max.min(w.history.len())..)
@@ -3588,7 +3586,7 @@ impl Shell {
             }
         });
         for id in forget {
-            let _ = wraithgrid_chat::views::delete_view(&views, &id);
+            let _ = beekumi_chat::views::delete_view(&views, &id);
             crate::chat_view::delete_draft(&views, &id);
         }
         if self.focused.as_deref() == Some(pane_id) {
@@ -3716,7 +3714,7 @@ impl Shell {
         };
         let core = TermCore::new(writer.clone());
         self.router.register(&pane_id, core.clone());
-        let spec = self.spawn_spec(pane);
+        let spec = self.with_own_session(pane, self.spawn_spec(pane));
         let account_id = pane.account_id.clone();
         let cfg = self.config().clone();
         crate::agent_tools::keep(&cfg);
@@ -3728,7 +3726,7 @@ impl Shell {
                         core.reattached();
                         if let Some(exit) = attached.exit {
                             core.end(t!(
-                                "Exited with code {exit_code} while Wraithgrid was closed.",
+                                "Exited with code {exit_code} while Beekumi was closed.",
                                 exit_code = exit.exit_code
                             ));
                         }
@@ -3785,7 +3783,7 @@ impl Shell {
         // An agent CLI's pane pastes images as paths; a chat's drawer has no well of its own.
         let place = (
             !self.spawn_spec(pane).shell,
-            wraithgrid_core::config::drawer_owner(&pane.id) != pane.id,
+            beekumi_core::config::drawer_owner(&pane.id) != pane.id,
         );
         let view = cx.new(|cx| {
             TerminalView::new(core, writer, resizer, starter, command, new_line, place, cx)
@@ -3849,7 +3847,7 @@ impl Shell {
 
     /// Which window buttons to draw (`window_buttons::buttons`): ours, the macOS dots, or
     /// none where the OS draws its own.
-    fn window_buttons(&self, window: &Window) -> wraithgrid_core::window_buttons::Buttons {
+    fn window_buttons(&self, window: &Window) -> beekumi_core::window_buttons::Buttons {
         let (server, tiled_edge) = match window.window_decorations() {
             Decorations::Client { tiling } => (
                 false,
@@ -3857,12 +3855,12 @@ impl Shell {
             ),
             Decorations::Server => (true, false),
         };
-        let frame = wraithgrid_core::window_buttons::Frame {
+        let frame = beekumi_core::window_buttons::Frame {
             server,
             tiled_edge,
             fullscreen: window.is_fullscreen(),
         };
-        wraithgrid_core::window_buttons::buttons(self.chrome, frame, self.mac_lights)
+        beekumi_core::window_buttons::buttons(self.chrome, frame, self.mac_lights)
     }
 
     /// Which window buttons to draw: close, and minimize/maximize.
@@ -4038,17 +4036,17 @@ impl Shell {
             // The traffic lights' room (ours or AppKit's, `mac_lights.rs`); full screen
             // hides them, so the name moves back to the edge (#217).
             .pl(if self.window_buttons(window).lights_gap {
-                DefiniteLength::from(px(wraithgrid_core::window_buttons::MAC_LIGHTS_GAP))
+                DefiniteLength::from(px(beekumi_core::window_buttons::MAC_LIGHTS_GAP))
             } else {
                 DefiniteLength::from(z(12.))
             })
             .pr(z(6.))
-            .child(logo(18.))
+            .child(crate::icons::named_or_blank("Beekumi", z(18.), p.tx))
             .child(
                 div()
                     .text_size(z(13.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Wraithgrid"),
+                    .child("Beekumi"),
             )
             .child(
                 div()
@@ -4109,7 +4107,7 @@ impl Shell {
     /// (and Changes) lift off the window as cards instead of sharing one sheet (#232).
     fn cards_on(&self, _cx: &App) -> bool {
         let c = self.config();
-        if wraithgrid_core::prefs::text(&c.settings.prefs, "paneStyle") != "cards" {
+        if beekumi_core::prefs::text(&c.settings.prefs, "paneStyle") != "cards" {
             return false;
         }
         let page = self.settings_view.is_some()
@@ -4274,7 +4272,7 @@ impl Shell {
                 Some(p) => self.pane(&p.clone(), window, cx),
                 None => div().into_any_element(),
             },
-            LayoutNode::Empty { slot_id } if slot_id == wraithgrid_core::windows::AWAY => {
+            LayoutNode::Empty { slot_id } if slot_id == beekumi_core::windows::AWAY => {
                 let row = self.tab_row(&grid_motion::slot_key(slot_id), window, cx);
                 div()
                     .size_full()
@@ -4843,11 +4841,13 @@ impl Shell {
                 .account_id
                 .clone()
                 .filter(|a| !pane.shell && c.account(a).is_some())?;
-            Some((ws.id.clone(), account, pane.cwd.clone()))
+            // Another of its kind: beside the CLI in a terminal, the CLI again.
+            let chat = pane.view != PaneView::Terminal;
+            Some((ws.id.clone(), account, pane.cwd.clone(), chat))
         });
         match like {
-            Some((ws, account, cwd)) => {
-                let id = self.add_pane(Some(ws), Some(account), cwd, vec![], false, true, cx);
+            Some((ws, account, cwd, chat)) => {
+                let id = self.add_pane(Some(ws), Some(account), cwd, vec![], false, chat, cx);
                 self.focused = Some(id);
                 cx.notify();
             }
@@ -5133,15 +5133,6 @@ fn status_label(status: Option<&str>) -> &'static str {
     }
 }
 
-/// The app's mark (`Logo`): one filled cell and three outlined.
-fn logo(size: f32) -> AnyElement {
-    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 18 18"><rect x="1" y="1" width="7" height="7" rx="2" fill="#7c5cff"/><g fill="none" stroke="#8a8f98" stroke-width="1.5"><rect x="10" y="1" width="7" height="7" rx="2"/><rect x="1" y="10" width="7" height="7" rx="2"/><rect x="10" y="10" width="7" height="7" rx="2"/></g></svg>"##;
-    img(icons::svg_image(svg.to_string()))
-        .size(z(size))
-        .flex_none()
-        .into_any_element()
-}
-
 /// Records where an element was drawn (for a menu that opens under it).
 fn bounds_probe(slot: Rc<RefCell<Option<Bounds<Pixels>>>>) -> impl IntoElement {
     canvas(
@@ -5163,7 +5154,7 @@ fn ui_btn(id: impl Into<ElementId>, kind: BtnKind, p: &sidebar::Pal) -> Stateful
 }
 
 impl Shell {
-    /// The sign-in gate while there is no Wraithgrid session (`AuthGate`); agents keep
+    /// The sign-in gate while there is no Beekumi session (`AuthGate`); agents keep
     /// running underneath. The first call also starts the session's rotation: at start and
     /// once a day, which also notices a session ended elsewhere.
     fn auth_gate(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -5213,21 +5204,22 @@ impl Shell {
                 .id("auth")
                 .size_full()
                 .relative()
-                .flex()
-                .flex_col()
                 .bg(cx.theme().background)
                 .font_family(crate::fonts::ui())
+                .child(gate)
                 .child(
                     self.drag_area(div().id("auth-top"))
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
                         .h(cpx(40.))
-                        .flex_none()
                         .flex()
                         .items_center()
                         .justify_end()
                         .px(cpx(6.))
                         .children(controls),
                 )
-                .child(div().flex_1().min_h(px(0.)).child(gate))
                 .children(quit)
                 .children(mac_lights)
                 .into_any_element(),
@@ -5355,8 +5347,7 @@ impl Render for Shell {
         }
         // Settings → Diff colors, read by every diff (`--dadd` / `--ddel`).
         let blue = crate::theme::DiffBlueOrange(
-            wraithgrid_core::prefs::text(&self.config().settings.prefs, "diffColors")
-                == "blue-orange",
+            beekumi_core::prefs::text(&self.config().settings.prefs, "diffColors") == "blue-orange",
         );
         if cx.try_global::<crate::theme::DiffBlueOrange>() != Some(&blue) {
             cx.set_global(blue);
@@ -5365,9 +5356,9 @@ impl Render for Shell {
         let voice = {
             let p = &self.config().settings.prefs;
             crate::chat_view::VoicePrefs {
-                language: wraithgrid_core::prefs::text(p, "voiceLanguage").to_string(),
-                translate: wraithgrid_core::prefs::flag(p, "voiceTranslate"),
-                fillers: wraithgrid_core::prefs::flag(p, "voiceFillers"),
+                language: beekumi_core::prefs::text(p, "voiceLanguage").to_string(),
+                translate: beekumi_core::prefs::flag(p, "voiceTranslate"),
+                fillers: beekumi_core::prefs::flag(p, "voiceFillers"),
             }
         };
         if cx.try_global::<crate::chat_view::VoicePrefs>() != Some(&voice) {
@@ -5377,10 +5368,10 @@ impl Render for Shell {
             self.update(cx, |c| c.settings.sidebar_collapsed = true);
         }
         self.was_dense = dense;
-        // `Wraithgrid — <project or screen>`; with Settings → State in the window title
+        // `Beekumi — <project or screen>`; with Settings → State in the window title
         // (`titleStatus`), the focused chat's state first (`titleWithState`).
-        let mut title = t!("Wraithgrid — {place_name}", place_name = self.place_name());
-        if wraithgrid_core::prefs::flag(&self.config().settings.prefs, "titleStatus")
+        let mut title = t!("Beekumi — {place_name}", place_name = self.place_name());
+        if beekumi_core::prefs::flag(&self.config().settings.prefs, "titleStatus")
             && self.side_view() == "grid"
         {
             let state = match self.focused.as_deref().and_then(|f| self.pane_status(f)) {
@@ -5685,7 +5676,7 @@ pub(crate) fn memory_folder_of(config: &Config, pane: &Pane) -> String {
         return pane.cwd.clone();
     };
     let worktrees: Vec<&str> = ws.worktree_ports.iter().map(|w| w.dir.as_str()).collect();
-    wraithgrid_core::memory::memory_folder_for(&pane.cwd, &ws.folder, &worktrees, &home)
+    beekumi_core::memory::memory_folder_for(&pane.cwd, &ws.folder, &worktrees, &home)
 }
 
 /// A chat's name from its first message, like a chat app's history: one line, ~6 words
@@ -5709,14 +5700,14 @@ fn title_from_message(text: &str) -> String {
 }
 
 /// Who each pane belongs to, for the usage store.
-fn pane_owners(c: &Config) -> HashMap<String, wraithgrid_usage::store::PaneOwner> {
+fn pane_owners(c: &Config) -> HashMap<String, beekumi_usage::store::PaneOwner> {
     c.workspaces
         .iter()
         .flat_map(|w| {
             w.panes.iter().map(move |p| {
                 (
                     p.id.clone(),
-                    wraithgrid_usage::store::PaneOwner {
+                    beekumi_usage::store::PaneOwner {
                         account_id: p.account_id.clone(),
                         workspace_id: Some(w.id.clone()),
                         title: p.title.clone(),
@@ -5733,7 +5724,7 @@ fn chrono_like_time() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
     // The usage crate formats local time already; reuse its clock-free formatter.
-    wraithgrid_usage::format::local_hhmm(secs * 1000)
+    beekumi_usage::format::local_hhmm(secs * 1000)
 }
 
 /// A new pane's title: `shell`, else its folder's name (`home` for ~).
@@ -5962,27 +5953,27 @@ impl Shell {
         let this = self.lead();
         self._schedule_task.set(Some(cx.spawn(async move |_, cx| {
             cx.background_executor()
-                .timer(Duration::from_millis(wraithgrid_schedule::FIRST_TICK_MS))
+                .timer(Duration::from_millis(beekumi_schedule::FIRST_TICK_MS))
                 .await;
             loop {
                 // Without a window the tray watches for the next one that is due.
                 let _ = this.update_in(cx, |this, window, cx| this.tick_schedules(window, cx));
                 cx.background_executor()
-                    .timer(Duration::from_millis(wraithgrid_schedule::SCHEDULE_TICK_MS))
+                    .timer(Duration::from_millis(beekumi_schedule::SCHEDULE_TICK_MS))
                     .await;
             }
         })));
     }
 
-    fn job_limits(&self, account_id: &str) -> Option<wraithgrid_schedule::Limits> {
+    fn job_limits(&self, account_id: &str) -> Option<beekumi_schedule::Limits> {
         let l = self.limits.get(account_id)?;
-        let w = |w: Option<wraithgrid_usage::model::UsageWindow>| {
-            w.map(|w| wraithgrid_schedule::WindowLimit {
+        let w = |w: Option<beekumi_usage::model::UsageWindow>| {
+            w.map(|w| beekumi_schedule::WindowLimit {
                 utilization: w.utilization,
                 resets_at: w.resets_at,
             })
         };
-        Some(wraithgrid_schedule::Limits {
+        Some(beekumi_schedule::Limits {
             five_hour: w(l.five_hour),
             seven_day: w(l.seven_day),
         })
@@ -5994,17 +5985,17 @@ impl Shell {
             return;
         }
         self.settle_runs(cx);
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let tz = chrono::Local;
         for job in self.config().schedules.clone() {
             let limits = self.job_limits(&job.account_id);
-            match wraithgrid_schedule::tick_job(&tz, &job, now, limits.as_ref()) {
-                wraithgrid_schedule::Tick::Idle => {}
-                wraithgrid_schedule::Tick::Update(j) => self.replace_job(j, cx),
-                wraithgrid_schedule::Tick::Run => {
+            match beekumi_schedule::tick_job(&tz, &job, now, limits.as_ref()) {
+                beekumi_schedule::Tick::Idle => {}
+                beekumi_schedule::Tick::Update(j) => self.replace_job(j, cx),
+                beekumi_schedule::Tick::Run => {
                     let run = self.start_job(&job, now, window, cx);
                     self.mark_live(&job.id, &run);
-                    let change = wraithgrid_schedule::after_tick_run(
+                    let change = beekumi_schedule::after_tick_run(
                         &tz,
                         job.clone(),
                         run,
@@ -6021,14 +6012,14 @@ impl Shell {
         let Some(job) = self.config().schedules.iter().find(|j| j.id == id).cloned() else {
             return;
         };
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let run = self.start_job(&events::by_hand(&job), now, window, cx);
         self.mark_live(&job.id, &run);
-        let change = wraithgrid_schedule::after_run_now(job, run);
+        let change = beekumi_schedule::after_run_now(job, run);
         self.apply_job_change(id, change, cx);
     }
 
-    fn replace_job(&mut self, job: wraithgrid_core::config::ScheduledJob, cx: &mut Context<Self>) {
+    fn replace_job(&mut self, job: beekumi_core::config::ScheduledJob, cx: &mut Context<Self>) {
         self.update(cx, |c| {
             if let Some(j) = c.schedules.iter_mut().find(|j| j.id == job.id) {
                 *j = job;
@@ -6068,12 +6059,12 @@ impl Shell {
     fn apply_job_change(
         &mut self,
         id: &str,
-        change: wraithgrid_schedule::JobChange,
+        change: beekumi_schedule::JobChange,
         cx: &mut Context<Self>,
     ) {
         match change {
-            wraithgrid_schedule::JobChange::Update(j) => self.replace_job(j, cx),
-            wraithgrid_schedule::JobChange::Delete => {
+            beekumi_schedule::JobChange::Update(j) => self.replace_job(j, cx),
+            beekumi_schedule::JobChange::Delete => {
                 let id = id.to_string();
                 self.update(cx, |c| c.schedules.retain(|j| j.id != id));
             }
@@ -6083,9 +6074,9 @@ impl Shell {
     /// How a run of this job would start now.
     fn job_start(
         &self,
-        job: &wraithgrid_core::config::ScheduledJob,
+        job: &beekumi_core::config::ScheduledJob,
         now: i64,
-    ) -> wraithgrid_schedule::RunStart {
+    ) -> beekumi_schedule::RunStart {
         let c = self.config();
         let account = c.account(&job.account_id);
         let accounts = self.usage_accounts();
@@ -6093,59 +6084,52 @@ impl Shell {
         let threshold = c.settings.auto_switch_at;
         let order = self.switch_order();
         let switch_to = from.and_then(|f| {
-            wraithgrid_usage::next_account_in(
-                &accounts,
-                f,
-                &self.limits.read(),
-                now,
-                threshold,
-                order,
-            )
+            beekumi_usage::next_account_in(&accounts, f, &self.limits.read(), now, threshold, order)
         });
         let at_limit =
-            wraithgrid_usage::auto_switch::peak_use(self.limits.get(&job.account_id).as_ref(), now)
+            beekumi_usage::auto_switch::peak_use(self.limits.get(&job.account_id).as_ref(), now)
                 .is_some_and(|p| p.pct >= 100);
-        let last_pane = wraithgrid_schedule::last_run(job).and_then(|r| r.pane_id.clone());
+        let last_pane = beekumi_schedule::last_run(job).and_then(|r| r.pane_id.clone());
         let last_status = last_pane
             .as_ref()
             .and_then(|p| self.chat_states.get(p))
             .map(|s| match s {
-                wraithgrid_chat::ChatStatus::Running => "running",
-                wraithgrid_chat::ChatStatus::Approval => "approval",
-                wraithgrid_chat::ChatStatus::Background => "background",
-                wraithgrid_chat::ChatStatus::Idle => "idle",
+                beekumi_chat::ChatStatus::Running => "running",
+                beekumi_chat::ChatStatus::Approval => "approval",
+                beekumi_chat::ChatStatus::Background => "background",
+                beekumi_chat::ChatStatus::Idle => "idle",
             });
-        let ctx = wraithgrid_schedule::RunContext {
+        let ctx = beekumi_schedule::RunContext {
             now,
             project_exists: c.workspaces.iter().any(|w| w.id == job.ws_id),
-            account: account.map(|a| wraithgrid_schedule::AccountRef {
+            account: account.map(|a| beekumi_schedule::AccountRef {
                 id: &a.id,
                 name: &a.name,
             }),
             last_pane_status: last_status,
             at_limit,
             auto_switch_off: c.settings.auto_switch_mode
-                == wraithgrid_core::types::AutoSwitchMode::Off,
-            switch_to: switch_to.map(|a| wraithgrid_schedule::AccountRef {
+                == beekumi_core::types::AutoSwitchMode::Off,
+            switch_to: switch_to.map(|a| beekumi_schedule::AccountRef {
                 id: &a.id,
                 name: &a.name,
             }),
         };
-        wraithgrid_schedule::start_run(job, &ctx)
+        beekumi_schedule::start_run(job, &ctx)
     }
 
     /// Starts one run: the prompt into the job's chat, or a new chat in its project.
     fn start_job(
         &mut self,
-        job: &wraithgrid_core::config::ScheduledJob,
+        job: &beekumi_core::config::ScheduledJob,
         now: i64,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> wraithgrid_core::config::ScheduleRun {
+    ) -> beekumi_core::config::ScheduleRun {
         let c = self.config().clone();
         match self.job_start(job, now) {
-            wraithgrid_schedule::RunStart::Record(run) => run,
-            wraithgrid_schedule::RunStart::Chat { pane_id } => match {
+            beekumi_schedule::RunStart::Record(run) => run,
+            beekumi_schedule::RunStart::Chat { pane_id } => match {
                 self.reopen_chat(&job.ws_id, &pane_id, false, cx);
                 self.config().clone()
             }
@@ -6165,16 +6149,16 @@ impl Shell {
                         }
                         v.resend(&prompt, window, cx)
                     });
-                    wraithgrid_schedule::running(now, &pane_id, "")
+                    beekumi_schedule::running(now, &pane_id, "")
                 }
-                None => wraithgrid_schedule::chat_gone(now),
+                None => beekumi_schedule::chat_gone(now),
             },
-            wraithgrid_schedule::RunStart::NewChat { account_id, note } => {
+            beekumi_schedule::RunStart::NewChat { account_id, note } => {
                 let Some(ws) = c.workspaces.iter().find(|w| w.id == job.ws_id) else {
-                    return wraithgrid_schedule::chat_gone(now);
+                    return beekumi_schedule::chat_gone(now);
                 };
                 let Some(folder) = ws.project_folder() else {
-                    return wraithgrid_schedule::no_folder(now);
+                    return beekumi_schedule::no_folder(now);
                 };
                 let id = self.add_pane(
                     Some(ws.id.clone()),
@@ -6210,15 +6194,15 @@ impl Shell {
                     let prompt = job.prompt.clone();
                     chat.update(cx, |v, cx| v.resend(&prompt, window, cx));
                 }
-                wraithgrid_schedule::running(now, &id, note)
+                beekumi_schedule::running(now, &id, note)
             }
         }
     }
 
-    fn mark_live(&mut self, job_id: &str, run: &wraithgrid_core::config::ScheduleRun) {
+    fn mark_live(&mut self, job_id: &str, run: &beekumi_core::config::ScheduleRun) {
         if run.result == "running" {
             self.live_runs
-                .insert(wraithgrid_schedule::live_key(job_id, run.at));
+                .insert(beekumi_schedule::live_key(job_id, run.at));
         }
     }
 
@@ -6228,7 +6212,7 @@ impl Shell {
         if *self.opening_host_chats.read() {
             return;
         }
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let mut ends = vec![];
         // Not only the newest: an event's run may start while an earlier one waits (#284).
         let jobs = self.config().schedules.iter();
@@ -6243,15 +6227,15 @@ impl Shell {
                 .iter()
                 .find_map(|w| w.panes.iter().find(|p| p.id == pane_id).map(|p| (w, p)));
             let pane = match open {
-                Some(_) => wraithgrid_schedule::PaneWhere::Open,
+                Some(_) => beekumi_schedule::PaneWhere::Open,
                 None if c
                     .workspaces
                     .iter()
                     .any(|w| w.history.iter().any(|h| h.pane.id == pane_id)) =>
                 {
-                    wraithgrid_schedule::PaneWhere::History
+                    beekumi_schedule::PaneWhere::History
                 }
-                None => wraithgrid_schedule::PaneWhere::Gone,
+                None => beekumi_schedule::PaneWhere::Gone,
             };
             let chat = self.chats.get(pane_id).map(|v| v.read(cx));
             let quiet = open.is_some_and(|(_, p)| p.has_conversation)
@@ -6259,26 +6243,25 @@ impl Shell {
                 && self
                     .chat_states
                     .get(pane_id)
-                    .is_none_or(|s| s == wraithgrid_chat::ChatStatus::Idle);
-            let view = wraithgrid_schedule::RunView {
+                    .is_none_or(|s| s == beekumi_chat::ChatStatus::Idle);
+            let view = beekumi_schedule::RunView {
                 live: self
                     .live_runs
-                    .contains(&wraithgrid_schedule::live_key(&job.id, run.at)),
+                    .contains(&beekumi_schedule::live_key(&job.id, run.at)),
                 pane,
                 exited: false,
                 quiet,
                 now,
             };
-            if let Some(end) = wraithgrid_schedule::settle_of(run, &view) {
+            if let Some(end) = beekumi_schedule::settle_of(run, &view) {
                 let place = open.map(|(w, _)| w.name.clone());
                 ends.push((job.id.clone(), run.at, end, place, job.prompt.clone()));
             }
         }
         for (id, at, end, place, prompt) in ends {
-            self.live_runs
-                .remove(&wraithgrid_schedule::live_key(&id, at));
+            self.live_runs.remove(&beekumi_schedule::live_key(&id, at));
             if let Some(job) = self.config().schedules.iter().find(|j| j.id == id).cloned() {
-                self.replace_job(wraithgrid_schedule::settled(job, at, &end), cx);
+                self.replace_job(beekumi_schedule::settled(job, at, &end), cx);
             }
             let rules = &self.config().settings;
             let (p, minutes) = (
@@ -6291,9 +6274,9 @@ impl Shell {
                 crate::sounds::may_notify(kind, rules.notify_panes, &p, minutes, self.in_front());
             if let (true, true, Some(place)) = (end.notify, heard, place) {
                 crate::sounds::play(
-                    wraithgrid_core::prefs::text(&p, "notifySound"),
+                    beekumi_core::prefs::text(&p, "notifySound"),
                     crate::sounds::SoundEvent::Done,
-                    wraithgrid_core::prefs::number(&p, "notifyVolume"),
+                    beekumi_core::prefs::number(&p, "notifyVolume"),
                 );
                 if !shown {
                     continue;

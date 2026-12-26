@@ -1,15 +1,15 @@
 //! Settings → Integrations (#276): Linear, Jira Cloud and a self-hosted Jira, each connected
 //! with a token the user makes there, tested, and disconnected. The token is tried before it is
-//! kept, goes to the system keyring (`wraithgrid-secrets`; the row says when it is a file
+//! kept, goes to the system keyring (`beekumi-secrets`; the row says when it is a file
 //! instead), and is never shown again.
 
+use beekumi_i18n::{mark, t, tr};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_i18n::{mark, t, tr};
 
-use wraithgrid_core::task_link::TaskSource;
-use wraithgrid_tasks::{Connection, Integrations};
+use beekumi_core::task_link::TaskSource;
+use beekumi_tasks::{Connection, Integrations};
 
 use crate::changes::tasks::Connected;
 use crate::page::{btn, field, labeled, pal, z, Btn};

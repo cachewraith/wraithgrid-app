@@ -3,10 +3,10 @@
 //! file"), and where the run's timeline starts and stops. Pure, so the rules are tested
 //! without a window.
 
+use beekumi_chat::present::{step_ms, step_text, tool_state, ToolState, SHOW_TIME_MS};
+use beekumi_chat::{ChatItem, ToolItem, ToolKind};
+use beekumi_i18n::{t, tn};
 use std::collections::{HashMap, HashSet};
-use wraithgrid_chat::present::{step_ms, step_text, tool_state, ToolState, SHOW_TIME_MS};
-use wraithgrid_chat::{ChatItem, ToolItem, ToolKind};
-use wraithgrid_i18n::{t, tn};
 
 /// Steps of a run that is still going which stay in view.
 const LIVE_STEPS: usize = 3;
@@ -535,7 +535,7 @@ mod tests {
         let timed = |id: &str, cmd: &str, ms: i64| {
             let mut it = shell(id, Some("ok"));
             if let ChatItem::Tool(t) = &mut it {
-                t.preview = Some(wraithgrid_chat::ToolPreview::Code { text: cmd.into() });
+                t.preview = Some(beekumi_chat::ToolPreview::Code { text: cmd.into() });
                 t.subtitle = cmd.into();
                 t.at = Some(1_000);
                 t.end_at = Some(1_000 + ms);
@@ -655,7 +655,7 @@ mod tests {
     fn zen_keeps_only_failures_asks_and_plans() {
         let mut ask = shell("q", None);
         if let ChatItem::Tool(t) = &mut ask {
-            t.approval = Some(wraithgrid_chat::ToolApproval {
+            t.approval = Some(beekumi_chat::ToolApproval {
                 req_id: "r".into(),
                 can_always: false,
                 decided: None,
@@ -747,8 +747,8 @@ mod tests {
 
     #[test]
     fn a_step_a_stop_left_is_not_live_in_the_next_turn() {
-        let mut t = wraithgrid_chat::ChatThread::new();
-        let step = |id: &str| wraithgrid_chat::ChatEvent::Tool {
+        let mut t = beekumi_chat::ChatThread::new();
+        let step = |id: &str| beekumi_chat::ChatEvent::Tool {
             id: id.into(),
             name: "run_command".into(),
             kind: ToolKind::Shell,
@@ -757,7 +757,7 @@ mod tests {
         };
         t.add_user_message("one", 0, 10);
         t.update(&step("a"), 20);
-        for e in wraithgrid_chat::interrupted_events() {
+        for e in beekumi_chat::interrupted_events() {
             t.update(&e, 30);
         }
         t.add_user_message("two", 0, 40);

@@ -1,9 +1,9 @@
 //! Settings → "Screen readers hear" (`announce`, #240; 2.16 `ChatAnnouncer`): a live region per
-//! chat. Only changes after the view opened are said (`wraithgrid_chat::announce::heard`);
+//! chat. Only changes after the view opened are said (`beekumi_chat::announce::heard`);
 //! nothing is drawn.
 
+use beekumi_chat::announce::{heard, Announce, ChatState, Since};
 use gpui_kit::*;
-use wraithgrid_chat::announce::{heard, Announce, ChatState, Since};
 
 use super::ChatView;
 
@@ -34,7 +34,7 @@ impl ChatView {
         }
         let mode = Announce::parse(&super::prefs::get().announce);
         let cwd = self.setup.cwd.to_string_lossy();
-        let home = wraithgrid_core::paths::home_dir();
+        let home = beekumi_core::paths::home_dir();
         let (say, since) = heard(
             *was,
             state,

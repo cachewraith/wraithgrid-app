@@ -3,16 +3,16 @@
 //! and done is the `computer` crate's and `shell/computer.rs`'s; this draws it.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{t, tr};
 use std::rc::Rc;
 use std::sync::Arc;
-use wraithgrid_i18n::{t, tr};
 
+use beekumi_computer::flow::Flow;
+use beekumi_computer::grants::Who;
+use beekumi_computer::policy::{short_path, App as Program};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_computer::flow::Flow;
-use wraithgrid_computer::grants::Who;
-use wraithgrid_computer::policy::{short_path, App as Program};
 
 use crate::chat_view::cards::card_button;
 use crate::page::{pal, Btn};
@@ -373,7 +373,7 @@ impl Render for ComputerLine {
 /// The sign on the screen while an agent uses an app: dark, with the words and nothing else, so
 /// it reads on any wallpaper.
 #[cfg(target_os = "linux")]
-pub fn paint_sign(text: &str, scale: f64) -> Option<wraithgrid_computer::Painted> {
+pub fn paint_sign(text: &str, scale: f64) -> Option<beekumi_computer::Painted> {
     use cairo::{Context as Draw, FontSlant, FontWeight as Weight, Format, ImageSurface};
     let (size, pad) = (13. * scale, 14. * scale);
     let font = |c: &Draw| {
@@ -412,7 +412,7 @@ pub fn paint_sign(text: &str, scale: f64) -> Option<wraithgrid_computer::Painted
         .take(h as usize)
         .flat_map(|r| r[..line].iter().copied())
         .collect();
-    Some(wraithgrid_computer::Painted {
+    Some(beekumi_computer::Painted {
         w: w as u16,
         h: h as u16,
         bgrx,
@@ -420,7 +420,7 @@ pub fn paint_sign(text: &str, scale: f64) -> Option<wraithgrid_computer::Painted
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn paint_sign(_: &str, _: f64) -> Option<wraithgrid_computer::Painted> {
+pub fn paint_sign(_: &str, _: f64) -> Option<beekumi_computer::Painted> {
     None
 }
 
@@ -442,7 +442,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn the_sign_has_words_on_it() {
-        let p = paint_sign("Wraithgrid: an agent is using gedit", 2.).unwrap();
+        let p = paint_sign("Beekumi: an agent is using gedit", 2.).unwrap();
         assert_eq!(p.bgrx.len(), p.w as usize * p.h as usize * 4);
         assert!(p.w > 200 && p.h == 60);
         // On an X server that takes the bytes as they are, blue first.

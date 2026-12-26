@@ -1,20 +1,20 @@
-//! The Wraithgrid account (wraithgrid-cloud), as the Tauri app's `desktop-rs/src/ipc/cloud.rs`
+//! The Beekumi account (beekumi-cloud), as the Tauri app's `desktop-rs/src/ipc/cloud.rs`
 //! without Tauri: the session in `cloud-session.json`, rotated at start and once a day;
 //! sign-in in the browser (PKCE + a loopback port) or with email and password. The window is
 //! gated until signed in (`auth_gate.rs`); once signed in it opens offline from the saved
 //! session.
 
+use beekumi_i18n::t;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::t;
 
-use wraithgrid_cloud::{
+use beekumi_cloud::{
     authorize_url, device_name, install_id, platform, server_url, ApiError, Callback, Client,
     DeviceInfo, Listener, Pkce, SavedSession, TokenGrant, SESSION_FILE,
 };
-use wraithgrid_core::paths::current_user_data_dir;
+use beekumi_core::paths::current_user_data_dir;
 
 /// The server keeps a sign-in request for 10 minutes.
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -28,7 +28,7 @@ pub struct Cloud {
 
 impl Cloud {
     pub fn load() -> Arc<Cloud> {
-        let server = server_url(std::env::var("WRAITHGRID_SERVER_URL").ok().as_deref());
+        let server = server_url(std::env::var("BEEKUMI_SERVER_URL").ok().as_deref());
         let file = current_user_data_dir().join(SESSION_FILE);
         let session = SavedSession::load(&file, &server);
         Arc::new(Cloud {
@@ -42,7 +42,7 @@ impl Cloud {
         self.session.lock().unwrap().is_some()
     }
 
-    /// The signed-in user as the server sent it (`User`: name, email, image, plan…).
+    /// The signed-in user as the server sent it (`User`: name, email, image…).
     pub fn user(&self) -> Option<serde_json::Value> {
         self.session
             .lock()
@@ -77,7 +77,7 @@ impl Cloud {
         match &s {
             Some(s) => {
                 if let Err(e) = s.save(&self.file) {
-                    eprintln!("wraithgrid: couldn't save the Wraithgrid session: {e}");
+                    eprintln!("beekumi: couldn't save the Beekumi session: {e}");
                 }
             }
             None => SavedSession::remove(&self.file),
@@ -106,7 +106,7 @@ impl Cloud {
         }));
     }
 
-    /// A fresh token (a computer used once a month stays signed in) and the user's plan.
+    /// A fresh token (a computer used once a month stays signed in) and the user.
     /// Blocking; true when the session changed.
     pub fn rotate(&self) -> bool {
         let Some(token) = self.token() else {
@@ -253,8 +253,5 @@ pub fn open_url(url: &str) -> bool {
     } else {
         ("xdg-open", vec![url])
     };
-    wraithgrid_process::background(cmd)
-        .args(args)
-        .spawn()
-        .is_ok()
+    beekumi_process::background(cmd).args(args).spawn().is_ok()
 }

@@ -1,4 +1,4 @@
-//! A conversation as `wraithgrid read <chat>` prints it (#283): who said what, and the tool
+//! A conversation as `beekumi read <chat>` prints it (#283): who said what, and the tool
 //! steps before each answer. Bounded, because it travels in one frame of the host's socket and
 //! a frame over the limit would drop the window's connection.
 

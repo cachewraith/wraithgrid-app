@@ -1,13 +1,13 @@
-//! A chat pane (`ChatView.tsx`, ADR 0002): the conversation drawn from the `wraithgrid-chat`
+//! A chat pane (`ChatView.tsx`, ADR 0002): the conversation drawn from the `beekumi-chat`
 //! thread, a composer, and the agent CLI running headless behind it. The saved view in
 //! `<userData>/chats/<paneId>.json` is the Electron app's, so existing chats open as they were.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
 /// How long a new row counts as arriving (its rise, 220ms, plus a frame or two).
 const FRESH: Duration = Duration::from_millis(300);
@@ -19,34 +19,23 @@ const ROW_GAP: f32 = 12.;
 pub(super) const TOOLS_H: f32 = 16.;
 
 use crate::a11y::A11y as _;
+use beekumi_chat::files::{rank_paths, system_git, FileLister};
+use beekumi_chat::slash::{
+    build_slash_items, file_item, file_query, leading_command, mention_query, rank_slash,
+    rank_with_saved, slash_query, split_mentions, SlashGroup, SlashItem, SLASH_LIMIT,
+};
+use beekumi_chat::views::load_view;
+use beekumi_chat::{
+    chat_adapter_for, now_ms, ApprovalDecision, ArgsOptions, ChatEvent, ChatItem, ChatLaunch,
+    ChatSession, ChatStatus, ChatThread, ItemLevel,
+};
+use beekumi_chat::{ChatImage, ChatMode, ChatModel};
 pub use bots::Attached;
 use gpui_kit::component::input::{self, InputEvent, Textarea, TextareaState};
 use gpui_kit::component::text::{TextViewMotion, TextViewState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::files::{rank_paths, system_git, FileLister};
-use wraithgrid_chat::slash::{
-    build_slash_items, file_item, file_query, leading_command, mention_query, rank_slash,
-    rank_with_saved, slash_query, split_mentions, SlashGroup, SlashItem, SLASH_LIMIT,
-};
-use wraithgrid_chat::views::load_view;
-use wraithgrid_chat::{
-    chat_adapter_for, now_ms, ApprovalDecision, ArgsOptions, ChatEvent, ChatItem, ChatLaunch,
-    ChatSession, ChatStatus, ChatThread, ItemLevel,
-};
-use wraithgrid_chat::{ChatImage, ChatImageType, ChatMode, ChatModel};
-
-/// The image kinds a message takes, from GPUI's.
-fn image_type(f: ImageFormat) -> Option<ChatImageType> {
-    Some(match f {
-        ImageFormat::Png => ChatImageType::Png,
-        ImageFormat::Jpeg => ChatImageType::Jpeg,
-        ImageFormat::Gif => ChatImageType::Gif,
-        ImageFormat::Webp => ChatImageType::Webp,
-        _ => return None,
-    })
-}
 
 mod accounts;
 mod announce;
@@ -114,7 +103,7 @@ const SAVE_DELAY: Duration = Duration::from_millis(800);
 #[derive(Clone)]
 pub struct ChatSetup {
     /// Where the chat's CLI runs (ADR 0006).
-    pub host: Arc<wraithgrid_core::host::client::PaneHost>,
+    pub host: Arc<beekumi_core::host::client::PaneHost>,
     pub cli: String,
     pub cwd: PathBuf,
     pub env: std::collections::BTreeMap<String, String>,
@@ -122,7 +111,7 @@ pub struct ChatSetup {
     pub session_id: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
-    pub mode: Option<wraithgrid_chat::ChatMode>,
+    pub mode: Option<beekumi_chat::ChatMode>,
     /// The pane's workspace id: the attach chooser opens where it last did in it (#206).
     pub workspace: String,
     /// The folder whose project memory the chat starts with (the project's when the chat runs
@@ -154,7 +143,7 @@ pub enum ChatViewEvent {
     /// A Settings page by its id (`chat`: a microphone error's Settings button).
     OpenSettings(&'static str),
     /// Limits and turn costs for usage.json, in the usage crate's terms.
-    Usage(wraithgrid_usage::store::UsageEvent),
+    Usage(beekumi_usage::store::UsageEvent),
     /// A turn ended (`error` set when it failed): the window decides on switching at the limit.
     TurnEnded {
         error: Option<String>,
@@ -162,7 +151,7 @@ pub enum ChatViewEvent {
     /// "Send later" (#77): queue the text for this chat.
     Queue {
         text: String,
-        when: wraithgrid_schedule::SendLater,
+        when: beekumi_schedule::SendLater,
     },
     /// A queued message: cancelled, or sent now (job id).
     CancelQueued(String),
@@ -209,7 +198,7 @@ pub enum ChatViewEvent {
     /// A file named in the chat (a link, a tool card, a turn's file): the Files tab, at its
     /// line, else where `near` (what an edit wrote) is.
     OpenFile {
-        target: wraithgrid_files::link::Target,
+        target: beekumi_files::link::Target,
         near: Option<String>,
     },
 }
@@ -384,7 +373,7 @@ impl ChatView {
     ) -> Self {
         let raw = load_view(&views_dir, &pane_id);
         let mut thread = ChatThread::parse(raw.as_deref());
-        let back = wraithgrid_chat::live::restore(raw.as_deref(), &setup.cli, &mut thread);
+        let back = beekumi_chat::live::restore(raw.as_deref(), &setup.cli, &mut thread);
         let mut waiting = waiting::WaitQueue::default();
         let hosted = hosted::Hosted::restored(back, &mut waiting);
         let seed = fork::seed_field(raw.as_deref());
@@ -537,7 +526,7 @@ impl ChatView {
 
     /// The CLI's name for the box's placeholder and the first screen.
     fn cli_label(&self) -> &'static str {
-        wraithgrid_core::agent_cli::AgentCli::parse(&self.setup.cli)
+        beekumi_core::agent_cli::AgentCli::parse(&self.setup.cli)
             .map_or(t!("the agent"), |c| c.spec().label)
     }
 
@@ -595,7 +584,7 @@ impl ChatView {
             return Ok(());
         }
         // Looked up on every start, so "Try again" sees a path or an install made since.
-        let cli = wraithgrid_core::agent_cli::AgentCli::parse(&self.setup.cli)
+        let cli = beekumi_core::agent_cli::AgentCli::parse(&self.setup.cli)
             .ok_or_else(|| t!("Unknown CLI: {cli}", cli = self.setup.cli))?;
         let program = crate::runtime::chat_program(cli, &mut self.setup.env)?;
         if self.asks_first(&program, cx) {
@@ -605,8 +594,8 @@ impl ChatView {
         let s = &self.setup;
         let mut launch = ChatLaunch::new(program, s.cwd.clone());
         // Codex reads the project's CLAUDE.md when it has no AGENTS.md, as its terminals do.
-        if let Some(cli) = wraithgrid_core::agent_cli::AgentCli::parse(&s.cli) {
-            launch.args = wraithgrid_core::agent_cli::with_project_doc_args(cli, &[]);
+        if let Some(cli) = beekumi_core::agent_cli::AgentCli::parse(&s.cli) {
+            launch.args = beekumi_core::agent_cli::with_project_doc_args(cli, &[]);
         }
         launch.env = s.env.clone();
         launch.config_dir = s.config_dir.clone();
@@ -647,13 +636,13 @@ impl ChatView {
         let no_start = self.exit_is_no_start(e);
         match e {
             ChatEvent::Limits { limits } => cx.emit(ChatViewEvent::Usage(
-                wraithgrid_usage::store::UsageEvent::Limits(usage_limits(limits)),
+                beekumi_usage::store::UsageEvent::Limits(usage_limits(limits)),
             )),
             ChatEvent::TurnEnd { error, usage, .. } => {
                 self.turn_ended();
                 cx.emit(ChatViewEvent::Usage(
-                    wraithgrid_usage::store::UsageEvent::TurnEnd(usage.as_ref().map(|u| {
-                        wraithgrid_usage::model::TurnUsage {
+                    beekumi_usage::store::UsageEvent::TurnEnd(usage.as_ref().map(|u| {
+                        beekumi_usage::model::TurnUsage {
                             model: u.model.clone(),
                             cost_usd: u.cost_usd,
                             input: u.input,
@@ -841,7 +830,7 @@ impl ChatView {
         // `/side` (alias `/btw`) is this app's own, as in the Tauri app's slash list.
         let at = all
             .iter()
-            .rposition(|c| c.group == wraithgrid_chat::slash::SlashGroup::App)
+            .rposition(|c| c.group == beekumi_chat::slash::SlashGroup::App)
             .map_or(0, |i| i + 1);
         all.insert(
             at,
@@ -850,7 +839,7 @@ impl ChatView {
                 description: t!("Ask a side question in a separate chat beside this one").into(),
                 argument_hint: "<question>".into(),
                 aliases: vec!["btw".into()],
-                group: wraithgrid_chat::slash::SlashGroup::App,
+                group: beekumi_chat::slash::SlashGroup::App,
                 source: None,
                 sigil: '/',
                 saved: None,
@@ -864,7 +853,7 @@ impl ChatView {
                     .into(),
                 argument_hint: "<note>".into(),
                 aliases: Vec::new(),
-                group: wraithgrid_chat::slash::SlashGroup::App,
+                group: beekumi_chat::slash::SlashGroup::App,
                 source: None,
                 sigil: '/',
                 saved: None,
@@ -942,7 +931,7 @@ impl ChatView {
     }
 
     /// Puts the picked item in place of the word being typed (`pick` of Composer.tsx). One of
-    /// Wraithgrid's own commands runs at once.
+    /// Beekumi's own commands runs at once.
     fn accept_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = self.menu.take() else { return };
         let Some(item) = menu.items.get(menu.selected).cloned() else {
@@ -1073,33 +1062,13 @@ impl ChatView {
         }
     }
 
-    /// An image on the clipboard is attached rather than pasted as text: all of them, up to
-    /// the limits.
+    /// Images on the clipboard, of any kind, and copied files are attached rather than pasted as
+    /// text, up to the limit (#206).
     fn paste_image(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(item) = cx.read_from_clipboard() else {
-            return false;
-        };
-        let images: Vec<Image> = item
-            .entries()
-            .iter()
-            .filter_map(|e| match e {
-                ClipboardEntry::Image(image) => Some(image.clone()),
-                _ => None,
-            })
-            .collect();
-        if images.is_empty() {
-            return false;
-        }
-        // Up to the limit (#206), made to fit off the UI thread.
-        let raw: Vec<(Vec<u8>, ChatImageType)> = images
-            .into_iter()
-            .filter_map(|i| image_type(i.format).map(|t| (i.bytes, t)))
-            .collect();
-        if raw.is_empty() {
-            self.error = Some(t!("Only PNG, JPEG, GIF and WebP images can be sent.").into());
-            cx.notify();
-        } else {
-            self.attach_images(raw, cx);
+        match cx.read_from_clipboard().map(attachments::Copied::of) {
+            Some(attachments::Copied::Files(paths)) => self.attach_paths(&paths, cx),
+            Some(attachments::Copied::Images(images)) => self.attach_images(images, cx),
+            _ => return false,
         }
         true
     }
@@ -1113,22 +1082,18 @@ impl ChatView {
 
     /// A picture from elsewhere in the app (Annotate's screenshot) attached to the message.
     pub fn attach_png(&mut self, png: Vec<u8>, cx: &mut Context<Self>) {
-        self.attach_images(vec![(png, ChatImageType::Png)], cx);
+        self.attach_images(vec![png], cx);
     }
 
     /// One image attached at once (a message from the web, sent right after), made to fit.
-    fn attach_image(&mut self, image: Image, cx: &mut Context<Self>) {
+    fn attach_image(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
         use base64::Engine as _;
-        let Some(media_type) = image_type(image.format) else {
-            self.error = Some(t!("Only PNG, JPEG, GIF and WebP images can be sent.").into());
-            return cx.notify();
-        };
         if self.attach_room() == 0 {
             self.att.left_out += 1;
             return cx.notify();
         }
-        let Some(img) = wraithgrid_chat::attach::fit_image(image.bytes, media_type) else {
-            self.error = Some(t!("That image is too big to send.").into());
+        let Some(img) = beekumi_chat::attach::to_image(bytes) else {
+            self.error = Some(t!("That image can't be read, or is too big to send.").into());
             return cx.notify();
         };
         if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(&img.data) {
@@ -1274,7 +1239,7 @@ impl ChatView {
     /// chat was in, as other people's text starts the run.
     pub fn set_mode_for_run(
         &mut self,
-        mode: wraithgrid_core::types::ChatMode,
+        mode: beekumi_core::types::ChatMode,
         cx: &mut Context<Self>,
     ) {
         // While it catches up, what the chat may do now isn't known yet.
@@ -1284,7 +1249,7 @@ impl ChatView {
         }
     }
 
-    /// `/new`, `/model`, `/effort`, `/mode`, `/usage`: Wraithgrid's own commands.
+    /// `/new`, `/model`, `/effort`, `/mode`, `/usage`: Beekumi's own commands.
     fn app_command(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.account_picker = None;
         self.x.close_later();
@@ -1386,7 +1351,7 @@ impl ChatView {
             .unwrap_or(t!("Report"));
         let label = first.trim_start_matches(['#', ' ']);
         let label = if label.chars().count() > 60 {
-            format!("{}…", wraithgrid_chat::take_chars(label, 60))
+            format!("{}…", beekumi_chat::take_chars(label, 60))
         } else {
             label.to_string()
         };
@@ -1406,7 +1371,7 @@ impl ChatView {
         cx.notify();
     }
 
-    /// A `wraithgrid://clone` link's question in the box, ready to send (`draft` in 2.16's
+    /// A `beekumi://clone` link's question in the box, ready to send (`draft` in 2.16's
     /// first chat): never sent by itself, the link came from a web page.
     pub fn put_in_box(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.set_box(text.to_string(), None, window, cx);
@@ -1461,7 +1426,7 @@ impl ChatView {
         }
         let typed = self.composer.read(cx).value().trim().to_string();
         // `/remember <note>`: a note in the folder's memory; nothing goes to the CLI.
-        if let Some(note) = wraithgrid_core::memory::remember_command(&typed) {
+        if let Some(note) = beekumi_core::memory::remember_command(&typed) {
             if note.is_empty() {
                 self.error = Some(t!("Write the note after /remember.").into());
                 return cx.notify();
@@ -1556,7 +1521,7 @@ impl ChatView {
                 files.push(path);
             }
         }
-        files.truncate(wraithgrid_chat::CHAT_FILES_MAX);
+        files.truncate(beekumi_chat::CHAT_FILES_MAX);
         let id = self.thread.add_user_message(&text, images.len(), now_ms());
         self.hosted.on_way(&id, &text, &files);
         let checkpoint = self.checkpoint(&id);
@@ -1574,7 +1539,7 @@ impl ChatView {
         self.att.left_out = 0;
         // The images saved once in the chat's folder (#206), their paths kept with the message;
         // a message waits for the one before it, so they go in order.
-        let store = wraithgrid_chat::views::attachments_dir(&self.views_dir, &self.pane_id)
+        let store = beekumi_chat::views::attachments_dir(&self.views_dir, &self.pane_id)
             .filter(|_| !images.is_empty());
         let (done, next) = futures::channel::oneshot::channel::<()>();
         let prev = self.att.chain.replace(futures::FutureExt::shared(next));
@@ -1589,7 +1554,7 @@ impl ChatView {
                 images = cx
                     .background_executor()
                     .spawn(async move {
-                        wraithgrid_chat::attach::store_images(&dir, &mut images);
+                        beekumi_chat::attach::store_images(&dir, &mut images);
                         images
                     })
                     .await;
@@ -1638,7 +1603,7 @@ impl ChatView {
                 .spawn(async move {
                     images
                         .iter()
-                        .filter_map(wraithgrid_chat::attach::thumb_data_url)
+                        .filter_map(beekumi_chat::attach::thumb_data_url)
                         .collect()
                 })
                 .await;
@@ -1715,7 +1680,7 @@ impl ChatView {
     /// is undone.
     pub fn close(&mut self) {
         if self.thread.busy {
-            for e in wraithgrid_chat::interrupted_events() {
+            for e in beekumi_chat::interrupted_events() {
                 self.thread.update(&e, now_ms());
             }
         }
@@ -1727,7 +1692,7 @@ impl ChatView {
     pub fn stop_from_page(&mut self, cx: &mut Context<Self>) {
         self.stop_session();
         if self.thread.busy {
-            for e in wraithgrid_chat::interrupted_events() {
+            for e in beekumi_chat::interrupted_events() {
                 self.apply(&e, cx);
             }
         }
@@ -1855,7 +1820,7 @@ impl ChatView {
             .filter_map(|k| k.strip_prefix("run:").map(String::from))
             .collect();
         let cwd = self.setup.cwd.to_string_lossy();
-        let home = wraithgrid_core::paths::home_dir();
+        let home = beekumi_core::paths::home_dir();
         let home = home.to_string_lossy();
         // Up in the chat, nothing more folds until the reader is back at its end.
         if !self.x.unstuck {
@@ -2822,14 +2787,14 @@ impl ChatView {
 }
 
 /// The chat crate's limits in the usage crate's terms (the same shape).
-fn usage_limits(l: &wraithgrid_chat::AccountLimits) -> wraithgrid_usage::model::AccountLimits {
-    let w = |w: Option<wraithgrid_chat::UsageWindow>| {
-        w.map(|w| wraithgrid_usage::model::UsageWindow {
+fn usage_limits(l: &beekumi_chat::AccountLimits) -> beekumi_usage::model::AccountLimits {
+    let w = |w: Option<beekumi_chat::UsageWindow>| {
+        w.map(|w| beekumi_usage::model::UsageWindow {
             utilization: w.utilization,
             resets_at: w.resets_at as i64,
         })
     };
-    wraithgrid_usage::model::AccountLimits {
+    beekumi_usage::model::AccountLimits {
         five_hour: w(l.five_hour),
         seven_day: w(l.seven_day),
         at: l.at,

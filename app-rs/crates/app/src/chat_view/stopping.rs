@@ -7,11 +7,11 @@
 use std::path::Path;
 use std::time::Duration;
 
+use beekumi_chat::{agy_rules, interrupted_events, ChatEvent, ChatSession};
 use futures::channel::oneshot;
 use futures::future::Shared;
 use futures::FutureExt as _;
 use gpui_kit::*;
-use wraithgrid_chat::{agy_rules, interrupted_events, ChatEvent, ChatSession};
 
 use super::{denied, ChatView};
 
@@ -242,7 +242,7 @@ mod tests {
     #[test]
     fn a_mode_left_mid_turn_applies_at_its_end_and_holds_messages_until_then() {
         use super::{apply_choice, Apply};
-        use wraithgrid_chat::{chat_adapter_for, ChatEvent, ChatLaunch, ChatSession};
+        use beekumi_chat::{chat_adapter_for, ChatEvent, ChatLaunch, ChatSession};
         let start = |cli: &str, script: &str| {
             let mut l = ChatLaunch::new("sh", std::env::temp_dir());
             l.args = vec!["-c".into(), script.into(), "fake".into()];

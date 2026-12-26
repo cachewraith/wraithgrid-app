@@ -6,12 +6,12 @@
 //! menu, the tool panel's button and the window's own buttons, so the panes need no row above
 //! them; its empty space moves the window.
 
+use beekumi_i18n::t;
 use std::cell::Cell;
-use wraithgrid_i18n::t;
 
+use beekumi_core::layout::{self, tab_ids, tabs_in};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::Sizable as _;
-use wraithgrid_core::layout::{self, tab_ids, tabs_in};
 
 use super::menu::MenuItem;
 use super::sidebar::pal;
@@ -1326,9 +1326,9 @@ mod tests {
     use core::prelude::v1::test;
 
     use super::{fitting, side, walk};
-    use wraithgrid_core::config::LayoutNode;
-    use wraithgrid_core::layout::{group, split};
-    use wraithgrid_core::types::SplitDir::{Col, Row};
+    use beekumi_core::config::LayoutNode;
+    use beekumi_core::layout::{group, split};
+    use beekumi_core::types::SplitDir::{Col, Row};
 
     fn pane(id: &str) -> LayoutNode {
         group(id.into(), vec![])

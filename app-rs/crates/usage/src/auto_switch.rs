@@ -4,9 +4,9 @@
 //! Pure: the app decides when to ask and does the switch. Port of
 //! `src/renderer/lib/auto-switch.ts`.
 
+use beekumi_i18n::t;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
-use wraithgrid_i18n::t;
 
 use regex::Regex;
 

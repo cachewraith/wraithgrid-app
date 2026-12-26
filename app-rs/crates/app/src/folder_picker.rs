@@ -6,18 +6,18 @@
 use crate::a11y::A11y as _;
 use crate::page::{z, Btn};
 use crate::tokens::cpx;
+use beekumi_core::config::Config;
+use beekumi_core::folders::{
+    crumbs, join_path, list_folder, looks_like_path, split_folder, toggle_pin, FolderEntry,
+    FolderList,
+};
+use beekumi_core::paths::{contract_home, home_dir, resolve_user_path};
+use beekumi_i18n::t;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_core::config::Config;
-use wraithgrid_core::folders::{
-    crumbs, join_path, list_folder, looks_like_path, split_folder, toggle_pin, FolderEntry,
-    FolderList,
-};
-use wraithgrid_core::paths::{contract_home, home_dir, resolve_user_path};
-use wraithgrid_i18n::t;
 
 pub enum FolderPickerEvent {
     Pick(String),

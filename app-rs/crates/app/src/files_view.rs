@@ -9,7 +9,7 @@
 //! belongs to the folder, so another chat on it (or the same one continued as another account)
 //! finds them as they were. The view knows nothing of the panel it is drawn in: it asks for
 //! what only the window can do through [`FilesEvent`]. The disk and git are read off the UI
-//! thread, one folder at a time as they are opened (`wraithgrid_files`).
+//! thread, one folder at a time as they are opened (`beekumi_files`).
 
 mod edit;
 mod ink;
@@ -20,13 +20,22 @@ mod viewer;
 pub use edit::keep_unsaved;
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use wraithgrid_i18n::t;
 
+use beekumi_files::doc::{self, Body, ImageKind, Opened, Stamp};
+use beekumi_files::drafts::Draft;
+use beekumi_files::link::{self, Target};
+use beekumi_files::state::{self, States};
+use beekumi_files::syntax::Lang;
+use beekumi_files::text::{indent, Format};
+use beekumi_files::tree::{Row, Tree};
+use beekumi_files::{dir, place};
+use beekumi_git::GitCli;
 use gpui_kit::component::input::{
     EditorState, InputEvent, InputState, Position, RangeDecoration, RangeDecorationCollection,
     RangeDecorationStyle, Rope, RopeExt as _, TabSize,
@@ -34,15 +43,6 @@ use gpui_kit::component::input::{
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
-use wraithgrid_files::doc::{self, Body, ImageKind, Opened, Stamp};
-use wraithgrid_files::drafts::Draft;
-use wraithgrid_files::link::{self, Target};
-use wraithgrid_files::state::{self, States};
-use wraithgrid_files::syntax::Lang;
-use wraithgrid_files::text::{indent, Format};
-use wraithgrid_files::tree::{Row, Tree};
-use wraithgrid_files::{dir, place};
-use wraithgrid_git::GitCli;
 
 use crate::changes::diff::FileView;
 
@@ -731,7 +731,7 @@ impl FilesView {
             let found = cx
                 .background_spawn(async move {
                     let all = crate::chat_view::file_lister().list(&root);
-                    wraithgrid_chat::files::rank_paths(&all, &query, FOUND_MAX)
+                    beekumi_chat::files::rank_paths(&all, &query, FOUND_MAX)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -792,7 +792,7 @@ impl FilesView {
     ) {
         let (root, named) = (self.root.clone(), target.path.clone());
         let find = move || {
-            let home = wraithgrid_core::paths::home_dir();
+            let home = beekumi_core::paths::home_dir();
             link::find(&root, &named, &home, || {
                 crate::chat_view::file_lister().list(&root).to_vec()
             })

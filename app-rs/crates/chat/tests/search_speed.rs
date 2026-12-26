@@ -1,12 +1,12 @@
 //! How long the search over all chats (#278) takes with 1,000 saved chats. Prints, and holds the
 //! 200 ms a search may take; run by hand (it writes about 300 MB to a temp folder):
-//! `cargo test --release -p wraithgrid-chat --test search_speed -- --ignored --nocapture`
+//! `cargo test --release -p beekumi-chat --test search_speed -- --ignored --nocapture`
 
 use std::time::Instant;
 
+use beekumi_chat::search::{Index, Target};
+use beekumi_chat::views::save_view;
 use serde_json::json;
-use wraithgrid_chat::search::{Index, Target};
-use wraithgrid_chat::views::save_view;
 
 const CHATS: usize = 1000;
 const TURNS: usize = 40;
