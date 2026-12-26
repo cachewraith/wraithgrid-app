@@ -31,6 +31,8 @@ fpm_build() {
   "$here/stage.sh" "$root" "$type"
   local deps=()
   for d in "$@"; do deps+=(--depends "$d"); done
+  # deb and rpm run the install script on an upgrade too; pacman needs to be told.
+  if [[ $type == pacman ]]; then deps+=(--after-upgrade "$here/after-install.sh"); fi
   fpm -s dir -t "$type" -C "$root" -f -p "$out/$file" \
     --name wraithgrid --provides beekumi --version "${version//-/\~}" --license MIT \
     --vendor cachewraith --maintainer cachewraith --url https://github.com/cachewraith/wraithgrid \

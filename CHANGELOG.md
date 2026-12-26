@@ -2,6 +2,7 @@
 
 ## 2026-12-26
 
+- [fix] Linux packages: an upgrade on Arch makes the `beekumi` command too; in-app updates install on Fedora 43 and later, whose rpm refuses unsigned packages (files: packaging/linux/package.sh, core/src/update.rs)
 - [release] 2.20.0: the first release as Beekumi, with everything since 2.19.0 (files: app/Cargo.toml, Cargo.lock, docs/{WHATS-NEW,CONTEXT,TODO}.md)
 - [chat] New chat opens as a chat or as the CLI itself in a terminal ("Open as", default in Settings → Chat); a tab's ⋯ menu moves a claude or codex conversation between the two; each claude terminal has its own conversation id, so it comes back with its own after a restart (files: dialogs.rs, shell.rs, shell/{as_cli,pane_menu}.rs, settings/pages.rs, core/{agent_cli,ids,config,prefs}.rs, chat/{cli_sessions,views}.rs, i18n/locales/{projects,settings,window}/*)
 - [fix] A past claude or codex session opened as a chat shows its old messages; it opened empty (files: shell/project_page.rs, shell/as_cli.rs, chat/src/cli_sessions.rs)

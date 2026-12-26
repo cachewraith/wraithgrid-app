@@ -556,7 +556,15 @@ pub fn install_command(kind: PackageKind, file: &Path) -> Option<(String, Vec<St
     };
     match kind {
         PackageKind::Deb => pk(&["dpkg", "-i"]),
-        PackageKind::Rpm => pk(&["rpm", "-U", "--replacepkgs", "--replacefiles"]),
+        // Our packages are not signed, which rpm 6 (Fedora 43) refuses; the file's SHA-256 was
+        // checked before this.
+        PackageKind::Rpm => pk(&[
+            "rpm",
+            "-U",
+            "--nosignature",
+            "--replacepkgs",
+            "--replacefiles",
+        ]),
         PackageKind::Pacman => pk(&["pacman", "-U", "--noconfirm"]),
         // The NSIS installer updates silently and starts the app again.
         PackageKind::Nsis => Some((
@@ -857,6 +865,8 @@ mod tests {
                 .1,
             vec!["pacman", "-U", "--noconfirm", "/t/w.pacman"]
         );
+        let (_, rpm) = install_command(PackageKind::Rpm, Path::new("/t/w.rpm")).unwrap();
+        assert!(rpm.contains(&"--nosignature".to_string()));
     }
 
     #[test]

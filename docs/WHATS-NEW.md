@@ -56,6 +56,7 @@ Wraithgrid has a new name, Beekumi, and a new look. It is the same app: your pro
 | Windows console windows | Adding an account or opening a chat no longer flashes a terminal window |
 | Long file mentions | A long @ path wraps inside your message instead of being cut off |
 | Sidebar highlight | A chat you switched away from no longer stays highlighted |
+| Updates on Fedora 43 and later | From this version on, updates install inside the app again. To get this one, run `sudo rpm -U --nosignature` on the downloaded .rpm |
 
 ---
 
