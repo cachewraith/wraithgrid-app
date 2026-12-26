@@ -57,7 +57,7 @@ pub fn jira_base(source: TaskSource, typed: &str) -> Result<String, String> {
     };
     let bad = || {
         t!(
-            "Type your Jira\u{2019}s address, like {example}.",
+            "Type your Jira’s address, like {example}.",
             example = example
         )
     };
@@ -79,16 +79,17 @@ pub fn jira_base(source: TaskSource, typed: &str) -> Result<String, String> {
     }
     let host = u.host_str().ok_or_else(bad)?;
     if u.scheme() != "https" && !(u.scheme() == "http" && loopback(&u)) {
-        return Err(
-            "The address must start with https://, so the token is never sent in the clear.".into(),
-        );
+        return Err(t!(
+            "The address must start with https://, so the token is never sent in the clear."
+        )
+        .into());
     }
     if cloud {
         // The token is for Atlassian: a mistyped address must not get it.
         return if u.scheme() == "https" && u.port().is_none() && host.ends_with(".atlassian.net") {
             Ok(format!("https://{host}"))
         } else {
-            Err(t!("A Jira Cloud address ends in .atlassian.net, like {example}. For your company\u{2019}s own Jira, use Jira (self-hosted).", example = example))
+            Err(t!("A Jira Cloud address ends in .atlassian.net, like {example}. For your company’s own Jira, use Jira (self-hosted).", example = example))
         };
     }
     if host.ends_with(".atlassian.net") {
@@ -237,11 +238,11 @@ impl Integrations {
             .map_err(|f| match f {
                 // Nothing is connected yet: "connect again" would be odd.
                 Fail::Token if source == TaskSource::JiraCloud => t!(
-                    "{label} didn\u{2019}t accept that. Check the email address, that the token was copied whole, and that it hasn\u{2019}t expired.",
+                    "{label} didn’t accept that. Check the email address, that the token was copied whole, and that it hasn’t expired.",
                     label = source.label()
                 ),
                 Fail::Token => t!(
-                    "{label} didn\u{2019}t accept that. Check it was copied whole and hasn\u{2019}t expired.",
+                    "{label} didn’t accept that. Check it was copied whole and hasn’t expired.",
                     label = source.label()
                 ),
                 f => f.say(source),
@@ -305,10 +306,7 @@ impl Integrations {
             .strip_prefix(c.base.as_str())
             .is_some_and(|rest| rest.starts_with('/'));
         if !here {
-            return Err(Fail::Said(format!(
-                "this issue is on another {} than the one connected in Settings \u{2192} Integrations.",
-                if c.source == TaskSource::Linear { "workspace" } else { "Jira" }
-            )));
+            return Err(Fail::Said(t!("this issue is on another {place} than the one connected in Settings → Integrations.", place = if c.source == TaskSource::Linear { "workspace" } else { "Jira" })));
         }
         self.of(&c)
     }
@@ -324,7 +322,7 @@ impl Integrations {
 }
 
 fn not_connected() -> Fail {
-    Fail::Said("not connected. Connect it in Settings \u{2192} Integrations.".into())
+    Fail::Said(t!("not connected. Connect it in Settings → Integrations.").into())
 }
 
 #[cfg(test)]

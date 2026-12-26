@@ -58,3 +58,16 @@ Beta: no fluent speaker has reviewed it in the running app.
 | remove | ដកចេញ |
 | quit | ចាកចេញ |
 | close | បិទ |
+| turn | ជុំ |
+| race | ប្រណាំង |
+| fork | បំបែក |
+| rewind | ត្រឡប់ថយ |
+| side chat | ការជជែកចំហៀង |
+| memory | ការចងចាំ |
+| full access | សិទ្ធិពេញលេញ |
+| stash (message) | ទុក |
+| tab | ផ្ទាំង |
+| plugin | plugin |
+| catalog | កាតាឡុក |
+| background host | host ផ្ទៃខាងក្រោយ |
+| keyring | keyring |

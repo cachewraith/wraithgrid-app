@@ -269,7 +269,7 @@ pub fn discard_file(
     if c.status == "?" {
         return std::fs::remove_file(l.root.join(&c.path))
             .map(|()| format!("Deleted {file}"))
-            .map_err(|e| format!("Could not delete {file}: {e}"));
+            .map_err(|e| t!("Could not delete {file}: {e}", file = file, e = e));
     }
     // A file in conflict is listed as modified too, by some gits.
     let unmerged = run

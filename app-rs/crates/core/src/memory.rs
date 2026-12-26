@@ -5,6 +5,7 @@
 //! runs a model. Pure apart from [`load`], [`save`] and [`write_prompt_file`].
 
 use std::path::{Path, PathBuf};
+use wraithgrid_i18n::t;
 
 use sha2::{Digest, Sha256};
 
@@ -53,14 +54,15 @@ pub enum MemoryError {
 impl std::fmt::Display for MemoryError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            MemoryError::Empty => write!(f, "The note is empty."),
-            MemoryError::Duplicate => write!(f, "That note is already in this folder's memory."),
-            MemoryError::Full { .. } => write!(
-                f,
-                "Memory is full ({} KB). Tidy it on the project page: remove or shorten notes.",
-                MEMORY_CAP / 1024
-            ),
-            MemoryError::NoSuchNote => write!(f, "That note is gone."),
+            MemoryError::Empty => f.write_str(t!("The note is empty.")),
+            MemoryError::Duplicate => {
+                f.write_str(t!("That note is already in this folder's memory."))
+            }
+            MemoryError::Full { .. } => f.write_str(&t!(
+                "Memory is full ({size} KB). Tidy it on the project page: remove or shorten notes.",
+                size = MEMORY_CAP / 1024
+            )),
+            MemoryError::NoSuchNote => f.write_str(t!("That note is gone.")),
         }
     }
 }
@@ -82,7 +84,7 @@ pub fn clean_note(text: &str) -> String {
         return one.to_string();
     }
     let cut: String = one.chars().take(NOTE_MAX - 1).collect();
-    format!("{}\u{2026}", cut.trim_end())
+    format!("{}…", cut.trim_end())
 }
 
 /// An answer or a selection as a note: its first [`REMEMBER_CHARS`] characters, cut at a word.
@@ -96,7 +98,7 @@ pub fn remember_text(text: &str) -> String {
         Some(i) if i > REMEMBER_CHARS / 2 => &cut[..i],
         _ => cut.as_str(),
     };
-    format!("{}\u{2026}", cut.trim_end())
+    format!("{}…", cut.trim_end())
 }
 
 fn same(a: &str, b: &str) -> bool {
@@ -430,9 +432,9 @@ fn no_link(p: &Path) -> std::io::Result<()> {
     match std::fs::symlink_metadata(p) {
         Ok(m) if m.file_type().is_symlink() => Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
-            format!(
-                "{} is a link; memory is not written through links",
-                p.display()
+            t!(
+                "{path} is a link; memory is not written through links",
+                path = p.display()
             ),
         )),
         _ => Ok(()),

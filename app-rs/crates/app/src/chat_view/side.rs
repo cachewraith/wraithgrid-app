@@ -917,8 +917,8 @@ impl Render for SideChat {
                                         // `.cmsg-imgs`: "2 images" after the text, `--mu`.
                                         .when(n > 0, |d| {
                                             d.child(div().text_color(mu).child(format!(
-                                                " {n} image{}",
-                                                if n == 1 { "" } else { "s" }
+                                                " {}",
+                                                tn!(n, "{n} image", "{n} images")
                                             )))
                                             .flex()
                                             .flex_wrap()

@@ -57,7 +57,7 @@ pub fn download_model(progress: impl FnMut(u64, u64)) -> Result<(), String> {
 }
 
 fn unsaved(e: std::io::Error) -> String {
-    format!("Couldn't save the speech model: {e}")
+    t!("Couldn't save the speech model: {e}", e = e)
 }
 
 fn fetch(
@@ -68,7 +68,8 @@ fn fetch(
     mut progress: impl FnMut(u64, u64),
 ) -> Result<(), String> {
     let dir = path.parent().expect("model dir");
-    std::fs::create_dir_all(dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
+    std::fs::create_dir_all(dir)
+        .map_err(|e| t!("Couldn't create {dir}: {e}", dir = dir.display(), e = e))?;
     let part = path.with_extension("bin.part");
     let mut file = std::fs::OpenOptions::new()
         .read(true)
@@ -130,7 +131,7 @@ fn fetch_rest(
     }
     let res = req
         .call()
-        .map_err(|e| format!("Couldn't download the speech model: {e}"))?;
+        .map_err(|e| t!("Couldn't download the speech model: {e}", e = e))?;
     if done > 0 && res.status().as_u16() != 206 {
         // The server sends it all again.
         file.set_len(0).map_err(unsaved)?;
@@ -144,7 +145,7 @@ fn fetch_rest(
     while done < bytes {
         let n = reader
             .read(&mut buf)
-            .map_err(|e| format!("The speech model's download stopped: {e}"))?;
+            .map_err(|e| t!("The speech model's download stopped: {e}", e = e))?;
         if n == 0 {
             return Err(t!("The speech model's download stopped early.").to_string());
         }
@@ -452,7 +453,7 @@ fn open_input(
     ))?;
     let config = device
         .default_input_config()
-        .map_err(|e| format!("Couldn't use the microphone: {e}"))?;
+        .map_err(|e| t!("Couldn't use the microphone: {e}", e = e))?;
     let rate = config.sample_rate();
     let channels = config.channels().max(1) as usize;
     let cap = rate as usize * (MAX_SECS as usize + 1);
@@ -473,7 +474,7 @@ fn open_input(
     }?;
     stream
         .play()
-        .map_err(|e| format!("Couldn't start the microphone: {e}"))?;
+        .map_err(|e| t!("Couldn't start the microphone: {e}", e = e))?;
     Ok((stream, rate))
 }
 
@@ -509,7 +510,7 @@ where
             |e| eprintln!("wraithgrid: microphone: {e}"),
             None,
         )
-        .map_err(|e| format!("Couldn't open the microphone: {e}"))
+        .map_err(|e| t!("Couldn't open the microphone: {e}", e = e))
 }
 
 /// Linear resampling; plenty for speech going into Whisper.
@@ -618,7 +619,7 @@ impl Engine {
         whisper_rs::install_logging_hooks();
         let path = model_path();
         let ctx = WhisperContext::new_with_params(&path, WhisperContextParameters::default())
-            .map_err(|e| format!("Couldn't load the speech model: {e}"))?;
+            .map_err(|e| t!("Couldn't load the speech model: {e}", e = e))?;
         let ctx = Arc::new(ctx);
         *slot = Some(ctx.clone());
         Ok(ctx)
@@ -656,7 +657,7 @@ impl Engine {
         let ctx = self.context()?;
         let mut state = ctx
             .create_state()
-            .map_err(|e| format!("Couldn't start the speech model: {e}"))?;
+            .map_err(|e| t!("Couldn't start the speech model: {e}", e = e))?;
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         params.set_language(Some(lang.unwrap_or("auto")));
         params.set_translate(self.translate.load(Ordering::Relaxed));
@@ -694,7 +695,7 @@ impl Engine {
         };
         state
             .full(params, audio)
-            .map_err(|e| format!("Couldn't turn the speech into text: {e}"))?;
+            .map_err(|e| t!("Couldn't turn the speech into text: {e}", e = e))?;
         let mut text = String::new();
         for i in 0..state.full_n_segments() {
             if let Some(seg) = state.get_segment(i) {

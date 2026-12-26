@@ -907,7 +907,7 @@ impl Render for AuthGate {
                         OTP_LENGTH = OTP_LENGTH
                     )
                 ),
-                ". It works for 10 minutes.".into(),
+                format!(". {}", t!("It works for 10 minutes.")),
             ),
             Screen::ResetPassword => t!(
                 "At least {MIN_PASSWORD} characters. Your other computers will be signed out.",

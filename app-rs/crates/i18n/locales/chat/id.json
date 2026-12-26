@@ -411,5 +411,10 @@
   "Couldn't download the speech model: {e}": "Model suara tidak bisa diunduh: {e}",
   "Forked from “{name}” · new session · {time}": "Fork dari “{name}” · sesi baru · {time}",
   "hide": "sembunyikan",
-  "show": "tampilkan"
+  "show": "tampilkan",
+  "{n} model | {n} models": {
+    "other": "{n} model"
+  },
+  "microphone": "mikrofon",
+  "{d} ({n} times)": "{d} ({n} kali)"
 }

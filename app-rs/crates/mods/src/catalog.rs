@@ -162,7 +162,7 @@ fn git(args: &[&str], cwd: &Path, env: &Env) -> Result<String, String> {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
         Err(last_line(&String::from_utf8_lossy(&out.stderr))
-            .unwrap_or_else(|| format!("git {} failed", args[0])))
+            .unwrap_or_else(|| t!("git {command} failed", command = args[0])))
     }
 }
 
@@ -181,7 +181,7 @@ pub fn clone_mod(home: &Path, m: &CatalogMod, env: &Env) -> Result<String, Strin
             home = contract_home(&dir, home)
         ));
     }
-    std::fs::create_dir_all(&root).map_err(|e| format!("Could not download the mod: {e}"))?;
+    std::fs::create_dir_all(&root).map_err(|e| t!("Could not download the mod: {e}", e = e))?;
     let url = format!("https://github.com/{repo}.git");
     git(
         &["clone", "--depth", "1", "--", &url, &dir.to_string_lossy()],

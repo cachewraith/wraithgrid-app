@@ -570,7 +570,7 @@ impl Focusable for AccountsView {
 }
 
 /// The table's columns (`.acc-tr`'s grid): Account 1.5fr (170 at least), Provider 1fr (110),
-/// Status 1.2fr (176, room for Sign in), Open panes 84px, then the 28px for the actions.
+/// Status 1.2fr (216, room for Sign in in every language), Open panes 84px, then the 28px for the actions.
 fn columns(cells: [AnyElement; 4], acts: Option<AnyElement>) -> Vec<AnyElement> {
     let [name, prov, status, num] = cells;
     let col = |grow: f32, min: f32, el: AnyElement| {
@@ -588,7 +588,7 @@ fn columns(cells: [AnyElement; 4], acts: Option<AnyElement>) -> Vec<AnyElement> 
     let mut out = vec![
         col(1.5, 170., name),
         col(1., 110., prov),
-        col(1.2, 176., status),
+        col(1.2, 216., status),
         div().w(z(84.)).flex_none().child(num).into_any_element(),
     ];
     out.push(

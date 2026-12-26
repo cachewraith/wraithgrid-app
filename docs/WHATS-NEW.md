@@ -5,6 +5,9 @@
 | New look | A slim icon rail, a calmer project list, and a status line with every account's limits. New, sharper icons, and buttons that respond smoothly |
 | Tabs | Every place in the grid holds several chats and terminals as tabs. Drag a tab to another place, or to a side to split it. Your saved layouts open as they were |
 | Tool panel | Files, changes, history, pull request and tasks share one panel at the right (Ctrl+Shift+D) |
+| Plugins | Add commands, panels and themes to Wraithgrid from Settings → Plugins. Each runs in a sandbox and asks before it reads a chat or file or uses the network; none can reach your accounts or sign-ins. Mods for claude's own screen are now under Claude mods |
+| Your language | Khmer, Portuguese (Brazil) and Indonesian cover the whole app, errors and notifications included. They are Beta: tell us what reads wrong. Settings → General → Language |
+| Small windows | Wraithgrid fits a window 420 pixels wide: the project list opens from a Menu button |
 | Calmer chats | Answers read as text, with what the agent did in short lines you can open. The message box is simpler and the account is still one click away |
 | Fonts and contrast | Choose the interface font, the code font and the contrast in Settings → Appearance |
 | Qwen Code | Add Qwen Code accounts, each with its own sign-in, and use them in chats and terminal panes |

@@ -79,7 +79,7 @@ pub fn clone_repo(
 ) -> Result<Cloned, String> {
     let url = url.trim();
     if !valid_clone_url(url) {
-        return Err("Use an https:// or SSH address of a Git repository.".into());
+        return Err(t!("Use an https:// or SSH address of a Git repository.").into());
     }
     if let Some(b) = branch {
         if !valid_branch_name(b) {

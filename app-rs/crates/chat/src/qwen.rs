@@ -4,6 +4,7 @@
 //! (tests/fixtures/qwen-chat.ndjson, captured with a local stand-in for the model).
 
 use std::collections::HashMap;
+use wraithgrid_i18n::t;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -254,7 +255,7 @@ impl QwenAdapter {
             } else {
                 out.events.push(ChatEvent::Notice {
                     level: NoticeLevel::Error,
-                    text: format!("Couldn't change mode: {}", s(r, "error")),
+                    text: t!("Couldn't change mode: {why}", why = s(r, "error")),
                 });
             }
             // The mode in force: the new one, or the one the view must go back to.

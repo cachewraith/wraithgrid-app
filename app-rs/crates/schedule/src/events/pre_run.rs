@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use wraithgrid_core::preview::{shell_launch, DevServer, PreviewEvent};
 
@@ -36,21 +37,21 @@ pub fn run(
         }
         _ => {}
     })
-    .map_err(|e| format!("it did not start: {e}"))?;
+    .map_err(|e| t!("it did not start: {e}", e = e))?;
     match rx.recv_timeout(limit) {
         Ok((Some(0), _)) => Ok(()),
         Ok((_, Some(e))) => Err(e),
         Ok((code, None)) => {
-            let how = code.map_or("a signal".into(), |c| c.to_string());
+            let how = code.map_or(t!("a signal").into(), |c| c.to_string());
             let last = last.lock().unwrap_or_else(PoisonError::into_inner);
             Err(match last.trim() {
-                "" => format!("ended with {how}"),
-                last => format!("ended with {how}: {last}"),
+                "" => t!("ended with {how}", how = how),
+                last => t!("ended with {how}: {last}", how = how, last = last),
             })
         }
         Err(_) => {
             program.stop();
-            Err(format!("still running after {} s", limit.as_secs()))
+            Err(t!("still running after {secs} s", secs = limit.as_secs()))
         }
     }
 }

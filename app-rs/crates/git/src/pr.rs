@@ -181,7 +181,7 @@ pub fn parse_pr_url(out: &str) -> Option<String> {
 /// gh's error as one line: its last line says what failed (earlier ones are warnings).
 fn gh_error(e: &GitError) -> String {
     if e.spawn_failed() {
-        return "gh is not installed.".into();
+        return t!("gh is not installed.").into();
     }
     let text = if e.stderr.trim().is_empty() {
         &e.message
@@ -192,7 +192,7 @@ fn gh_error(e: &GitError) -> String {
         .lines()
         .map(str::trim)
         .rfind(|l| !l.is_empty())
-        .unwrap_or("gh failed");
+        .unwrap_or(t!("gh failed"));
     line.chars().take(300).collect()
 }
 
@@ -320,7 +320,7 @@ pub fn create_pull_request(
                     url,
                     existed: false,
                 })
-                .ok_or_else(|| "gh made no pull request link.".into()),
+                .ok_or_else(|| t!("gh made no pull request link.").into()),
             // A second Create, or one made elsewhere: gh names the open one.
             Err(e) => match parse_pr_url(&e.stderr) {
                 Some(url) if e.stderr.contains("already exists") => {

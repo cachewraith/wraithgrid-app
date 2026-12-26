@@ -24,7 +24,7 @@ pub fn name_problem(name: &str, windows: bool) -> Option<&'static str> {
     if windows {
         if name.contains(['<', '>', ':', '"', '|', '?', '*']) || name.chars().any(char::is_control)
         {
-            return Some("Windows doesn\u{2019}t allow < > : \" | ? * in a name.");
+            return Some(t!("Windows doesn’t allow <>:\"|?* in a name."));
         }
         if name.ends_with(['.', ' ']) {
             return Some(t!(
@@ -86,7 +86,7 @@ pub fn create(root: &Path, dir: &str, name: &str, as_dir: bool) -> Result<String
     };
     made.map_err(|e| match e.kind() {
         std::io::ErrorKind::AlreadyExists => t!("{name} is there already.", name = name),
-        _ => format!("Could not make {name}: {e}"),
+        _ => t!("Could not make {name}: {e}", name = name, e = e),
     })?;
     Ok(place::child(dir, name))
 }
@@ -107,7 +107,7 @@ pub fn rename(root: &Path, rel: &str, name: &str) -> Result<String, String> {
     if !only_case && fs::symlink_metadata(&to).is_ok() {
         return Err(t!("{name} is there already.", name = name));
     }
-    fs::rename(&from, &to).map_err(|e| format!("Could not rename {old}: {e}"))?;
+    fs::rename(&from, &to).map_err(|e| t!("Could not rename {old}: {e}", old = old, e = e))?;
     Ok(place::child(place::parent(rel), name))
 }
 
@@ -123,7 +123,13 @@ pub fn trash(
     bin: &dyn Fn(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
     let path = entry(root, rel)?;
-    bin(&path).map_err(|e| format!("Could not move {} to the trash: {e}", place::name(rel)))
+    bin(&path).map_err(|e| {
+        t!(
+            "Could not move {name} to the trash: {e}",
+            name = place::name(rel),
+            e = e
+        )
+    })
 }
 
 pub fn system_trash(path: &Path) -> Result<(), String> {

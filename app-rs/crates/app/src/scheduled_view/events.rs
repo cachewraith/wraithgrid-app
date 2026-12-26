@@ -47,12 +47,12 @@ impl EventForm {
             every: t.every,
             anyone: t.anyone,
             repo: input(t.repo, t!("the project's")),
-            branch: input(t.branch, "any"),
-            author: input(t.author, "any"),
-            label: input(t.label, "any"),
-            check: input(t.check, "any"),
+            branch: input(t.branch, t!("any")),
+            author: input(t.author, t!("any")),
+            label: input(t.label, t!("any")),
+            check: input(t.check, t!("any")),
             per_hour: input(t.per_hour.to_string(), "5"),
-            pre_run: input(t.pre_run, "none"),
+            pre_run: input(t.pre_run, t!("none")),
             hook: None,
             copied: None,
         }
@@ -422,7 +422,7 @@ impl JobDialog {
             Cell::Wide(team_f(t!("Secret"), second, cx).into_any_element()),
             Cell::Wide(
                 job_note(
-                    "Takes a POST from this computer while Wraithgrid is open or in the tray. Sign the body with the secret as GitHub does: X-Hub-Signature-256: sha256=<HMAC-SHA256>. The same X-GitHub-Delivery (without one, the same body) counts once.",
+                    t!("Takes a POST from this computer while Wraithgrid is open or in the tray. Sign the body with the secret as GitHub does: X-Hub-Signature-256: sha256=<HMAC-SHA256>. The same X-GitHub-Delivery (without one, the same body) counts once."),
                     p.fa,
                 )
                 .into_any_element(),

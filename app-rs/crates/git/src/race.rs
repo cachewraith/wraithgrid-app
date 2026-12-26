@@ -7,7 +7,7 @@
 //! uncommitted and new files count and the runner's own index is never touched.
 
 use std::path::Path;
-use wraithgrid_i18n::t;
+use wraithgrid_i18n::{t, tn};
 
 use serde::{Deserialize, Serialize};
 
@@ -210,15 +210,16 @@ pub fn keep_runner(
             race = race
         ));
     }
-    let commits = if n == 1 {
-        "1 commit".to_string()
-    } else {
-        format!("{n} commits")
-    };
+    let commits = tn!(n, "{n} commit", "{n} commits");
     match how {
         KeepHow::Merge => {
             merge_into(run, target, &race, branch)?;
-            Ok(format!("Merged {race} into {branch} ({commits})"))
+            Ok(t!(
+                "Merged {race} into {branch} ({commits})",
+                race = race,
+                branch = branch,
+                commits = commits
+            ))
         }
         KeepHow::CherryPick => {
             if let Err(e) = run.run(&["cherry-pick", &range], target, true) {
@@ -230,7 +231,12 @@ pub fn keep_runner(
                     why = e.first_line()
                 ));
             }
-            Ok(format!("Cherry-picked {commits} of {race} onto {branch}"))
+            Ok(t!(
+                "Cherry-picked {commits} of {race} onto {branch}",
+                commits = commits,
+                race = race,
+                branch = branch
+            ))
         }
     }
 }

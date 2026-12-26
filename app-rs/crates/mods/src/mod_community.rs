@@ -331,7 +331,7 @@ impl CommunityCatalog {
         };
         let entries = parse_community_page(&page);
         if entries.is_empty() {
-            return Err("claudemod.com listed no mods Wraithgrid can read.".into());
+            return Err(t!("claudemod.com listed no mods Wraithgrid can read.").into());
         }
         let mut found = Vec::new();
         for batch in entries.chunks(PARALLEL) {

@@ -2,6 +2,7 @@
 //! only passes on to the renderer (user, config) stay JSON values.
 
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -151,7 +152,7 @@ impl Client {
         let res = (self.http)(req).map_err(|e| ApiError {
             status: 0,
             code: "network".into(),
-            message: format!("Can't reach the Wraithgrid server ({e})"),
+            message: t!("Can't reach the Wraithgrid server ({e})", e = e),
         })?;
         let parsed: Value = if res.body.is_empty() {
             Value::Null
@@ -168,7 +169,7 @@ impl Client {
             message: err["message"]
                 .as_str()
                 .map(str::to_owned)
-                .unwrap_or_else(|| format!("The server answered {}", res.status)),
+                .unwrap_or_else(|| t!("The server answered {status}", status = res.status)),
         })
     }
 
@@ -506,7 +507,7 @@ fn bad_answer(e: impl std::fmt::Display) -> ApiError {
     ApiError {
         status: 0,
         code: "bad_answer".into(),
-        message: format!("The server's answer didn't make sense ({e})"),
+        message: t!("The server's answer didn't make sense ({e})", e = e),
     }
 }
 

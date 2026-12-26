@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-26
+
+- [plugins] Plugins for Wraithgrid's own window, in a WebAssembly sandbox: palette and `/` commands, a side panel, settings, themes and events; Settings → Plugins with the catalog of cachewraith/wraithgrid-plugins, permissions asked at install and checked at every request, Load from folder…; "Mods" is now "Claude mods" (#290) (files: crates/plugins, plugins_view.rs, plugin_panel.rs, shell/plugins.rs, mods_view.rs, settings/pages.rs, gpui.yml, ADR 0007)
+- [i18n] Every text a person reads is translatable, also errors, notifications, the tray and the sign-in page; Khmer, Portuguese and Indonesian are complete, still Beta until a fluent speaker has read them; the other languages show English for what they lack (#287) (files: crates/i18n, every view, crates/{git,chat,mods,tasks,schedule,voice,cloud,core,files,plugins,themes,secrets})
+- [ui] Files, diffs and previews open as tabs among the chats; windows go down to 420px with the project list behind a Menu button; Alt+1–4 for the rail (#291) (files: shell/{tabs,sidebar,tool_panel}.rs, shell.rs, files_view/*, changes/*, core/{layout,shortcuts}.rs)
+- [fix] Longer words fit: Running's buttons wrap, the account menu and its warning, the Accounts status column, the Keyboard choices, the palette in a short window, the message box's choices in a narrow chat (files: running_view.rs, shell/{sidebar,menu}.rs, accounts_view.rs, settings/keys.rs, dialogs.rs, chat_view/extras.rs)
+
 ## 2026-12-25
 
 - [sidebar] The chat cards after Orca's: a two-line block without a box at rest, a soft fill under the pointer, a stronger one when open; name and state or time, then the grey provider logo and the branch; "Needs you" and "Failed" as tinted labels; projects in bold as headings, joined to their chats by a thin tree line; every card on show has its branch, read once a minute; chat names lose a prompt's leading `#`/`-` (files: shell/sidebar.rs, shell/sidebar/{cards,chats}.rs, shell/git_button.rs, chat_places.rs, shell.rs, shell/icons.rs)

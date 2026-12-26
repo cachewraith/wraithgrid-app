@@ -334,8 +334,10 @@ fn was_replaced(c: &Value, all: &Value) -> bool {
 
 /// `gh pr view --json …` output.
 pub fn parse_pr_view(json: &str) -> Result<PrView, String> {
-    let v: Value = serde_json::from_str(json).map_err(|_| "gh's answer could not be read.")?;
-    let number = v["number"].as_u64().ok_or("gh's answer has no number.")?;
+    let v: Value = serde_json::from_str(json).map_err(|_| t!("gh's answer could not be read."))?;
+    let number = v["number"]
+        .as_u64()
+        .ok_or(t!("gh's answer has no number."))?;
     let state = match text(&v, "state") {
         "MERGED" => PrState::Merged,
         "CLOSED" => PrState::Closed,
@@ -377,8 +379,8 @@ pub fn parse_pr_view(json: &str) -> Result<PrView, String> {
 
 /// `gh issue list --json …` output; rows without a number are dropped.
 pub fn parse_issue_list(json: &str) -> Result<Vec<IssueRow>, String> {
-    let v: Value = serde_json::from_str(json).map_err(|_| "gh's answer could not be read.")?;
-    let rows = v.as_array().ok_or("gh's answer is not a list.")?;
+    let v: Value = serde_json::from_str(json).map_err(|_| t!("gh's answer could not be read."))?;
+    let rows = v.as_array().ok_or(t!("gh's answer is not a list."))?;
     Ok(rows
         .iter()
         .take(ISSUES_LIMIT)
@@ -397,9 +399,11 @@ pub fn parse_issue_list(json: &str) -> Result<Vec<IssueRow>, String> {
 
 /// `gh issue view N --json …` output.
 pub fn parse_issue_view(json: &str) -> Result<IssueView, String> {
-    let v: Value = serde_json::from_str(json).map_err(|_| "gh's answer could not be read.")?;
+    let v: Value = serde_json::from_str(json).map_err(|_| t!("gh's answer could not be read."))?;
     Ok(IssueView {
-        number: v["number"].as_u64().ok_or("gh's answer has no number.")?,
+        number: v["number"]
+            .as_u64()
+            .ok_or(t!("gh's answer has no number."))?,
         title: line(text(&v, "title"), GH_TITLE_MAX),
         body: clean(text(&v, "body"), GH_BODY_MAX),
         author: login(&v),
@@ -423,7 +427,7 @@ pub fn github_repo(remote_url: &str) -> Option<String> {
 /// gh's error as one line: its last line says what failed (earlier ones are warnings).
 pub(crate) fn gh_error(e: &GitError) -> String {
     if e.spawn_failed() {
-        return "gh is not installed.".into();
+        return t!("gh is not installed.").into();
     }
     let text = if e.stderr.trim().is_empty() {
         &e.message
@@ -434,7 +438,7 @@ pub(crate) fn gh_error(e: &GitError) -> String {
         .lines()
         .map(str::trim)
         .rfind(|l| !l.is_empty())
-        .unwrap_or("gh failed");
+        .unwrap_or(t!("gh failed"));
     line.chars().take(300).collect()
 }
 
@@ -540,8 +544,8 @@ pub fn issue_view(
     }
     let repo = match gh_repo(run, gh, cwd)? {
         Ok(repo) => repo,
-        Err(GhState::Missing) => return Err("gh is not installed.".into()),
-        Err(GhState::SignedOut) => return Err("gh is not signed in.".into()),
+        Err(GhState::Missing) => return Err(t!("gh is not installed.").into()),
+        Err(GhState::SignedOut) => return Err(t!("gh is not signed in.").into()),
         Err(_) => return Err(t!("Issues are read from GitHub remotes only.").into()),
     };
     issue_view_in(gh, cwd, &repo, number)

@@ -411,5 +411,10 @@
   "Couldn't download the speech model: {e}": "ទាញយកម៉ូដែលសំឡេងមិនបាន៖ {e}",
   "Forked from “{name}” · new session · {time}": "បំបែកពី «{name}» · វគ្គថ្មី · {time}",
   "hide": "លាក់",
-  "show": "បង្ហាញ"
+  "show": "បង្ហាញ",
+  "{n} model | {n} models": {
+    "other": "{n} ម៉ូដែល"
+  },
+  "microphone": "មីក្រូហ្វូន",
+  "{d} ({n} times)": "{d} ({n} ដង)"
 }

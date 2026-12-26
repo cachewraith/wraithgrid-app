@@ -8,7 +8,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_chat::composer::{model_tabs, tab_of, ModelTab, PopupPlace};
 use wraithgrid_chat::{cycle_modes, effort_label, ChatMode, CHAT_MODES};
-use wraithgrid_i18n::t;
+use wraithgrid_i18n::{t, tn};
 
 use super::{ChatView, Picker};
 use crate::a11y::A11y as _;
@@ -414,7 +414,11 @@ impl ChatView {
         let el = div()
             .id(SharedString::from(format!("model-tab-{}", t.id)))
             .role(Role::Tab)
-            .aria_label(format!("{}, {} models", t.label, t.models.len()))
+            .aria_label(format!(
+                "{}, {}",
+                t.label,
+                tn!(t.models.len(), "{n} model", "{n} models")
+            ))
             .aria_selected(on)
             .relative()
             .flex_none()

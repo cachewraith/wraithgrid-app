@@ -5,6 +5,7 @@
 use base64::Engine as _;
 use serde_json::{json, Value};
 use wraithgrid_core::task_link::{TaskScope, TaskSource};
+use wraithgrid_i18n::t;
 use wraithgrid_secrets::Secret;
 
 use crate::adf::{adf, wiki};
@@ -124,7 +125,7 @@ fn said(body: &str) -> Fail {
     let fields = v["errors"].as_object().into_iter().flat_map(|o| o.values());
     let words: Vec<&str> = list.chain(fields).filter_map(Value::as_str).collect();
     Fail::Said(if words.is_empty() {
-        "the request was refused.".into()
+        t!("the request was refused.").into()
     } else {
         line(&words.join(" "), 400)
     })
@@ -156,9 +157,7 @@ fn jql(q: &Query) -> Result<String, Fail> {
     }
     if let Some(p) = &q.scope {
         if p.is_empty() || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
-            return Err(Fail::Said(
-                "that project\u{2019}s key can\u{2019}t be used.".into(),
-            ));
+            return Err(Fail::Said(t!("that project’s key can’t be used.").into()));
         }
         all.push(format!("project = \"{p}\""));
     }
@@ -275,7 +274,7 @@ impl Tracker for Jira {
         match self.send(&path, Some(json!({ "transition": { "id": to.id } }))) {
             Ok(_) => Ok(()),
             // A transition's screen may want more than a click (a resolution, a comment).
-            Err(Fail::Said(s)) => Err(Fail::Said(format!("{s} Change it on Jira\u{2019}s page."))),
+            Err(Fail::Said(s)) => Err(Fail::Said(t!("{s} Change it on Jira’s page.", s = s))),
             Err(e) => Err(e),
         }
     }

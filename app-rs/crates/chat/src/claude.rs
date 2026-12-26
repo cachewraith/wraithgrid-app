@@ -5,6 +5,7 @@
 //! events and replies out, so it is tested without a process.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use wraithgrid_i18n::t;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -154,7 +155,7 @@ pub fn describe_claude_tool(name: &str, input: &Value) -> ToolDescription {
                 .collect();
             d(
                 ToolKind::Todo,
-                &format!("{done}/{} done", todos.len()),
+                &t!("{done}/{all} done", done = done, all = todos.len()),
                 Some(ToolPreview::Todos { items }),
             )
         }
@@ -345,7 +346,7 @@ impl ClaudeAdapter {
                         since: self.task_since.get(&id).copied().unwrap_or(now),
                         id,
                         kind,
-                        label: or(label, "Background task").to_string(),
+                        label: or(label, t!("Background task")).to_string(),
                     }
                 })
                 .collect();
@@ -535,7 +536,10 @@ impl ClaudeAdapter {
         let error = failed.then(|| {
             let text = s(msg, "result");
             if text.is_empty() {
-                format!("The turn failed ({}).", or(s(msg, "subtype"), "error"))
+                t!(
+                    "The turn failed ({why}).",
+                    why = or(s(msg, "subtype"), "error")
+                )
             } else {
                 text.to_string()
             }
@@ -573,9 +577,9 @@ impl ClaudeAdapter {
         if self.mode_reqs.remove(s(r, "request_id")) && s(r, "subtype") == "error" {
             push.push(ChatEvent::Notice {
                 level: NoticeLevel::Error,
-                text: format!(
-                    "Couldn't change mode: {}",
-                    or(s(r, "error"), "claude refused it")
+                text: t!(
+                    "Couldn't change mode: {why}",
+                    why = or(s(r, "error"), t!("claude refused it"))
                 ),
             });
             if let Some(mode) = self.mode {

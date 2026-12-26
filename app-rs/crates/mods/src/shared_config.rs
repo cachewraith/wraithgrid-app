@@ -13,6 +13,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
+use wraithgrid_i18n::{mark, t, tr};
 
 use serde::{Deserialize, Serialize};
 
@@ -187,9 +188,9 @@ fn copy_verbatim(src: &Path, dst: &Path) -> io::Result<()> {
     if ft.is_file() {
         return fs::copy(src, dst).map(|_| ());
     }
-    Err(io::Error::other(format!(
-        "cannot copy {}: not a file, folder or link",
-        src.display()
+    Err(io::Error::other(t!(
+        "cannot copy {path}: not a file, folder or link",
+        path = src.display()
     )))
 }
 
@@ -486,7 +487,7 @@ pub struct SharedReportEntry {
 }
 
 /// The UI text when switching the mode fails as a whole.
-pub const SHARED_APPLY_FAILED: &str = "Could not update the shared CLAUDE.md and skills";
+pub const SHARED_APPLY_FAILED: &str = mark!("Could not update the shared CLAUDE.md and skills");
 
 /// One brain per provider (~/.wraithgrid/shared/<cli>), seeded once per run.
 pub struct SharedBrains {
@@ -555,17 +556,18 @@ impl SharedBrains {
         match linked {
             Ok(results) => {
                 for r in results.iter().filter(|r| r.outcome == LinkOutcome::Failed) {
-                    log(&format!(
-                        "could not link shared {} for {}: {}",
-                        r.item,
-                        account.name,
-                        r.error.as_deref().unwrap_or("")
+                    log(&t!(
+                        "could not link shared {item} for {account}: {why}",
+                        item = r.item,
+                        account = account.name,
+                        why = r.error.as_deref().unwrap_or("")
                     ));
                 }
             }
-            Err(e) => log(&format!(
-                "could not share instructions and skills with {}: {e}",
-                account.name
+            Err(e) => log(&t!(
+                "could not share instructions and skills with {account}: {e}",
+                account = account.name,
+                e = e
             )),
         }
     }
@@ -616,7 +618,7 @@ impl SharedBrains {
             }
             Err(e) => {
                 log(&format!("shared:apply failed: {e}"));
-                Err(SHARED_APPLY_FAILED.into())
+                Err(tr(SHARED_APPLY_FAILED).into())
             }
         }
     }

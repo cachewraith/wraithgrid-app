@@ -298,7 +298,7 @@ impl SettingsView {
                 format_args(&s.shell_args),
                 t!("Arguments (optional), e.g. --login -i"),
             ),
-            (Field::BranchPrefix, text("branchPrefix"), "none"),
+            (Field::BranchPrefix, text("branchPrefix"), t!("none")),
             (
                 Field::WorktreeFolder,
                 text("worktreeFolder"),
@@ -325,7 +325,7 @@ impl SettingsView {
         }
         for cli in AgentCli::ALL {
             if let Some(key) = wraithgrid_chat::extra_args::pref_key(cli.as_str()) {
-                fields.push((Field::CliArgs(*cli), text(key), "none"));
+                fields.push((Field::CliArgs(*cli), text(key), t!("none")));
             }
         }
         let mut inputs = Vec::new();

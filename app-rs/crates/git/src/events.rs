@@ -5,6 +5,7 @@
 //! (the schedule crate's) to know. Answers are trimmed by gh's `--jq` and parsed here.
 
 use std::path::Path;
+use wraithgrid_i18n::t;
 
 use serde_json::Value;
 
@@ -69,12 +70,12 @@ pub fn repo_of_folder(run: &dyn GitRunner, cwd: &Path) -> Result<String, String>
     let url = run
         .run(&["remote", "get-url", &remote], cwd, false)
         .map_err(|e| e.first_line())?;
-    github_repo(&url).ok_or_else(|| "The project's remote is not on github.com.".into())
+    github_repo(&url).ok_or_else(|| t!("The project's remote is not on github.com.").into())
 }
 
 fn api_error(e: &GitError) -> String {
     if e.stderr.contains("gh auth login") {
-        return "gh is not signed in.".into();
+        return t!("gh is not signed in.").into();
     }
     gh_error(e)
 }
@@ -109,8 +110,8 @@ fn pages(
             jq,
         )?;
         let rows: Value =
-            serde_json::from_str(&answer).map_err(|_| "gh's answer could not be read.")?;
-        let rows = rows.as_array().ok_or("gh's answer is not a list.")?;
+            serde_json::from_str(&answer).map_err(|_| t!("gh's answer could not be read."))?;
+        let rows = rows.as_array().ok_or(t!("gh's answer is not a list."))?;
         let stamp = |r: Option<&Value>| r.map(|r| time(r, "at")).unwrap_or_default();
         if page == 1 {
             out.newest = stamp(rows.first());
@@ -263,7 +264,7 @@ fn graphql(
     repo: &str,
     variables: &[(&str, &str)],
 ) -> Result<Value, String> {
-    let (owner, name) = repo.split_once('/').ok_or("Not a repository.")?;
+    let (owner, name) = repo.split_once('/').ok_or(t!("Not a repository."))?;
     let mut args = vec![
         "api".to_string(),
         "graphql".into(),
@@ -279,12 +280,12 @@ fn graphql(
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let answer = gh.run(&args, cwd, true).map_err(|e| api_error(&e))?;
     let mut v: Value =
-        serde_json::from_str(&answer).map_err(|_| "gh's answer could not be read.")?;
+        serde_json::from_str(&answer).map_err(|_| t!("gh's answer could not be read."))?;
     let r = v["data"]["repository"].take();
     if r.is_object() {
         Ok(r)
     } else {
-        Err("gh's answer has no repository.".into())
+        Err(t!("gh's answer has no repository.").into())
     }
 }
 

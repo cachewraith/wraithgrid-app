@@ -27,8 +27,8 @@ impl MergeMethod {
     /// What it does, as in "Merge a into b with …".
     pub fn words(self) -> &'static str {
         match self {
-            MergeMethod::Merge => "a merge commit",
-            MergeMethod::Squash => "a squash (one commit)",
+            MergeMethod::Merge => t!("a merge commit"),
+            MergeMethod::Squash => t!("a squash (one commit)"),
             MergeMethod::Rebase => "a rebase",
         }
     }
@@ -238,10 +238,11 @@ pub fn pr_work(gh: &dyn GitRunner, cwd: &Path, repo: &str, number: u64) -> Resul
             args.extend(["-f", c.as_str()]);
         }
         let out = gh.run(&args, cwd, true).map_err(|e| gh_error(&e))?;
-        let v: Value = serde_json::from_str(&out).map_err(|_| "gh's answer could not be read.")?;
+        let v: Value =
+            serde_json::from_str(&out).map_err(|_| t!("gh's answer could not be read."))?;
         let r = &v["data"]["repository"];
         if !r["pullRequest"].is_object() {
-            return Err("gh's answer has no pull request.".into());
+            return Err(t!("gh's answer has no pull request.").into());
         }
         let page = &r["pullRequest"]["reviewThreads"];
         let w = work.get_or_insert_with(|| PrWork {
@@ -261,7 +262,7 @@ pub fn pr_work(gh: &dyn GitRunner, cwd: &Path, repo: &str, number: u64) -> Resul
             break;
         }
     }
-    work.ok_or_else(|| "gh's answer has no pull request.".into())
+    work.ok_or_else(|| t!("gh's answer has no pull request.").into())
 }
 
 /// "a", "a and b", "a, b and 3 more".
@@ -269,8 +270,8 @@ fn names(list: &[String]) -> String {
     match list {
         [] => String::new(),
         [a] => a.clone(),
-        [a, b] => format!("{a} and {b}"),
-        [a, b, rest @ ..] => format!("{a}, {b} and {} more", rest.len()),
+        [a, b] => t!("{a} and {b}", a = a, b = b),
+        [a, b, rest @ ..] => t!("{a}, {b} and {n} more", n = rest.len(), a = a, b = b),
     }
 }
 
@@ -300,7 +301,7 @@ pub fn merge_block(f: &MergeFacts, unresolved: usize) -> Option<String> {
         Some(t!("It needs an approving review.").into())
     } else if !clear && !f.required_running.is_empty() {
         Some(t!(
-            "A required check hasn\u{2019}t finished: {checks}.",
+            "A required check hasn’t finished: {checks}.",
             checks = names(&f.required_running)
         ))
     } else if f.status == "BEHIND" {
@@ -310,14 +311,11 @@ pub fn merge_block(f: &MergeFacts, unresolved: usize) -> Option<String> {
         ))
     } else if blocked && unresolved > 0 {
         Some(t!(
-            "The rules for {base} don\u{2019}t allow it yet. They may need every thread resolved.",
+            "The rules for {base} don’t allow it yet. They may need every thread resolved.",
             base = base
         ))
     } else if blocked {
-        Some(t!(
-            "The rules for {base} don\u{2019}t allow it yet.",
-            base = base
-        ))
+        Some(t!("The rules for {base} don’t allow it yet.", base = base))
     } else if f.queue {
         Some(t!(
             "{base} has a merge queue. Merge it on GitHub.",
@@ -458,7 +456,8 @@ pub fn pr_step(
         let out = gh
             .run(&["pr", "view", &n, &r, "--json=baseRefName"], cwd, true)
             .map_err(|e| step_error(&e))?;
-        let v: Value = serde_json::from_str(&out).map_err(|_| "gh's answer could not be read.")?;
+        let v: Value =
+            serde_json::from_str(&out).map_err(|_| t!("gh's answer could not be read."))?;
         let now = line(text(&v, "baseRefName"), NAME_MAX);
         if now != a.base {
             return Err(t!(

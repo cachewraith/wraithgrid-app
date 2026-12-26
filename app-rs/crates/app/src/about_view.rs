@@ -732,7 +732,11 @@ impl AboutView {
                                         "installed" => theme.success,
                                         _ => fa,
                                     })
-                                    .child(tag),
+                                    .child(if tag == "new" {
+                                        t!("new")
+                                    } else {
+                                        t!("installed")
+                                    }),
                             )
                         }),
                 )
@@ -1035,11 +1039,11 @@ impl AboutView {
                 )
             })
             .when(!cards.is_empty(), |d| {
-                d.child(group("NEW", acct))
+                d.child(group(t!("NEW"), acct))
                     .child(div().flex().flex_col().gap(z(12.)).children(cards))
             })
             .when(!fixes.is_empty(), |d| {
-                d.child(group("FIXED", theme.success))
+                d.child(group(t!("FIXED"), theme.success))
                     .child(div().flex().flex_col().children(fixes))
             })
             .into_any_element()

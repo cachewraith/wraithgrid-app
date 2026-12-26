@@ -22,7 +22,7 @@ use crate::util::{contract_home, js_trim};
 use crate::Account;
 
 /// The text when there is no claude binary to run.
-pub const CLAUDE_NOT_FOUND: &str = "claude was not found on PATH. Set its path in Settings.";
+pub const CLAUDE_NOT_FOUND: &str = mark!("claude was not found on PATH. Set its path in Settings.");
 const NO_LONGER_LISTED: &str = mark!("That mod is no longer listed. Refresh the list.");
 const NO_LONGER_OFFERED: &str = mark!("That mod is no longer offered. Refresh the list.");
 const MODS_PARALLEL: usize = 4;
@@ -45,7 +45,7 @@ impl<'a> ModDeps<'a> {
     }
 
     fn runner(&self) -> Result<&'a dyn ClaudeRunner, String> {
-        self.claude.ok_or_else(|| CLAUDE_NOT_FOUND.to_string())
+        self.claude.ok_or_else(|| tr(CLAUDE_NOT_FOUND).to_string())
     }
 }
 
@@ -222,9 +222,9 @@ impl ModManager {
                 Ok(m) if m.is_dir() => cwd = PathBuf::from(p),
                 Ok(_) => {}
                 Err(_) => {
-                    return Err(format!(
-                        "Project folder not found: {}",
-                        contract_home(Path::new(p), &self.home_dir)
+                    return Err(t!(
+                        "Project folder not found: {folder}",
+                        folder = contract_home(Path::new(p), &self.home_dir)
                     ))
                 }
             }

@@ -121,7 +121,7 @@ impl SettingsView {
                                     div()
                                         .id(SharedString::from(format!("keys-{id_s}")))
                                         .role(Role::Button)
-                                        .aria_label(t!("Change shortcut: {label} ({hint_text})", label = label, hint_text = if rec { "recording".to_string() } else { hint_text }))
+                                        .aria_label(t!("Change shortcut: {label} ({hint_text})", label = label, hint_text = if rec { t!("recording").to_string() } else { hint_text }))
                                         .min_h(z(28.))
                                         .px(z(4.))
                                         .flex()
@@ -145,9 +145,9 @@ impl SettingsView {
                                             cx.notify();
                                         })),
                                 )
-                                .child(div().w(z(150.)).flex_none().child(when_pick))
+                                .child(div().w(z(172.)).flex_none().child(when_pick))
                                 .child(
-                                    div().w(z(64.)).flex().justify_end().when(changed, |d| {
+                                    div().w(z(76.)).flex().justify_end().when(changed, |d| {
                                         d.child(
                                             ghost_button(
                                                 SharedString::from(format!("key-reset-{id_s}")),
@@ -195,13 +195,13 @@ impl SettingsView {
                         )
                         .child(
                             div()
-                                .w(z(150.))
+                                .w(z(172.))
                                 .px(z(10.))
                                 .text_size(z(12.))
                                 .text_color(theme.muted_foreground)
                                 .child(t!("Fixed")),
                         )
-                        .child(div().w(z(64.)))
+                        .child(div().w(z(76.)))
                         .into_any_element(),
                 );
             }

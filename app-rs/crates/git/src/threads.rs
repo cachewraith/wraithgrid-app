@@ -250,7 +250,7 @@ pub fn threads_message(about: &str, threads: &[&ReviewThread]) -> String {
         }
         if i > 0 && out.chars().count() + one.chars().count() > SEND_MAX {
             out.push_str(&format!(
-                "\n\n{} more threads don\u{2019}t fit here.",
+                "\n\n{} more threads don’t fit here.",
                 threads.len() - i
             ));
             break;
@@ -283,7 +283,7 @@ fn mutate(
     }
     let argv: Vec<&str> = args.iter().map(String::as_str).collect();
     let out = gh.run(&argv, cwd, true).map_err(|e| gh_error(&e))?;
-    let v: Value = serde_json::from_str(&out).map_err(|_| "gh's answer could not be read.")?;
+    let v: Value = serde_json::from_str(&out).map_err(|_| t!("gh's answer could not be read."))?;
     match &v["data"][name] {
         Value::Null => Err(t!("GitHub did not take it.").into()),
         done => Ok(done.clone()),

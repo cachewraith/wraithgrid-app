@@ -167,7 +167,7 @@
   "Sign-in didn't finish in the browser.": "ការចូលគណនីមិនបានបញ្ចប់ក្នុង browser ទេ។",
   "Sign-in failed ({other}).": "ការចូលគណនីបរាជ័យ ({other})។",
   "Sign-in timed out. Try again.": "ការចូលគណនីអស់ពេល។ ព្យាយាមម្តងទៀត។",
-  "{name} plan": "គម្រោងសេវា {name}",
+  "{name} plan": "កញ្ចប់សេវា {name}",
   "· payment due": "· ត្រូវបង់ប្រាក់",
   "That file is not a PNG, JPEG or WebP image.": "ឯកសារនោះមិនមែនជារូបភាព PNG, JPEG ឬ WebP ទេ។",
   "That image is {size} MB. Choose one up to 5 MB.": "រូបភាពនោះមាន {size} MB។ ជ្រើសរូបមិនលើស 5 MB។",
@@ -206,5 +206,6 @@
   "Thanks: it reached us.": "អរគុណ៖ យើងបានទទួលហើយ។",
   "Summary": "សេចក្តីសង្ខេប",
   "Include system details": "រួមបញ្ចូលព័ត៌មានប្រព័ន្ធ",
-  "Not included": "មិនរួមបញ្ចូល"
+  "Not included": "មិនរួមបញ្ចូល",
+  "It works for 10 minutes.": "វាប្រើបាន 10 នាទី។"
 }

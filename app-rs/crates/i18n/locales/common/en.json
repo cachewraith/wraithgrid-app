@@ -215,5 +215,10 @@
   "That project is gone.": "Main window; Web access: error or notice",
   "needs you": "Sidebar; Team",
   "No account": "Sidebar; Usage",
-  "Stop team": "Sidebar; Team; Team: button"
+  "Stop team": "Sidebar; Team; Team: button",
+  "a signal": "Race; Scheduled chats",
+  "none": "Scheduled chats; Settings",
+  "30 days": "Settings; Usage",
+  "90 days": "Settings; Usage",
+  "7 days": "Settings; Usage"
 }

@@ -843,7 +843,7 @@ impl Render for ProfileDialog {
                 cx.stop_propagation();
             }))
             .child(header(
-                "Edit profile",
+                t!("Edit profile"),
                 cx.listener(|_, _, _, cx| cx.emit(ProfileEvent::Close)),
                 cx,
             ))
@@ -1962,7 +1962,7 @@ impl Render for FeedbackDialog {
             .relative()
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.key(e, cx)))
             .child(header(
-                "Send feedback",
+                t!("Send feedback"),
                 cx.listener(|_, _, _, cx| cx.emit(FeedbackEvent::Close)),
                 cx,
             ));

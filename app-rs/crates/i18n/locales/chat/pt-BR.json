@@ -431,5 +431,11 @@
   "Couldn't download the speech model: {e}": "Não foi possível baixar o modelo de fala: {e}",
   "Forked from “{name}” · new session · {time}": "Bifurcado de “{name}” · nova sessão · {time}",
   "hide": "ocultar",
-  "show": "mostrar"
+  "show": "mostrar",
+  "{n} model | {n} models": {
+    "one": "{n} modelo",
+    "other": "{n} modelos"
+  },
+  "microphone": "microfone",
+  "{d} ({n} times)": "{d} ({n} vezes)"
 }

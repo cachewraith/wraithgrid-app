@@ -11,8 +11,8 @@ use serde_json::Value;
 use super::logic;
 use super::pages::Hand;
 use super::{
-    ghost_button, hint, mode_hint, mode_label, row, set_row, small_button, stepper_el, switch, z,
-    Field, SettingsEvent, SettingsLink, SettingsView,
+    ghost_button, hint, hint_owned, mode_hint, mode_label, row, set_row, small_button, stepper_el,
+    switch, z, Field, SettingsEvent, SettingsLink, SettingsView,
 };
 use crate::a11y::A11y as _;
 use wraithgrid_core::paths::{config_file_path, contract_home, current_user_data_dir, home_dir};
@@ -626,8 +626,8 @@ impl SettingsView {
                 |s, v| s.cli_access = v,
                 cx,
             ))
-            .child(hint(
-                "wraithgrid list, read <pane or chat>, send <pane or chat> <text>, wait <pane or chat> --until idle, new, new --chat <text>, split <pane>, stop. Run wraithgrid help for details.",
+            .child(hint_owned(
+                format!("wraithgrid list, read <pane or chat>, send <pane or chat> <text>, wait <pane or chat> --until idle, new, new --chat <text>, split <pane>, stop. {}", t!("Run wraithgrid help for details.")),
                 cx,
             ))
             .into_any_element(),

@@ -16,6 +16,7 @@
 
 use std::sync::LazyLock;
 use std::time::Duration;
+use wraithgrid_i18n::{mark, t, tr};
 
 use regex::Regex;
 use serde::Serialize;
@@ -134,19 +135,23 @@ fn web_url(raw: &str) -> bool {
 
 fn pairs(v: Option<&Value>, key_ok: &Regex, what: &str) -> Result<Vec<(String, String)>, String> {
     let Some(v) = v else { return Ok(Vec::new()) };
-    let list = v.as_array().ok_or(format!("Invalid {what}"))?;
+    let list = v.as_array().ok_or(t!("Invalid {what}", what = what))?;
     if list.len() > PAIRS_MAX {
-        return Err(format!("Too many {what}"));
+        return Err(t!("Too many {what}", what = what));
     }
     let mut out: Vec<(String, String)> = Vec::new();
     for item in list {
         let key = item.get("key").and_then(Value::as_str).unwrap_or("");
         let value = item.get("value").and_then(Value::as_str).unwrap_or("");
         if !key_ok.is_match(key) || !plain(value, 8192) {
-            return Err(format!("Invalid {what}: {}", js_slice(key, 60)));
+            return Err(t!(
+                "Invalid {what}: {key}",
+                what = what,
+                key = js_slice(key, 60)
+            ));
         }
         if out.iter().any(|(k, _)| k == key) {
-            return Err(format!("{key} is set twice"));
+            return Err(t!("{key} is set twice", key = key));
         }
         out.push((key.to_string(), value.to_string()));
     }
@@ -165,7 +170,7 @@ impl NewServer {
         };
         let name = s("name");
         if !NEW_NAME.is_match(&name) {
-            return Err("Name: letters, digits, - and _ only (up to 64)".into());
+            return Err(t!("Name: letters, digits, - and _ only (up to 64)").into());
         }
         let transport = s("transport");
         let mut server = NewServer {
@@ -174,28 +179,28 @@ impl NewServer {
             command: String::new(),
             args: Vec::new(),
             url: String::new(),
-            env: pairs(v.get("env"), &ENV_KEY, "environment variable")?,
-            headers: pairs(v.get("headers"), &HEADER_KEY, "header")?,
+            env: pairs(v.get("env"), &ENV_KEY, t!("environment variable"))?,
+            headers: pairs(v.get("headers"), &HEADER_KEY, t!("header"))?,
         };
         match transport.as_str() {
             "stdio" => {
                 let command = s("command");
                 if command.is_empty() || command.starts_with('-') || !plain(&command, 1024) {
-                    return Err("Command: a program to run".into());
+                    return Err(t!("Command: a program to run").into());
                 }
                 let args = match v.get("args") {
                     None => Vec::new(),
                     Some(a) => a
                         .as_array()
                         .filter(|a| a.len() <= ARGS_MAX)
-                        .ok_or("Too many arguments")?
+                        .ok_or(t!("Too many arguments"))?
                         .iter()
                         .map(|x| x.as_str().filter(|x| plain(x, 4096)).map(String::from))
                         .collect::<Option<Vec<_>>>()
-                        .ok_or("Invalid argument")?,
+                        .ok_or(t!("Invalid argument"))?,
                 };
                 if !server.headers.is_empty() {
-                    return Err("Headers are for http and sse servers".into());
+                    return Err(t!("Headers are for http and sse servers").into());
                 }
                 server.command = command;
                 server.args = args;
@@ -203,14 +208,14 @@ impl NewServer {
             "http" | "sse" => {
                 let url = s("url");
                 if !web_url(&url) {
-                    return Err("URL: an http or https address".into());
+                    return Err(t!("URL: an http or https address").into());
                 }
                 if !server.env.is_empty() {
-                    return Err("Environment variables are for stdio servers".into());
+                    return Err(t!("Environment variables are for stdio servers").into());
                 }
                 server.url = url;
             }
-            _ => return Err("Transport: stdio, http or sse".into()),
+            _ => return Err(t!("Transport: stdio, http or sse").into()),
         }
         Ok(server)
     }
@@ -231,15 +236,15 @@ pub fn check_support(cli: &str, server: &NewServer, scope: &str) -> Result<(), S
     match cli {
         "claude" => Ok(()),
         "codex" | "agy" if scope == "project" => {
-            Err(format!("{cli} has no project-scoped servers"))
+            Err(t!("{cli} has no project-scoped servers", cli = cli))
         }
-        "codex" if server.transport == "sse" => Err("codex has no SSE servers".into()),
+        "codex" if server.transport == "sse" => Err(t!("codex has no SSE servers").into()),
         "codex" if !server.headers.is_empty() => {
-            Err("codex mcp add takes no headers (use a bearer token variable in codex)".into())
+            Err(t!("codex mcp add takes no headers (use a bearer token variable in codex)").into())
         }
-        "agy" if server.transport == "sse" => Err("agy has no SSE servers".into()),
+        "agy" if server.transport == "sse" => Err(t!("agy has no SSE servers").into()),
         "codex" | "agy" => Ok(()),
-        _ => Err(format!("{cli} servers are not managed here yet")),
+        _ => Err(t!("{cli} servers are not managed here yet", cli = cli)),
     }
 }
 
@@ -310,7 +315,7 @@ pub fn add_args(cli: &str, server: &NewServer, scope: &str) -> Result<Vec<String
                 args.push(server.url.clone());
             }
         }
-        _ => return Err(format!("{cli} servers are not managed here yet")),
+        _ => return Err(t!("{cli} servers are not managed here yet", cli = cli)),
     }
     Ok(args)
 }
@@ -557,10 +562,10 @@ fn keys(v: Option<&Value>) -> Vec<String> {
 
 /// Reads `codex mcp list --json`. Env and header values are never kept.
 pub fn parse_codex_list(stdout: &str) -> Result<Vec<McpServer>, String> {
-    const NONE: &str = "codex printed no server list";
-    let start = stdout.find('[').ok_or(NONE)?;
+    const NONE: &str = mark!("codex printed no server list");
+    let start = stdout.find('[').ok_or(tr(NONE))?;
     let raw: Value = serde_json::from_str(&stdout[start..]).map_err(|e| e.to_string())?;
-    let list = raw.as_array().ok_or(NONE)?;
+    let list = raw.as_array().ok_or(tr(NONE))?;
     Ok(list
         .iter()
         .filter_map(|o| {
@@ -608,7 +613,7 @@ pub fn parse_codex_list(stdout: &str) -> Result<Vec<McpServer>, String> {
                 .and_then(Value::as_str)
                 .map(|r| js_slice(&mask_words(r), DETAIL_MAX))
                 .or_else(|| {
-                    bearer.map(|b| js_slice(&format!("bearer token from ${b}"), DETAIL_MAX))
+                    bearer.map(|b| js_slice(&t!("bearer token from ${b}", b = b), DETAIL_MAX))
                 });
             Some(McpServer {
                 name: name.to_string(),
@@ -671,7 +676,7 @@ pub fn parse_list(cli: &str, stdout: &str) -> Result<Vec<McpServer>, String> {
         "claude" => Ok(parse_claude_list(stdout)),
         "codex" => parse_codex_list(stdout),
         "agy" => Ok(parse_agy_list(stdout)),
-        _ => Err(format!("{cli} servers are not managed here yet")),
+        _ => Err(t!("{cli} servers are not managed here yet", cli = cli)),
     }
 }
 

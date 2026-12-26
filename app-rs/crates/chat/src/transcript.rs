@@ -9,7 +9,7 @@
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
-use wraithgrid_i18n::{mark, tr};
+use wraithgrid_i18n::{mark, t, tr};
 
 use crate::types::is_valid_session_id;
 
@@ -62,7 +62,7 @@ fn check(from: &Path, to: &Path, id: &str, root: &Path) -> CopyResult {
 }
 
 fn copy_failed(err: io::Error) -> String {
-    format!("Could not copy the conversation: {err}")
+    t!("Could not copy the conversation: {err}", err = err)
 }
 
 /// Copies a folder's contents into `dst`, overwriting what is there (`fs.cp`, recursive).

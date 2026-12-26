@@ -45,7 +45,7 @@ Beta: no fluent speaker has reviewed it in the running app.
 | prompt | prompt |
 | checkpoint | titik pulih |
 | snooze | tunda |
-| settle | selesaikan |
+| settle | bereskan |
 | pin | sematkan / lepas sematan |
 | notification | notifikasi |
 | update | pembaruan |
@@ -55,3 +55,16 @@ Beta: no fluent speaker has reviewed it in the running app.
 | remove | singkirkan |
 | quit | keluar |
 | close | tutup |
+| turn | giliran |
+| race | race |
+| fork | fork |
+| rewind | putar balik |
+| side chat | chat samping |
+| memory | memori |
+| full access | akses penuh |
+| stash (message) | simpanan |
+| tab | tab |
+| plugin | plugin |
+| catalog | katalog |
+| background host | host latar belakang |
+| keyring | keyring |

@@ -263,7 +263,7 @@ fn note<'a>(done: impl Iterator<Item = &'a str>) -> Option<String> {
     }
     let said = |(d, n): &(&str, usize)| match n {
         1 => d.to_string(),
-        n => format!("{d} ({n} times)"),
+        n => t!("{d} ({n} times)", d = d, n = n),
     };
     let all: Vec<String> = all.iter().map(said).collect();
     (!all.is_empty()).then(|| t!("Computer use: {all}", all = all.join(" · ")))

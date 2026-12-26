@@ -17,6 +17,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::time::{SystemTime, UNIX_EPOCH};
+use wraithgrid_i18n::t;
 
 use serde::Serialize;
 
@@ -149,7 +150,7 @@ fn open(git: &GitCli, cwd: &Path) -> Result<Option<Repo>, String> {
         .map_err(git_err)?;
     let mut lines = out.lines().map(str::trim);
     let (Some(top), Some(index)) = (lines.next(), lines.next()) else {
-        return Err("git did not say where the repository is".into());
+        return Err(t!("git did not say where the repository is").into());
     };
     Ok(Some(Repo {
         top: PathBuf::from(top),
@@ -189,7 +190,7 @@ impl TempIndex {
                     .set_modified(modified)
             })();
             let tmp = Self(path);
-            copied.map_err(|e| format!("Could not copy the git index: {e}"))?;
+            copied.map_err(|e| t!("Could not copy the git index: {e}", e = e))?;
             return Ok(tmp);
         }
         Ok(Self(path))
@@ -225,15 +226,17 @@ fn tree_of_work_tree(git: &GitCli, repo: &Repo) -> Result<(String, Vec<String>),
     ) {
         Ok(out) => out,
         Err(e) if e.overflowed => {
-            return Err("Too many untracked files for a checkpoint: add them to .gitignore".into())
+            return Err(
+                t!("Too many untracked files for a checkpoint: add them to .gitignore").into(),
+            )
         }
         Err(e) => return Err(git_err(e)),
     };
     let untracked: Vec<&str> = nul_list(&untracked).collect();
     if untracked.len() > CHECKPOINT_UNTRACKED_MAX {
-        return Err(format!(
-            "Too many untracked files for a checkpoint ({}): add them to .gitignore",
-            untracked.len()
+        return Err(t!(
+            "Too many untracked files for a checkpoint ({n}): add them to .gitignore",
+            n = untracked.len()
         ));
     }
     let skipped: Vec<String> = untracked
@@ -600,7 +603,8 @@ fn diff_trees(
 }
 
 fn tree_of(git: &GitCli, top: &Path, commit: &str) -> Result<String, String> {
-    resolve(git, top, &format!("{commit}^{{tree}}")).ok_or_else(|| "Checkpoint is damaged".into())
+    resolve(git, top, &format!("{commit}^{{tree}}"))
+        .ok_or_else(|| t!("Checkpoint is damaged").into())
 }
 
 /// The path git gave, inside `top`, or None for anything that could leave it.
@@ -695,11 +699,15 @@ pub fn rewind_preview(
 /// Removes a file (or symlink) git listed, then the folders it leaves empty, up to `top`.
 fn remove_path(top: &Path, rel: &str) -> Result<(), String> {
     let Some(path) = inside(top, rel) else {
-        return Err(format!("Refused a path outside the repository: {rel}"));
+        return Err(t!(
+            "Refused a path outside the repository: {rel}",
+            rel = rel
+        ));
     };
     match fs::symlink_metadata(&path) {
         Ok(m) if m.is_dir() => return Ok(()),
-        Ok(_) => fs::remove_file(&path).map_err(|e| format!("Could not delete {rel}: {e}"))?,
+        Ok(_) => fs::remove_file(&path)
+            .map_err(|e| t!("Could not delete {rel}: {e}", rel = rel, e = e))?,
         Err(_) => return Ok(()),
     }
     let mut dir = path.parent();
@@ -749,8 +757,9 @@ pub fn rewind_files(
     if !writes.is_empty() {
         for p in &writes {
             if inside(&top, p).is_none() {
-                return Err(Unavailable::Failed(format!(
-                    "Refused a path outside the repository: {p}"
+                return Err(Unavailable::Failed(t!(
+                    "Refused a path outside the repository: {p}",
+                    p = p
                 )));
             }
         }

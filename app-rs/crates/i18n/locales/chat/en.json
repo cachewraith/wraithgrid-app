@@ -371,5 +371,8 @@
   "Couldn't download the speech model: {e}": "Voice typing: error or notice",
   "Forked from “{name}” · new session · {time}": "Chat",
   "hide": "Chat",
-  "show": "Chat"
+  "show": "Chat",
+  "{n} model | {n} models": "Chat: name read by screen readers. {n} is the count",
+  "microphone": "Voice typing",
+  "{d} ({n} times)": "Computer use"
 }

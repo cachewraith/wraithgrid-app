@@ -31,7 +31,7 @@
   "Back to the list: {title}": "Kembali ke daftar: {title}",
   "snoozed": "ditunda",
   "settled": "dibereskan",
-  "Settle chat: {title}": "Selesaikan chat: {title}",
+  "Settle chat: {title}": "Bereskan chat: {title}",
   "done for now; back on its next turn": "selesai untuk sekarang; kembali di giliran berikutnya",
   "Snooze chat…": "Tunda chat…",
   "{title}: hide it until later": "{title}: sembunyikan sampai nanti",
@@ -657,5 +657,16 @@
   "Limits are what each CLI reported after its last turn. Cost comes only from claude, at API prices (on Pro or Max you pay your plan, not this); Codex and Antigravity report tokens, so their cost shows as –. Turns are kept per day, so 24h is today. Turns recorded before models were kept show as “Not recorded”. Terminal panes are not measured.": "Limit adalah yang dilaporkan setiap CLI setelah giliran terakhirnya. Biaya hanya dari claude, dengan harga API (di Pro atau Max Anda membayar paket, bukan ini); Codex dan Antigravity melaporkan token, jadi biayanya tampil sebagai –. Giliran dicatat per hari, jadi 24h adalah hari ini. Giliran yang tercatat sebelum model disimpan tampil sebagai “Tidak tercatat”. Panel terminal tidak diukur.",
   "file": "file",
   "changes": "perubahan",
-  "preview": "pratinjau"
+  "preview": "pratinjau",
+  "Use an https:// or SSH address (git@host:owner/repo), or GitHub’s owner/repo.": "Gunakan alamat https:// atau SSH (git@host:owner/repo), atau owner/repo dari GitHub.",
+  "{command} did not start: {e}": "{command} tidak bisa dimulai: {e}",
+  "{command} failed: {error}": "{command} gagal: {error}",
+  "{command} exited with {how}:\n{last}": "{command} berakhir dengan {how}:\n{last}",
+  "code {c}": "kode {c}",
+  "{command} was still running after 15 minutes and was stopped.": "{command} masih berjalan setelah 15 menit dan dihentikan.",
+  "Could not set up this worktree: {e}": "Tidak bisa menyiapkan worktree ini: {e}",
+  "Worktree ready: {parts} ({secs}s)": "Worktree siap: {parts} ({secs}s)",
+  "any": "apa saja",
+  "Takes a POST from this computer while Wraithgrid is open or in the tray. Sign the body with the secret as GitHub does: X-Hub-Signature-256: sha256=<HMAC-SHA256>. The same X-GitHub-Delivery (without one, the same body) counts once.": "Menerima POST dari komputer ini selama Wraithgrid terbuka atau ada di baki. Tanda tangani isinya dengan rahasia seperti GitHub: X-Hub-Signature-256: sha256=<HMAC-SHA256>. X-GitHub-Delivery yang sama (jika tidak ada, isi yang sama) dihitung sekali.",
+  "24 hours": "24 jam"
 }

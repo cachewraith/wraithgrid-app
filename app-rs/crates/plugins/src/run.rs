@@ -9,6 +9,7 @@ use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use serde_json::{json, Value};
 
@@ -120,7 +121,7 @@ impl Worker {
             let clicked = matches!(m, Msg::Command { .. } | Msg::Action { .. });
             if self.worked() > WORK_MAX {
                 if clicked {
-                    let why = "is using too much time. Try again in a minute.";
+                    let why = t!("is using too much time. Try again in a minute.");
                     self.session
                         .desk
                         .tell(&self.session.id, Out::Refused(why.into()));
@@ -148,15 +149,17 @@ impl Worker {
                         continue;
                     }
                     if clicked {
-                        let said = format!("could not do that: {why}.");
+                        let said = t!("could not do that: {why}.", why = why);
                         self.session.desk.tell(&self.session.id, Out::Refused(said));
                     }
                     let now = Instant::now();
                     self.crashes.retain(|t| now - *t < CRASHES_IN);
                     self.crashes.push_back(now);
                     if self.crashes.len() >= CRASHES {
-                        return off(format!(
-                            "Turned off after {CRASHES} crashes in a few minutes: {why}."
+                        return off(t!(
+                            "Turned off after {CRASHES} crashes in a few minutes: {why}.",
+                            CRASHES = CRASHES,
+                            why = why
                         ));
                     }
                 }

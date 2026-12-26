@@ -545,7 +545,7 @@ pub(crate) const PAGES: &[Page] = &[
         desc: mark!("Use this computer's projects from a browser."),
         sections: &[sec(None, &[
             hand("Web access", Hand::Web, mark!("browser pair relay remote phone")),
-            pick("unpairIdleDays", mark!("Unpair browsers not seen for"), &[mark!("Never"), "30 days", "90 days"], Some(mark!("Counted from when this computer last saw the browser."))),
+            pick("unpairIdleDays", mark!("Unpair browsers not seen for"), &[mark!("Never"), mark!("30 days"), mark!("90 days")], Some(mark!("Counted from when this computer last saw the browser."))),
         ])],
     },
     Page {
@@ -581,8 +581,8 @@ pub(crate) const PAGES: &[Page] = &[
                 hand(mark!("Reset all settings"), Hand::Reset, "defaults"),
             ]),
             sec(Some(mark!("Kept on this computer")), &[
-                pick("usageKeepDays", mark!("Keep usage for"), &[mark!("Always"), "30 days", "90 days", mark!("One year")], None),
-                pick("checkpointKeepDays", mark!("Keep rewind checkpoints for"), &[mark!("Always"), "7 days", "30 days"], Some(mark!("The newest 50 of each chat at most. Older messages can no longer rewind files."))),
+                pick("usageKeepDays", mark!("Keep usage for"), &[mark!("Always"), mark!("30 days"), mark!("90 days"), mark!("One year")], None),
+                pick("checkpointKeepDays", mark!("Keep rewind checkpoints for"), &[mark!("Always"), mark!("7 days"), mark!("30 days")], Some(mark!("The newest 50 of each chat at most. Older messages can no longer rewind files."))),
             ]),
             sec(Some(mark!("Sent to Wraithgrid")), &[
                 sw("shareUsageStats", mark!("Share usage statistics"), Some(mark!("Sends hours used and feature counts to Wraithgrid. Never prompts, code, file paths or terminal output."))),

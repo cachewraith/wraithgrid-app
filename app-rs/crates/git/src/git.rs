@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
-use wraithgrid_i18n::{mark, t, tr};
+use wraithgrid_i18n::{mark, t, tn, tr};
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -449,7 +449,7 @@ fn remote_start(run: &dyn GitRunner, root: &Path) -> Result<String, String> {
     fetch.extend(known.as_deref());
     if let Err(e) = run.run(&fetch, root, true) {
         return Err(from_head(&t!(
-            "couldn\u{2019}t fetch origin ({why})",
+            "couldn’t fetch origin ({why})",
             why = e.first_line()
         )));
     }
@@ -484,9 +484,12 @@ fn init_submodules(run: &dyn GitRunner, dir: &Path, how: Submodules) -> Result<(
     if how == Submodules::Recursive {
         args.push("--recursive");
     }
-    run.run(&args, dir, true)
-        .map(|_| ())
-        .map_err(|e| format!("Submodules weren\u{2019}t checked out: {}", e.first_line()))
+    run.run(&args, dir, true).map(|_| ()).map_err(|e| {
+        t!(
+            "Submodules weren’t checked out: {why}",
+            why = e.first_line()
+        )
+    })
 }
 
 /// `add_worktree_from` with the settings' options: a new branch from the remote's default
@@ -549,7 +552,11 @@ pub fn add_worktree_with(
     if from != WorktreeFrom::New && has_git {
         let there = current_branch(run, &dir).ok().flatten();
         if there.as_deref() == Some(local) {
-            let line = format!("'{local}' is already checked out at '{}'", dir.display());
+            let line = t!(
+                "'{local}' is already checked out at '{dir}'",
+                dir = dir.display(),
+                local = local
+            );
             return Err(explain_worktree_error(&line, local));
         }
     }
@@ -719,7 +726,7 @@ pub fn switch_branch(run: &dyn GitRunner, cwd: &Path, to: &SwitchTarget) -> Resu
                 return Err(gone(name));
             }
             if local && list.current.as_ref() == Some(name) {
-                return Ok(format!("Already on {name}"));
+                return Ok(t!("Already on {name}", name = name));
             }
             if local {
                 (vec!["switch", name], name)
@@ -735,7 +742,10 @@ pub fn switch_branch(run: &dyn GitRunner, cwd: &Path, to: &SwitchTarget) -> Resu
         // Slow: post-checkout hooks and big trees take longer than the status poll's timeout.
         run.run(&args, cwd, true)?;
         let now = current_branch(run, cwd)?;
-        Ok(format!("Switched to {}", now.as_deref().unwrap_or(name)))
+        Ok(t!(
+            "Switched to {name}",
+            name = now.as_deref().unwrap_or(name)
+        ))
     };
     switch().map_err(|e| e.first_line())
 }
@@ -780,7 +790,11 @@ pub fn push_branch(run: &dyn GitRunner, cwd: &Path) -> Result<String, String> {
             return Ok(Err(t!("This repository has no remote to push to.").into()));
         };
         run.run(&["push", "--set-upstream", &remote, &branch], cwd, true)?;
-        Ok(Ok(format!("Pushed {branch} to {remote}")))
+        Ok(Ok(t!(
+            "Pushed {branch} to {remote}",
+            branch = branch,
+            remote = remote
+        )))
     };
     push().unwrap_or_else(|e| Err(e.first_line()))
 }
@@ -801,11 +815,6 @@ pub(crate) fn ahead_behind(run: &dyn GitRunner, cwd: &Path) -> Result<(usize, us
     Ok((ahead, behind))
 }
 
-/// `1 commit`, `2 commits`.
-fn plural(k: usize, one: &str) -> String {
-    format!("{k} {one}{}", if k == 1 { "" } else { "s" })
-}
-
 /// Pulls the current branch from its upstream (git's own pull settings: merge or rebase),
 /// never forced. Says what happened: up to date, how many commits came in, or git's error
 /// (conflicts, local changes in the way, diverged branches).
@@ -824,19 +833,29 @@ pub fn pull_branch(run: &dyn GitRunner, cwd: &Path) -> Result<String, String> {
         let (ahead, behind) = ahead_behind(run, cwd)?;
         if behind == 0 {
             return Ok(Ok(if ahead > 0 {
-                format!("Up to date · {} to push", plural(ahead, "commit"))
+                tn!(
+                    ahead,
+                    "Up to date · {n} commit to push",
+                    "Up to date · {n} commits to push"
+                )
             } else {
-                "Up to date".into()
+                t!("Up to date").into()
             }));
         }
         run.run(&["pull", "--no-edit"], cwd, true)?;
         let (after, _) = ahead_behind(run, cwd)?;
         let to_push = if after > 0 {
-            format!(" · {} to push", plural(after, "commit"))
+            format!(
+                " · {}",
+                tn!(after, "{n} commit to push", "{n} commits to push")
+            )
         } else {
             String::new()
         };
-        Ok(Ok(format!("Pulled {}{to_push}", plural(behind, "commit"))))
+        Ok(Ok(format!(
+            "{}{to_push}",
+            tn!(behind, "Pulled {n} commit", "Pulled {n} commits")
+        )))
     };
     pull().unwrap_or_else(|e| Err(e.first_line()))
 }
@@ -945,7 +964,7 @@ pub fn remove_worktree(run: &dyn GitRunner, dir: &Path, force: bool) -> Result<S
     run.run(&args, &check.main_root, false)
         .map_err(|e| e.first_line())?;
     Ok(match check.branch {
-        Some(b) => format!("Kept branch {b}"),
+        Some(b) => t!("Kept branch {b}", b = b),
         None => "Removed".into(),
     })
 }

@@ -739,5 +739,12 @@
   "Themes are data only — colors, fonts and shapes — checked before they install. Make your own from the": "Temas são só dados — cores, fontes e formas — verificados antes de instalar. Crie o seu a partir do",
   "theme template": "modelo de tema",
   "dark": "escuro",
-  "light": "claro"
+  "light": "claro",
+  "new": "novo",
+  "installed": "instalado",
+  "NEW": "NOVO",
+  "FIXED": "CORRIGIDO",
+  "Kept in ~/.wraithgrid/shared/<provider>, first copied from that provider's own home (~/.claude, ~/.codex…), which is left as it is. claude: CLAUDE.md, settings, skills, plugins, agents, commands. codex: AGENTS.md, skills, prompts. Files an account already had are kept as backups.": "Fica em ~/.wraithgrid/shared/<provider>, copiado primeiro da pasta do próprio provedor (~/.claude, ~/.codex…), que não é alterada. claude: CLAUDE.md, settings, skills, plugins, agents, commands. codex: AGENTS.md, skills, prompts. Os arquivos que uma conta já tinha são guardados como backup.",
+  "Run wraithgrid help for details.": "Execute wraithgrid help para ver os detalhes.",
+  "recording": "gravando"
 }

@@ -3,6 +3,7 @@
 //! numbers out.
 
 use crate::theme::{ThemeColor, ThemeFile};
+use wraithgrid_i18n::{mark, tr};
 
 fn rgb(hex: &str) -> [f64; 3] {
     let n = hex
@@ -73,16 +74,16 @@ pub struct ContrastIssue {
 /// Text and buttons, and the WCAG AA level each needs (4.5 text, 3 large/UI).
 #[rustfmt::skip]
 const PAIRS: [(ThemeColor, ThemeColor, &str, f64); 10] = [
-    (ThemeColor::Text, ThemeColor::Bg, "Text on the background", 4.5),
-    (ThemeColor::Text, ThemeColor::Panel, "Text on menus and cards", 4.5),
-    (ThemeColor::Muted, ThemeColor::Bg, "Muted text on the background", 4.5),
-    (ThemeColor::Faint, ThemeColor::Bg, "Hints and timestamps on the background", 4.5),
-    (ThemeColor::Faint, ThemeColor::Raised, "Hints on menus and dialogs", 4.5),
-    (ThemeColor::AccentText, ThemeColor::Bg, "Links and accent text", 4.5),
-    (ThemeColor::OnAccent, ThemeColor::AccentFill, "Button text on accent buttons", 4.5),
-    (ThemeColor::Text, ThemeColor::UserBubble, "Your messages in chat", 4.5),
-    (ThemeColor::Err, ThemeColor::Bg, "Error text", 3.0),
-    (ThemeColor::Warn, ThemeColor::Bg, "Warnings", 3.0),
+    (ThemeColor::Text, ThemeColor::Bg, mark!("Text on the background"), 4.5),
+    (ThemeColor::Text, ThemeColor::Panel, mark!("Text on menus and cards"), 4.5),
+    (ThemeColor::Muted, ThemeColor::Bg, mark!("Muted text on the background"), 4.5),
+    (ThemeColor::Faint, ThemeColor::Bg, mark!("Hints and timestamps on the background"), 4.5),
+    (ThemeColor::Faint, ThemeColor::Raised, mark!("Hints on menus and dialogs"), 4.5),
+    (ThemeColor::AccentText, ThemeColor::Bg, mark!("Links and accent text"), 4.5),
+    (ThemeColor::OnAccent, ThemeColor::AccentFill, mark!("Button text on accent buttons"), 4.5),
+    (ThemeColor::Text, ThemeColor::UserBubble, mark!("Your messages in chat"), 4.5),
+    (ThemeColor::Err, ThemeColor::Bg, mark!("Error text"), 3.0),
+    (ThemeColor::Warn, ThemeColor::Bg, mark!("Warnings"), 3.0),
 ];
 
 /// `^#[0-9a-f]{6}([0-9a-f]{2})?$`
@@ -98,6 +99,7 @@ fn hex6(s: &str) -> bool {
 pub fn contrast_issues(t: &ThemeFile) -> Vec<ContrastIssue> {
     let mut out = Vec::new();
     for (fg, bg, label, need) in PAIRS {
+        let label = tr(label);
         let (Some(f), Some(b)) = (t.colors.get(fg), t.colors.get(bg)) else {
             continue;
         };

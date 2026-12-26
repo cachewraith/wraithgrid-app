@@ -5,7 +5,7 @@
 
 use crate::tokens::cpx;
 use std::sync::Arc;
-use wraithgrid_i18n::{mark, t};
+use wraithgrid_i18n::{mark, t, tn};
 
 use gpui_kit::base::SelectableText;
 use gpui_kit::component::text::TextView;
@@ -397,10 +397,7 @@ impl ChatView {
             div()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(format!(
-                    "{images} image{}",
-                    if images == 1 { "" } else { "s" }
-                ))
+                .child(tn!(images, "{n} image", "{n} images"))
         });
         // A path is one long word: `min_w_0` lets its chip shrink to the bubble and break
         // anywhere, on its tint, instead of running past the edge (#262).

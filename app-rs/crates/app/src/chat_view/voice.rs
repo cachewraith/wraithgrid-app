@@ -682,7 +682,8 @@ impl ChatView {
 
 /// A voice error about the microphone (`/microphone/i`): its bar offers Settings.
 pub fn mic_error(message: &str) -> bool {
-    message.to_lowercase().contains("microphone")
+    let m = message.to_lowercase();
+    m.contains("microphone") || m.contains(t!("microphone"))
 }
 
 // ---- the pure parts (`lib/voice.ts`) --------------------------------------------------------

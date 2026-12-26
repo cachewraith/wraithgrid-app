@@ -354,7 +354,7 @@ impl SettingsView {
         .child(chips(vec![a, b]))
         .when(busy, |d| d.child(hint(t!("Updating the accounts…"), cx)))
         .child(hint(
-            "Kept in ~/.wraithgrid/shared/<provider>, first copied from that provider's own home (~/.claude, ~/.codex…), which is left as it is. claude: CLAUDE.md, settings, skills, plugins, agents, commands. codex: AGENTS.md, skills, prompts. Files an account already had are kept as backups.",
+            t!("Kept in ~/.wraithgrid/shared/<provider>, first copied from that provider's own home (~/.claude, ~/.codex…), which is left as it is. claude: CLAUDE.md, settings, skills, plugins, agents, commands. codex: AGENTS.md, skills, prompts. Files an account already had are kept as backups."),
             cx,
         ))
         .when_some(self.shared_error.clone(), |d, e| d.child(error_text(e, cx)))

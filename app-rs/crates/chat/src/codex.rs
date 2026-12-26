@@ -8,6 +8,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
+use wraithgrid_i18n::t;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -573,13 +574,16 @@ impl CodexAdapter {
         let r = get(msg, "result");
         let error = get(msg, "error");
         if error.is_object() {
-            let text = or(s(error, "message"), "codex refused a request.").to_string();
+            let text = or(s(error, "message"), t!("codex refused a request.")).to_string();
             match what {
                 "thread/resume" => {
                     // A conversation codex no longer has: start a new one rather than fail.
                     out.events.push(ChatEvent::Notice {
                         level: NoticeLevel::Info,
-                        text: format!("Could not resume ({text}); started a new conversation."),
+                        text: t!(
+                            "Could not resume ({text}); started a new conversation.",
+                            text = text
+                        ),
                     });
                     let params = self.thread_params(None);
                     out.replies.push(self.request("thread/start", params));
@@ -683,7 +687,7 @@ impl CodexAdapter {
                 {
                     out.events.push(ChatEvent::Notice {
                         level: NoticeLevel::Error,
-                        text: "codex is not signed in for this account. Use Login on the Accounts page."
+                        text: t!("codex is not signed in for this account. Use Login on the Accounts page.")
                             .into(),
                     });
                 }
@@ -911,7 +915,7 @@ impl CodexAdapter {
             }
             "thread/compacted" => push.push(ChatEvent::Notice {
                 level: NoticeLevel::Info,
-                text: "Context compacted".into(),
+                text: t!("Context compacted").into(),
             }),
             "turn/completed" => {
                 let t = get(p, "turn");
@@ -930,7 +934,7 @@ impl CodexAdapter {
                 };
                 self.turn_base = self.latest;
                 let error = (status == "failed")
-                    .then(|| or(s(get(t, "error"), "message"), "The turn failed.").to_string());
+                    .then(|| or(s(get(t, "error"), "message"), t!("The turn failed.")).to_string());
                 push.push(ChatEvent::TurnEnd {
                     cost_usd: None,
                     duration_ms: get(t, "durationMs").as_f64(),

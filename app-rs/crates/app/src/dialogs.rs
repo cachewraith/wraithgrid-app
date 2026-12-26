@@ -3017,7 +3017,7 @@ impl NewProjectDialog {
             .child(if bad {
                 error_line(
                     "npj-repo-error",
-                    "Use an https:// or SSH address (git@host:owner/repo), or GitHub’s owner/repo."
+                    t!("Use an https:// or SSH address (git@host:owner/repo), or GitHub’s owner/repo.")
                         .into(),
                     cx,
                 )
@@ -3445,7 +3445,7 @@ impl Render for NewProjectDialog {
                     .pt(cpx(24.))
                     .pb(cpx(8.))
                     .child(header(
-                        "New project",
+                        t!("New project"),
                         cx.listener(|this, _, _, cx| this.cancel(cx)),
                         cx,
                     )),

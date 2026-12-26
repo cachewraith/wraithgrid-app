@@ -71,8 +71,8 @@ fn number(key: &str) -> Result<u64, Fail> {
 pub fn note(gh: GhState) -> Option<&'static str> {
     match gh {
         GhState::Ready => None,
-        GhState::Missing => Some("gh isn\u{2019}t installed, so issues can\u{2019}t be read here. Install it from cli.github.com."),
-        GhState::SignedOut => Some("gh isn\u{2019}t signed in. Run gh auth login in a terminal, then Refresh."),
+        GhState::Missing => Some(t!("gh isn’t installed, so issues can’t be read here. Install it from cli.github.com.")),
+        GhState::SignedOut => Some(t!("gh isn’t signed in. Run gh auth login in a terminal, then Refresh.")),
         GhState::NotGithub => Some(t!("This repository\u{2019}s remote isn\u{2019}t on GitHub, so there are no issues to read.")),
     }
 }

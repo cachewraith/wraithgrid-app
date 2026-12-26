@@ -11,6 +11,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{LazyLock, Mutex, PoisonError};
+use wraithgrid_i18n::t;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -314,7 +315,7 @@ impl AgyAdapter {
                 if state == "DONE" {
                     push.push(ChatEvent::Notice {
                         level: NoticeLevel::Info,
-                        text: "Context compacted".into(),
+                        text: t!("Context compacted").into(),
                     });
                 }
             }
@@ -367,7 +368,7 @@ impl AgyAdapter {
             for e in &refused {
                 push.push(ChatEvent::ToolResult {
                     id: e.id.clone(),
-                    output: "Skipped: agy can't ask for approval in a chat.".into(),
+                    output: t!("Skipped: agy can't ask for approval in a chat.").into(),
                     is_error: true,
                 });
                 let rule = agy_rules::rule_for(action, &e.target);
@@ -402,9 +403,9 @@ impl AgyAdapter {
         }
         push.push(ChatEvent::Notice {
             level: NoticeLevel::Error,
-            text: format!(
-                "agy can't ask for approval in a chat, so it skipped: {}.",
-                names.join(", ")
+            text: t!(
+                "agy can't ask for approval in a chat, so it skipped: {names}.",
+                names = names.join(", ")
             ),
         });
         push.push(ChatEvent::Denied { actions });
@@ -413,11 +414,11 @@ impl AgyAdapter {
     fn result(&mut self, msg: &Value, push: &mut Vec<ChatEvent>) {
         let r = get(msg, "result");
         let failed = s(r, "status") != "SUCCESS";
-        let error = failed.then(|| or(s(r, "error"), "The turn failed.").to_string());
+        let error = failed.then(|| or(s(r, "error"), t!("The turn failed.")).to_string());
         if error.as_deref().is_some_and(|e| SIGN_IN.is_match(e)) {
             push.push(ChatEvent::Notice {
                 level: NoticeLevel::Error,
-                text: "agy is not signed in. Open this account in a terminal pane once and sign in with Google there."
+                text: t!("agy is not signed in. Open this account in a terminal pane once and sign in with Google there.")
                     .into(),
             });
         }

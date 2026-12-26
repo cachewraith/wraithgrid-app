@@ -736,5 +736,12 @@
   "Themes are data only — colors, fonts and shapes — checked before they install. Make your own from the": "Themes",
   "theme template": "Themes: name read by screen readers; Themes",
   "dark": "Settings",
-  "light": "Settings"
+  "light": "Settings",
+  "new": "About",
+  "installed": "About",
+  "NEW": "About: heading or label",
+  "FIXED": "About: heading or label",
+  "Kept in ~/.wraithgrid/shared/<provider>, first copied from that provider's own home (~/.claude, ~/.codex…), which is left as it is. claude: CLAUDE.md, settings, skills, plugins, agents, commands. codex: AGENTS.md, skills, prompts. Files an account already had are kept as backups.": "Settings: explanation",
+  "Run wraithgrid help for details.": "Settings",
+  "recording": "Settings"
 }
