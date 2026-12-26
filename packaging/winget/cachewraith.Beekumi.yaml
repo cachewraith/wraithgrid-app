@@ -2,7 +2,7 @@
 # manifests/c/cachewraith/Beekumi/<version>/ (wingetcreate can do it). Filled in by
 # scripts/update-packaging.sh.
 PackageIdentifier: cachewraith.Beekumi
-PackageVersion: 1.9.0
+PackageVersion: 2.20.0
 DefaultLocale: en-US
 ManifestType: version
 ManifestVersion: 1.6.0
