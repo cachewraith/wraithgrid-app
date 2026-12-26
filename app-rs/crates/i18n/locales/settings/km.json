@@ -736,5 +736,7 @@
   "Install from GitHub": "ដំឡើងពី GitHub",
   "Community themes": "រចនាប័ទ្មសហគមន៍",
   "Themes are data only — colors, fonts and shapes — checked before they install. Make your own from the": "រចនាប័ទ្មជាទិន្នន័យប៉ុណ្ណោះ គឺពណ៌ ពុម្ពអក្សរ និងរាង ដែលត្រូវបានពិនិត្យមុនដំឡើង។ បង្កើតរបស់អ្នកពី",
-  "theme template": "គំរូរចនាប័ទ្ម"
+  "theme template": "គំរូរចនាប័ទ្ម",
+  "dark": "ងងឹត",
+  "light": "ភ្លឺ"
 }

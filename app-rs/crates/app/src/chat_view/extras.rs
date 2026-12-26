@@ -145,6 +145,8 @@ impl Extras {
 /// The message box this narrow or less: the pane is ≤520px (`@container pane`, the
 /// footer's 20px sides off), and the question card goes narrow.
 pub(super) const NARROW_CARD_BOX: f32 = 480.;
+/// The message box this narrow or less: the choices have a row to themselves, over the buttons.
+pub(super) const TIGHT_BOX: f32 = 300.;
 
 /// `hh:mm` of a time, local.
 /// `.cc-file` (parts.css wins): no border, radius 8, `--fill`, 3px 4px 3px 8px, gap 5, 12px
@@ -1279,7 +1281,7 @@ impl ChatView {
                             "Handoff from {from} · {messages} messages · {open}",
                             from = from,
                             messages = messages,
-                            open = if open { "hide" } else { "show" }
+                            open = if open { t!("hide") } else { t!("show") }
                         ))
                         .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&key, cx))),
                 )

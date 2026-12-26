@@ -369,5 +369,7 @@
   "Unlink the issue from this chat": "Chat, its linked issue: tooltip",
   "Not recording.": "Voice typing: error or notice",
   "Couldn't download the speech model: {e}": "Voice typing: error or notice",
-  "Forked from “{name}” · new session · {time}": "Chat"
+  "Forked from “{name}” · new session · {time}": "Chat",
+  "hide": "Chat",
+  "show": "Chat"
 }

@@ -365,6 +365,8 @@ impl Shell {
                                 div()
                                     .ml_auto()
                                     .min_w(px(0.))
+                                    // A warning is always there to read in full.
+                                    .when(it.note_warn, |d| d.flex_none())
                                     .pl(z(16.))
                                     .truncate()
                                     .text_size(z(12.))

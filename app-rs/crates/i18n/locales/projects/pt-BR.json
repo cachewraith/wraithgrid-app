@@ -670,5 +670,8 @@
   "over {turns} and {tokens} tokens {sentence}.": "em {turns} e {tokens} tokens {sentence}.",
   "{cost} top": "pico de {cost}",
   "Range": "Período",
-  "Limits are what each CLI reported after its last turn. Cost comes only from claude, at API prices (on Pro or Max you pay your plan, not this); Codex and Antigravity report tokens, so their cost shows as –. Turns are kept per day, so 24h is today. Turns recorded before models were kept show as “Not recorded”. Terminal panes are not measured.": "Os limites são o que cada CLI informou após o último turno. O custo vem só do claude, a preços de API (no Pro ou Max você paga seu plano, não isto); Codex e Antigravity informam tokens, então o custo deles aparece como –. Os turnos são guardados por dia, então 24h é hoje. Turnos registrados antes de os modelos serem guardados aparecem como “Não registrado”. Painéis de terminal não são medidos."
+  "Limits are what each CLI reported after its last turn. Cost comes only from claude, at API prices (on Pro or Max you pay your plan, not this); Codex and Antigravity report tokens, so their cost shows as –. Turns are kept per day, so 24h is today. Turns recorded before models were kept show as “Not recorded”. Terminal panes are not measured.": "Os limites são o que cada CLI informou após o último turno. O custo vem só do claude, a preços de API (no Pro ou Max você paga seu plano, não isto); Codex e Antigravity informam tokens, então o custo deles aparece como –. Os turnos são guardados por dia, então 24h é hoje. Turnos registrados antes de os modelos serem guardados aparecem como “Não registrado”. Painéis de terminal não são medidos.",
+  "file": "arquivo",
+  "changes": "alterações",
+  "preview": "prévia"
 }

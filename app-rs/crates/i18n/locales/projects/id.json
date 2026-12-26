@@ -654,5 +654,8 @@
   "over {turns} and {tokens} tokens {sentence}.": "untuk {turns} dan {tokens} token {sentence}.",
   "{cost} top": "puncak {cost}",
   "Range": "Rentang",
-  "Limits are what each CLI reported after its last turn. Cost comes only from claude, at API prices (on Pro or Max you pay your plan, not this); Codex and Antigravity report tokens, so their cost shows as –. Turns are kept per day, so 24h is today. Turns recorded before models were kept show as “Not recorded”. Terminal panes are not measured.": "Limit adalah yang dilaporkan setiap CLI setelah giliran terakhirnya. Biaya hanya dari claude, dengan harga API (di Pro atau Max Anda membayar paket, bukan ini); Codex dan Antigravity melaporkan token, jadi biayanya tampil sebagai –. Giliran dicatat per hari, jadi 24h adalah hari ini. Giliran yang tercatat sebelum model disimpan tampil sebagai “Tidak tercatat”. Panel terminal tidak diukur."
+  "Limits are what each CLI reported after its last turn. Cost comes only from claude, at API prices (on Pro or Max you pay your plan, not this); Codex and Antigravity report tokens, so their cost shows as –. Turns are kept per day, so 24h is today. Turns recorded before models were kept show as “Not recorded”. Terminal panes are not measured.": "Limit adalah yang dilaporkan setiap CLI setelah giliran terakhirnya. Biaya hanya dari claude, dengan harga API (di Pro atau Max Anda membayar paket, bukan ini); Codex dan Antigravity melaporkan token, jadi biayanya tampil sebagai –. Giliran dicatat per hari, jadi 24h adalah hari ini. Giliran yang tercatat sebelum model disimpan tampil sebagai “Tidak tercatat”. Panel terminal tidak diukur.",
+  "file": "file",
+  "changes": "perubahan",
+  "preview": "pratinjau"
 }

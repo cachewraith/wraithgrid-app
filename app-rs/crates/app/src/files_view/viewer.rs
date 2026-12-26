@@ -460,7 +460,10 @@ impl FilesView {
                     f.child(div().flex_1()).child(
                         link(
                             "files-autosave",
-                            t!("Autosave {auto}", auto = if auto { "on" } else { "off" }),
+                            t!(
+                                "Autosave {auto}",
+                                auto = if auto { t!("on") } else { t!("off") }
+                            ),
                         )
                         .on_click(
                             cx.listener(move |_, _, _, cx| cx.emit(FilesEvent::Autosave(!auto))),

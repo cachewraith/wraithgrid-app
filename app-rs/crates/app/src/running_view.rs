@@ -1679,13 +1679,16 @@ impl Render for RunningView {
                     .child(
                         div()
                             .flex()
+                            // The buttons go under the words where there is no room beside them.
+                            .flex_wrap()
                             .items_start()
-                            .gap(z(24.))
+                            .gap_x(z(24.))
+                            .gap_y(z(10.))
                             .mb(z(24.))
                             .child(
                                 div()
                                     .flex_1()
-                                    .min_w(px(0.))
+                                    .min_w(z(260.))
                                     .child(
                                         div()
                                             .id("run-h1")

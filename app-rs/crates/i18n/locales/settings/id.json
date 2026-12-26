@@ -736,5 +736,7 @@
   "Install from GitHub": "Pasang dari GitHub",
   "Community themes": "Tema komunitas",
   "Themes are data only — colors, fonts and shapes — checked before they install. Make your own from the": "Tema hanyalah data — warna, font, dan bentuk — diperiksa sebelum dipasang. Buat milik Anda dari",
-  "theme template": "templat tema"
+  "theme template": "templat tema",
+  "dark": "gelap",
+  "light": "terang"
 }

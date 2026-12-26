@@ -24,7 +24,7 @@ use wraithgrid_core::config::Pane;
 use wraithgrid_core::git_url::{normalize_clone_url, repo_label};
 use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
 use wraithgrid_core::shortcuts::binding_hint;
-use wraithgrid_core::types::ShortcutId;
+use wraithgrid_core::types::{PaneView, ShortcutId};
 use wraithgrid_git::{
     add_worktree, clone_repo, repo_dir_name, valid_branch_name, GitCli, WorktreeFrom,
 };
@@ -1529,6 +1529,8 @@ enum Mark {
     Account(&'static str, String),
     /// A project's own icon (`ProjectIcon`), the folder when it has none.
     Project(String),
+    /// A file's icon, by its name.
+    File(String),
 }
 
 struct Item {
@@ -1763,11 +1765,19 @@ impl Palette {
         for w in &config.workspaces {
             for p in &w.panes {
                 let account = p.account_id.as_deref().and_then(|id| config.account(id));
-                let mark = match account.filter(|_| !p.shell) {
-                    Some(a) => Mark::Account(a.cli.as_str(), a.name.clone()),
-                    None => Mark::Icon("Terminal"),
+                let mark = match (p.view, account.filter(|_| !p.shell)) {
+                    (PaneView::Diff, _) => Mark::Icon("Diff"),
+                    (PaneView::Preview, _) => Mark::Icon("Globe"),
+                    (PaneView::File, _) => Mark::File(p.title.clone()),
+                    (_, Some(a)) => Mark::Account(a.cli.as_str(), a.name.clone()),
+                    _ => Mark::Icon("Terminal"),
                 };
-                let account = account.map_or("shell".to_string(), |a| a.name.clone());
+                let account = match p.view {
+                    PaneView::File => t!("file").to_string(),
+                    PaneView::Diff => t!("changes").to_string(),
+                    PaneView::Preview => t!("preview").to_string(),
+                    _ => account.map_or("shell".to_string(), |a| a.name.clone()),
+                };
                 items.push(Item {
                     mark,
                     hint: String::new(),
@@ -2233,6 +2243,7 @@ impl Render for Palette {
                     let mark = match &item.mark {
                         Mark::Icon(name) => ic(name, 16., if on { fg } else { mu }),
                         Mark::Account(cli, name) => crate::shell::provider_mark(cli, name, 16., cx),
+                        Mark::File(name) => crate::file_icons::file(name, 16., mu),
                         Mark::Project(icon) => {
                             crate::shell::project_mark(icon, 16., if on { fg } else { mu })
                         }
@@ -2343,7 +2354,8 @@ impl Render for Palette {
             .track_focus(&focus)
             .w(cpx(600.))
             .max_w(crate::page::fit(window))
-            .max_h(cpx(520.))
+            // It ends inside a short window; the list in it scrolls.
+            .max_h(cpx(520.).min((window.viewport_size().height - cpx(80.)).max(cpx(160.))))
             .flex()
             .flex_col()
             .rounded(crate::tokens::r3())

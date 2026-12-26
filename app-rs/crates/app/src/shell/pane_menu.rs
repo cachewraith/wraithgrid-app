@@ -121,7 +121,7 @@ impl Shell {
         if resumable && !chat {
             let label = t!(
                 "Continue conversation on restore: {resume}",
-                resume = if pane.resume { "on" } else { "off" }
+                resume = if pane.resume { t!("on") } else { t!("off") }
             );
             let mut it = MenuItem::new(label, (pane_id.to_string(), Act::Resume(!pane.resume)));
             if pane.resume {

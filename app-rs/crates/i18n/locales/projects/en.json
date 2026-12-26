@@ -622,5 +622,8 @@
   "over {turns} and {tokens} tokens {sentence}.": "Usage",
   "{cost} top": "Usage",
   "Range": "Usage: name read by screen readers",
-  "Limits are what each CLI reported after its last turn. Cost comes only from claude, at API prices (on Pro or Max you pay your plan, not this); Codex and Antigravity report tokens, so their cost shows as –. Turns are kept per day, so 24h is today. Turns recorded before models were kept show as “Not recorded”. Terminal panes are not measured.": "Usage"
+  "Limits are what each CLI reported after its last turn. Cost comes only from claude, at API prices (on Pro or Max you pay your plan, not this); Codex and Antigravity report tokens, so their cost shows as –. Turns are kept per day, so 24h is today. Turns recorded before models were kept show as “Not recorded”. Terminal panes are not measured.": "Usage",
+  "file": "Dialogs and command palette",
+  "changes": "Dialogs and command palette",
+  "preview": "Dialogs and command palette"
 }

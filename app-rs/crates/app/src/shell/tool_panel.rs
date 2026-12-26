@@ -44,6 +44,8 @@ pub(super) struct ToolPanel {
 pub(super) struct PanelPlace {
     pub width: f32,
     pub over: bool,
+    /// Over all of the panes: their tab row, and the Menu button in it, are under the panel.
+    pub covers: bool,
 }
 
 /// The panel's left edge being dragged.
@@ -136,7 +138,11 @@ impl Shell {
             return None;
         }
         if let Some(width) = self.panel_beside(window) {
-            return Some(PanelPlace { width, over: false });
+            return Some(PanelPlace {
+                width,
+                over: false,
+                covers: false,
+            });
         }
         let main = self.main_width(window) * self.zoom_scale();
         let width = if main < ALL_BELOW * self.zoom_scale() {
@@ -144,7 +150,11 @@ impl Shell {
         } else {
             self.panel_wants().min(main)
         };
-        (self.tool.over).then_some(PanelPlace { width, over: true })
+        (self.tool.over).then_some(PanelPlace {
+            width,
+            over: true,
+            covers: width >= main,
+        })
     }
 
     /// The panel on `cwd`, opened at the project's tab when it wasn't open there.
@@ -265,11 +275,14 @@ impl Shell {
     fn plugin_head(
         &mut self,
         panel: &Entity<PluginPanel>,
+        covers: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = pal(cx);
         let id = panel.read(cx).id.clone();
+        // A plugin's panel never hides the way to the account button (#290).
+        let rail = covers.then(|| self.menu_button(window, cx)).flatten();
         let m = panel.read(cx).installed(cx).map(|i| i.manifest);
         let (name, icon) = m.map_or((id.clone(), String::new()), |m| {
             let icon = m.panel.as_ref().map(|x| x.icon.clone());
@@ -322,12 +335,13 @@ impl Shell {
         div()
             .flex_none()
             .h(z(BAR))
-            .pl(z(16.))
+            .pl(z(if rail.is_some() { 8. } else { 16. }))
             .pr(z(6.))
             .flex()
             .items_center()
             .gap(z(2.))
             .text_size(z(TEXT_UI))
+            .children(rail)
             .children(icon)
             .child(
                 div()
@@ -386,6 +400,7 @@ impl Shell {
         &mut self,
         panel: &Entity<ChangesPanel>,
         width: f32,
+        covers: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -406,7 +421,10 @@ impl Shell {
                 crate::fonts::width(tr(word), TEXT_UI, FontWeight::MEDIUM, window) + 16.
             })
             .sum();
-        let words = width - buttons >= spelled_out.max(286.) + 50.;
+        // The way to the rail, the account button on it too, stays in view (#290).
+        let menu = covers.then(|| self.menu_button(window, cx)).flatten();
+        let lead = if menu.is_some() { 32. } else { 0. };
+        let words = width - buttons - lead >= spelled_out.max(286.) + 50.;
         if self.tool.focus.is_empty() {
             self.tool.focus = TABS.iter().map(|_| cx.focus_handle()).collect();
         }
@@ -510,6 +528,7 @@ impl Shell {
             .items_center()
             .gap(z(2.))
             .text_size(z(TEXT_UI))
+            .children(menu)
             .child(list)
             .child(blank)
             .children(plugins)
@@ -527,7 +546,7 @@ impl Shell {
         let place = self.panel_place(window)?;
         let scale = self.zoom_scale();
         let (tabs, body) = if let Some(plugin) = self.tool.plugin.clone() {
-            let head = self.plugin_head(&plugin, window, cx);
+            let head = self.plugin_head(&plugin, place.covers, window, cx);
             (head, plugin.into_any_element())
         } else {
             let panel = self.changes.clone()?;
@@ -537,7 +556,7 @@ impl Shell {
             let prefs = crate::changes::Prefs::from(&self.config().settings.prefs);
             let shell = cx.entity().downgrade();
             panel.update(cx, |p, cx| p.follow(pane, prefs, shell, cx));
-            let tabs = self.tool_tabs(&panel, place.width / scale, window, cx);
+            let tabs = self.tool_tabs(&panel, place.width / scale, place.covers, window, cx);
             (tabs, panel.into_any_element())
         };
         let theme = cx.theme().clone();

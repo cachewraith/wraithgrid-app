@@ -409,5 +409,7 @@
   "Unlink the issue from this chat": "ផ្តាច់ issue ពីការជជែកនេះ",
   "Not recording.": "មិនកំពុងថតសំឡេងទេ។",
   "Couldn't download the speech model: {e}": "ទាញយកម៉ូដែលសំឡេងមិនបាន៖ {e}",
-  "Forked from “{name}” · new session · {time}": "បំបែកពី «{name}» · វគ្គថ្មី · {time}"
+  "Forked from “{name}” · new session · {time}": "បំបែកពី «{name}» · វគ្គថ្មី · {time}",
+  "hide": "លាក់",
+  "show": "បង្ហាញ"
 }

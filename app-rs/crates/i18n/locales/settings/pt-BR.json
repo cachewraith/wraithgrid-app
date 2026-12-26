@@ -737,5 +737,7 @@
   "Install from GitHub": "Instalar do GitHub",
   "Community themes": "Temas da comunidade",
   "Themes are data only — colors, fonts and shapes — checked before they install. Make your own from the": "Temas são só dados — cores, fontes e formas — verificados antes de instalar. Crie o seu a partir do",
-  "theme template": "modelo de tema"
+  "theme template": "modelo de tema",
+  "dark": "escuro",
+  "light": "claro"
 }

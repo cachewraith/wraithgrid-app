@@ -610,7 +610,7 @@ impl SettingsView {
             ThemePreference::Light
         };
         let note = if follow {
-            t!("Your desktop is {dark_os} now. Dark uses {name}, light uses {name2}: pick a card of each kind to change them.", dark_os = if dark_os { "dark" } else { "light" }, name = dark.name, name2 = light.name)
+            t!("Your desktop is {dark_os} now. Dark uses {name}, light uses {name2}: pick a card of each kind to change them.", dark_os = if dark_os { t!("dark") } else { t!("light") }, name = dark.name, name2 = light.name)
         } else {
             t!("{name} is on for the whole app.", name = picked.name)
         };

@@ -654,5 +654,8 @@
   "over {turns} and {tokens} tokens {sentence}.": "លើ {turns} និង {tokens} token {sentence}។",
   "{cost} top": "ខ្ពស់បំផុត {cost}",
   "Range": "រយៈពេល",
-  "Limits are what each CLI reported after its last turn. Cost comes only from claude, at API prices (on Pro or Max you pay your plan, not this); Codex and Antigravity report tokens, so their cost shows as –. Turns are kept per day, so 24h is today. Turns recorded before models were kept show as “Not recorded”. Terminal panes are not measured.": "ដែនកំណត់គឺជាអ្វីដែល CLI នីមួយៗរាយការណ៍ក្រោយជុំចុងក្រោយរបស់វា។ តម្លៃមកពី claude ប៉ុណ្ណោះ តាមតម្លៃ API (លើ Pro ឬ Max អ្នកបង់គម្រោងសេវារបស់អ្នក មិនមែនតម្លៃនេះទេ) ឯ Codex និង Antigravity រាយការណ៍ token ដូច្នេះតម្លៃរបស់វាបង្ហាញជា –។ ជុំកត់ត្រាតាមថ្ងៃ ដូច្នេះ 24h គឺថ្ងៃនេះ។ ជុំដែលកត់ត្រាមុនពេលរក្សាទុកម៉ូដែល បង្ហាញជា «មិនបានកត់ត្រា»។ terminal pane មិនត្រូវបានវាស់ទេ។"
+  "Limits are what each CLI reported after its last turn. Cost comes only from claude, at API prices (on Pro or Max you pay your plan, not this); Codex and Antigravity report tokens, so their cost shows as –. Turns are kept per day, so 24h is today. Turns recorded before models were kept show as “Not recorded”. Terminal panes are not measured.": "ដែនកំណត់គឺជាអ្វីដែល CLI នីមួយៗរាយការណ៍ក្រោយជុំចុងក្រោយរបស់វា។ តម្លៃមកពី claude ប៉ុណ្ណោះ តាមតម្លៃ API (លើ Pro ឬ Max អ្នកបង់គម្រោងសេវារបស់អ្នក មិនមែនតម្លៃនេះទេ) ឯ Codex និង Antigravity រាយការណ៍ token ដូច្នេះតម្លៃរបស់វាបង្ហាញជា –។ ជុំកត់ត្រាតាមថ្ងៃ ដូច្នេះ 24h គឺថ្ងៃនេះ។ ជុំដែលកត់ត្រាមុនពេលរក្សាទុកម៉ូដែល បង្ហាញជា «មិនបានកត់ត្រា»។ terminal pane មិនត្រូវបានវាស់ទេ។",
+  "file": "ឯកសារ",
+  "changes": "ការផ្លាស់ប្តូរ",
+  "preview": "មើលជាមុន"
 }

@@ -734,5 +734,7 @@
   "Install from GitHub": "Themes: button",
   "Community themes": "Themes: name read by screen readers",
   "Themes are data only — colors, fonts and shapes — checked before they install. Make your own from the": "Themes",
-  "theme template": "Themes: name read by screen readers; Themes"
+  "theme template": "Themes: name read by screen readers; Themes",
+  "dark": "Settings",
+  "light": "Settings"
 }

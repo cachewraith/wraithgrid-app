@@ -2391,6 +2391,7 @@ impl ChatView {
                                 if (was <= 640.) != (now <= 640.)
                                     || (was <= 760.) != (now <= 760.)
                                     || (was <= narrow) != (now <= narrow)
+                                    || (was <= extras::TIGHT_BOX) != (now <= extras::TIGHT_BOX)
                                 {
                                     window.refresh();
                                 }
@@ -2469,7 +2470,14 @@ impl ChatView {
                             .when(!collapsed, |d| {
                                 let mut extras = self.more_buttons(cx);
                                 extras.push(self.mic_button(cx));
-                                d.child(self.fold_control(self.choices_row(cx), true, cx))
+                                let choices = self.fold_control(self.choices_row(cx), true, cx);
+                                let tight = (1. ..=extras::TIGHT_BOX).contains(&self.box_w.get());
+                                d.when(tight, |d| d.flex_wrap())
+                                    .child(if tight {
+                                        div().w_full().flex().child(choices).into_any_element()
+                                    } else {
+                                        choices
+                                    })
                                     .child(div().flex_1())
                                     .children(
                                         self.memory_meter(cx)

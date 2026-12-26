@@ -1748,7 +1748,7 @@ impl Shell {
             .is_some_and(|m| m.kind == MenuKind::Accounts);
         let menu = open.then(|| {
             let items = self.account_items(&p);
-            self.menu_list(t!("Accounts"), items, Some(240.), window, cx)
+            self.menu_list(t!("Accounts"), items, Some(312.), window, cx)
         });
         let tip = match &me {
             Some((name, plan)) => t!("{name}, {plan}. Account menu", name = name, plan = plan),
