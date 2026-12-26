@@ -7,7 +7,7 @@ URLs, app and package ids, plugin/theme file names, wire names. Don't rename tho
 Desktop app that runs many official agent CLI sessions side by side, one per pane, each with its
 own account and project folder: `claude`, `gemini`, `agy`, `codex`, `opencode`, `cursor-agent`,
 `copilot`, `qwen` (config-dir variables and sign-in isolation in `app-rs/crates/core/src/agent_cli.rs`).
-Windows, Linux, macOS. v2.19.0. Rust only (#211): the GPUI app (`app-rs/crates/app`) + pty host (`host-rs`).
+Windows, Linux, macOS. v2.20.0. Rust only (#211): the GPUI app (`app-rs/crates/app`) + pty host (`host-rs`).
 GPUI since 2.17.0 (ADR 0005); the Electron and Tauri apps before it are at tag `react-reference-2.16`: comments and issues citing `src/...`,
 `*.tsx`, `*.css`, `desktop-rs/...` mean `https://github.com/cachewraith/beekumi-desktop/blob/react-reference-2.16/<path>`.
 
@@ -145,6 +145,6 @@ Elsewhere:
 
 ## Current focus
 - On feat/rename-beekumi-20261226, not merged: the rename (this repo and the website's feat/beekumi-20261226).
-- On main, not released: #262–#291. What nobody has tried yet, and what is left, is in TODO → Now and Next.
+- v2.20.0 has #262–#291 and the new name. What nobody has tried yet, and what is left, is in TODO → Now and Next.
 - #287 waits for fluent speakers of Khmer, Portuguese and Indonesian; #291 for a try on a real Mac and Windows PC.
-- v2.19.0 (2026-12-15) is the last release.
+- v2.20.0 (2026-12-26) is the last release.

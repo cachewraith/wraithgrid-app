@@ -1,4 +1,10 @@
-# What's new in the next version: a new name, a new look, and chats that keep running
+# What's new in 2.20.0: Wraithgrid is now Beekumi, with a new look and chats that keep running
+
+*v2.20.0 · 2026-12-26*
+
+On a Mac with Wraithgrid 2.12 or older: that version can't update itself. Quit it, delete Wraithgrid from Applications, then download this version below and open it. From then on it updates itself.
+
+Wraithgrid has a new name, Beekumi, and a new look. It is the same app: your projects, chats, accounts and settings stay as they are. Files named Wraithgrid below are the same downloads, there so that installed copies can update.
 
 | New | What it does |
 |---|---|

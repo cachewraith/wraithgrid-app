@@ -1,6 +1,7 @@
 # TODO
 
 ## Now
+- 2.20.0 (2026-12-26), the first release as Beekumi. Not yet: an update from 2.19.0 by hand on a real Windows PC and Mac; Homebrew/winget/AUR files
 - Chat or CLI (same branch): unit tests + seen headless on Linux with a fake claude that saves sessions (open, switch both ways, restart, past session, Khmer). Not verified: the real claude and codex, Windows, macOS. Known: after `/clear` in the CLI, "Open as a chat" shows the conversation before it; the CLI starts with its own default model and mode, not the chat's; codex without an id takes the folder's newest free session
 - Rename to Beekumi (feat/rename-beekumi-20261226): tests, clippy and fmt green on Linux; an old build's data, host and running agents taken over headless; the NSIS script compiled. Not verified: a real update from 2.19.0 on any OS, the tray icon by eye, macOS and Windows builds. At the first Beekumi release: refresh Homebrew/winget/AUR, deploy the website with it. Later: domains, GitHub repository names, `wraithgrid-plugins` README
 - Images of every kind in a chat (same branch): all 11 kinds seen attached headless on Linux. Not verified: the real Windows and Mac clipboards, HEIC through `sips`. A terminal pane still gets a BMP/TIFF as it is, not as PNG
