@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::thread;
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::{mark, t, tr};
 
 use regex::Regex;
 use serde::Serialize;
@@ -204,9 +205,9 @@ pub(crate) fn https_page(raw: Option<&str>) -> Option<String> {
 
 /// Reads `claude plugin marketplace list --json`.
 pub fn parse_marketplaces(stdout: &str) -> Result<Vec<Marketplace>, String> {
-    const NONE: &str = "claude printed no marketplace list";
-    let raw = json_from(stdout, '[', NONE)?;
-    let list = raw.as_array().ok_or(NONE)?;
+    const NONE: &str = mark!("claude printed no marketplace list");
+    let raw = json_from(stdout, '[', tr(NONE))?;
+    let list = raw.as_array().ok_or(tr(NONE))?;
     Ok(list
         .iter()
         .filter_map(|item| {
@@ -267,9 +268,9 @@ fn strings(args: &[&str]) -> Vec<String> {
 
 /// Reads `claude plugin list --json`. Entries that are not a mod are skipped, never trusted.
 pub fn parse_mod_list(stdout: &str) -> Result<Vec<ModInfo>, String> {
-    const NONE: &str = "claude printed no mod list";
-    let raw = json_from(stdout, '[', NONE)?;
-    let list = raw.as_array().ok_or(NONE)?;
+    const NONE: &str = mark!("claude printed no mod list");
+    let raw = json_from(stdout, '[', tr(NONE))?;
+    let list = raw.as_array().ok_or(tr(NONE))?;
     Ok(list
         .iter()
         .filter_map(|item| {
@@ -393,9 +394,12 @@ pub fn parse_mod_catalog(
     stdout: &str,
     marketplaces: &[Marketplace],
 ) -> Result<Vec<CatalogMod>, String> {
-    const NONE: &str = "claude printed no mod catalog";
-    let raw = json_from(stdout, '{', NONE)?;
-    let list = raw.get("available").and_then(Value::as_array).ok_or(NONE)?;
+    const NONE: &str = mark!("claude printed no mod catalog");
+    let raw = json_from(stdout, '{', tr(NONE))?;
+    let list = raw
+        .get("available")
+        .and_then(Value::as_array)
+        .ok_or(tr(NONE))?;
     Ok(list
         .iter()
         .filter_map(|item| {
@@ -503,9 +507,7 @@ pub fn spawn_command_for(
         .find(|a| cmd_unsafe(a))
     {
         let base = file.rsplit(['/', '\\']).next().unwrap_or(file);
-        return Err(format!(
-            "\"{bad}\" contains characters that cannot pass through {base}. Remove them or install the native claude.exe."
-        ));
+        return Err(t!("\"{bad}\" contains characters that cannot pass through {base}. Remove them or install the native claude.exe.", bad = bad, base = base));
     }
     let quote = |a: &str| {
         if a.is_empty() || a.chars().any(crate::util::is_js_space) {

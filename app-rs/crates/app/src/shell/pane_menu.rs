@@ -5,6 +5,7 @@
 use gpui_kit::*;
 use wraithgrid_core::layout::pane_ids;
 use wraithgrid_core::types::{PaneView, ShortcutId, SplitDir};
+use wraithgrid_i18n::t;
 
 use super::icons::{glyph, small, z, Glyph};
 use super::menu::MenuItem;
@@ -72,20 +73,22 @@ impl Shell {
             .and_then(|id| c.account(id))
             .map(|a| a.cli);
         // Only a CLI that can resume a conversation offers to (`canResume`).
-        let resumable = !pane.shell
-            && pane.view != PaneView::Preview
-            && cli.is_none_or(|c| c.spec().resume_args.is_some());
+        let resumable =
+            !pane.shell && pane.view.runs() && cli.is_none_or(|c| c.spec().resume_args.is_some());
         let repo = self.git_heads.get(&pane.cwd).is_some_and(|g| g.repo);
         let remote = self.machine_of_pane(pane_id).is_some();
         let item = |label: &str, act: Act| MenuItem::new(label, (pane_id.to_string(), act));
         let icon = |g: Glyph| small(g, p.mu, p.panel);
         let mut items = vec![
-            item("Rename…", Act::Rename).icon(icon(Glyph::Rename)),
-            item("Copy the path", Act::CopyPath).icon(icon(Glyph::Folder)),
+            item(t!("Rename…"), Act::Rename).icon(icon(Glyph::Rename)),
+            item(t!("Copy the path"), Act::CopyPath).icon(icon(Glyph::Folder)),
         ];
         if chat {
             let open = pane.drawer.as_ref().is_some_and(|d| d.open);
-            let label = format!("{} the terminal", if open { "Hide" } else { "Show" });
+            let label = t!(
+                "{open} the terminal",
+                open = if open { t!("Hide") } else { t!("Show") }
+            );
             items.push(
                 item(&label, Act::Drawer)
                     .icon(crate::icons::named_or_blank("Terminal", z(14.), p.mu))
@@ -94,29 +97,31 @@ impl Shell {
         }
         items.push(MenuItem {
             divider: true,
-            ..item("Split right", Act::Split(SplitDir::Row)).icon(icon(Glyph::Preset2))
+            ..item(t!("Split right"), Act::Split(SplitDir::Row)).icon(icon(Glyph::Preset2))
         });
-        items.push(item("Split down", Act::Split(SplitDir::Col)));
+        items.push(item(t!("Split down"), Act::Split(SplitDir::Col)));
         if self.next_pane(pane_id).is_some() {
-            items.push(item("Move to the next pane", Act::NextPane));
+            items.push(item(t!("Move to the next pane"), Act::NextPane));
         }
         let first = items.len();
         if chat {
-            items.push(item("New conversation", Act::NewConversation).icon(icon(Glyph::Compose)));
+            items.push(
+                item(t!("New conversation"), Act::NewConversation).icon(icon(Glyph::Compose)),
+            );
             use crate::chat_view::ExportKind as K;
             for (label, k) in [
-                ("Save chat as PDF\u{2026}", K::Pdf),
-                ("Save chat as Word\u{2026}", K::Docx),
-                ("Save chat as Markdown\u{2026}", K::Markdown),
+                (t!("Save chat as PDF\u{2026}"), K::Pdf),
+                (t!("Save chat as Word\u{2026}"), K::Docx),
+                (t!("Save chat as Markdown\u{2026}"), K::Markdown),
             ] {
                 items.push(item(label, Act::Export(k)));
             }
-            items.push(item("Save what this chat learned", Act::Learn));
+            items.push(item(t!("Save what this chat learned"), Act::Learn));
         }
         if resumable && !chat {
-            let label = format!(
-                "Continue conversation on restore: {}",
-                if pane.resume { "on" } else { "off" }
+            let label = t!(
+                "Continue conversation on restore: {resume}",
+                resume = if pane.resume { t!("on") } else { t!("off") }
             );
             let mut it = MenuItem::new(label, (pane_id.to_string(), Act::Resume(!pane.resume)));
             if pane.resume {
@@ -125,28 +130,30 @@ impl Shell {
             items.push(it);
         }
         if repo {
-            items.push(item("Show changes", Act::ShowChanges).kbd(self.hint(ShortcutId::Diff)));
-            items.push(item("Switch branch…", Act::SwitchBranch).icon(icon(Glyph::Branch)));
+            items.push(item(t!("Show changes"), Act::ShowChanges).kbd(self.hint(ShortcutId::Diff)));
+            items.push(item(t!("Switch branch…"), Act::SwitchBranch).icon(icon(Glyph::Branch)));
             if !remote {
-                items.push(item("Open a branch in a new pane…", Act::OpenBranch));
+                items.push(item(t!("Open a branch in a new pane…"), Act::OpenBranch));
             }
         }
         if !self.alone(pane_id) {
-            items.push(item("Open in new window", Act::NewWindow));
+            items.push(item(t!("Open in new window"), Act::NewWindow));
         }
-        items.push(item("Restart", Act::Restart).icon(icon(Glyph::Restart)));
+        if !pane.view.is_doc() {
+            items.push(item(t!("Restart"), Act::Restart).icon(icon(Glyph::Restart)));
+        }
         if let Some(it) = items.get_mut(first) {
             it.divider = true;
         }
         items.push(MenuItem {
             danger: true,
             divider: true,
-            ..item("Close", Act::Close)
+            ..item(t!("Close"), Act::Close)
                 .icon(small(Glyph::Close, p.err, p.panel))
                 .kbd(self.hint(ShortcutId::ClosePane))
         });
         if self.has_other_tabs(pane_id) {
-            items.push(item("Close the other tabs", Act::CloseOthers));
+            items.push(item(t!("Close the other tabs"), Act::CloseOthers));
         }
         items
     }
@@ -202,7 +209,7 @@ impl Shell {
             Act::CopyPath => {
                 if let Some((_, pane)) = self.pane_by_id(&pane_id) {
                     let path = wraithgrid_core::paths::resolve_user_path(
-                        &pane.cwd,
+                        pane.file.as_deref().unwrap_or(&pane.cwd),
                         &wraithgrid_core::paths::home_dir(),
                     );
                     cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
@@ -238,7 +245,7 @@ impl Shell {
         let items = self.pane_menu_items(&pane_id, cx);
         let card = self.menu_card(
             "pane-menu",
-            "Pane actions",
+            t!("Pane actions"),
             items,
             None,
             |this, (id, act), window, cx| this.run_pane_act(id, act, window, cx),
@@ -259,7 +266,11 @@ impl Shell {
             self.pane_status(&pane_id),
             Some("running" | "approval" | "background")
         );
-        if busy {
+        // What isn't saved in a file is asked about in its tab.
+        if let Some(view) = (self.file_tabs.get(&pane_id)).filter(|v| v.read(cx).unsaved_tab()) {
+            self.bring_up(&pane_id, cx);
+            view.update(cx, |v, cx| v.close_tab(cx));
+        } else if busy {
             self.focused = Some(pane_id.clone());
             self.closing = Some(pane_id);
             self.close_focus_pending = true;
@@ -312,7 +323,7 @@ impl Shell {
                     div()
                         .id(SharedString::from(format!("close-dlg-{pane_id}")))
                         .role(Role::AlertDialog)
-                        .aria_label("Close pane")
+                        .aria_label(t!("Close pane"))
                         .w_full()
                         .max_w(z(360.))
                         .p(z(16.))
@@ -332,7 +343,7 @@ impl Shell {
                                 .text_size(z(14.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(glyph(Glyph::Warn, 16., p.warn, p.raise))
-                                .child("Process is still running"),
+                                .child(t!("Process is still running")),
                         )
                         .child(
                             div()
@@ -343,12 +354,12 @@ impl Shell {
                                         .flex()
                                         .flex_wrap()
                                         .child(div().font_family(mono.clone()).text_color(p.tx).child(command.to_string()))
-                                        .child("\u{a0}is still running in\u{a0}")
+                                        .child(format!("\u{a0}{}\u{a0}", t!("is still running in")))
                                         .child(div().font_family(mono).child(cwd.to_string()))
                                         .child(format!("{pid}.")),
                                 )
                                 .child(
-                                    "Closing the pane ends the process. Unsaved work in this session stops.",
+                                    t!("Closing the pane ends the process. Unsaved work in this session stops."),
                                 ),
                         )
                         .child(
@@ -363,10 +374,10 @@ impl Shell {
                                         BtnKind::Ghost,
                                         &p,
                                     )
-                                    .a11y_button("Cancel")
+                                    .a11y_button(t!("Cancel"))
                                     .track_focus(&focus)
                                     .focus_visible(|s| s.border_color(p.acc))
-                                    .child("Cancel")
+                                    .child(t!("Cancel"))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         if this.closing.as_deref() == Some(cancel.as_str()) {
                                             this.closing = None;
@@ -381,8 +392,8 @@ impl Shell {
                                         BtnKind::Danger,
                                         &p,
                                     )
-                                    .a11y_button("Close pane")
-                                    .child("Close pane")
+                                    .a11y_button(t!("Close pane"))
+                                    .child(t!("Close pane"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.closing = None;
                                         this.close_pane(close.clone(), cx);

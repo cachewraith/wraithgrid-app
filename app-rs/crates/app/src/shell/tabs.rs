@@ -7,6 +7,7 @@
 //! them; its empty space moves the window.
 
 use std::cell::Cell;
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::Sizable as _;
@@ -26,6 +27,8 @@ const TAB_MAX: f32 = 200.;
 const TAB_MIN: f32 = 122.;
 /// "12 more", with its gap.
 const MORE_W: f32 = 88.;
+/// A tab's mark, a letter or two and its ✕.
+const TIGHT: f32 = 76.;
 const MENU_W: f32 = 236.;
 
 /// One place of the layout as this frame draws it.
@@ -38,6 +41,8 @@ pub(super) struct Place {
     /// Along the window's top edge; at its top right corner.
     pub top: bool,
     pub corner: bool,
+    /// At its top left corner.
+    pub start: bool,
     pub tabs: Vec<String>,
     /// The only place there is.
     pub only: bool,
@@ -73,6 +78,7 @@ enum Act {
     Chat,
     Terminal,
     Preview,
+    Diff,
     Split(SplitDir),
     Show(String),
     Pick(Rc<Choice>, usize),
@@ -91,6 +97,8 @@ pub(super) struct Tabs {
     drawn: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     focus: HashMap<String, FocusHandle>,
     menu: Option<(TabMenu, Point<Pixels>)>,
+    /// How wide the buttons at the end of the window's top right row are (CSS px, last frame).
+    corner_w: Rc<Cell<f32>>,
     rename: Option<Rename>,
 }
 
@@ -106,12 +114,18 @@ pub(super) enum Spot {
 }
 
 /// Every place of `node`: the pane or slot it shows, its way there, and the edges it is on.
-fn walk(node: &LayoutNode, row: String, top: bool, right: bool, out: &mut Vec<(String, Place)>) {
+fn walk(
+    node: &LayoutNode,
+    row: String,
+    (top, left, right): (bool, bool, bool),
+    out: &mut Vec<(String, Place)>,
+) {
     let place = |key: String| {
         let place = Place {
             row: row.clone(),
             top,
             corner: top && right,
+            start: top && left,
             tabs: tabs_in(node),
             ..Default::default()
         };
@@ -123,12 +137,12 @@ fn walk(node: &LayoutNode, row: String, top: bool, right: bool, out: &mut Vec<(S
         LayoutNode::Split { dir, children, .. } => {
             let (across, last) = (*dir == SplitDir::Row, children.len().saturating_sub(1));
             for (i, c) in children.iter().enumerate() {
-                let (t, r) = if across {
-                    (top, right && i == last)
+                let edges = if across {
+                    (top, left && i == 0, right && i == last)
                 } else {
-                    (top && i == 0, right)
+                    (top && i == 0, left, right)
                 };
-                walk(c, format!("{row}-{i}"), t, r, out);
+                walk(c, format!("{row}-{i}"), edges, out);
             }
         }
     }
@@ -178,7 +192,7 @@ impl Shell {
         let zoom = self.config().settings.ui_zoom as f32;
         let mut out = vec![];
         if let Some(n) = node {
-            walk(n, "tabs".into(), true, true, &mut out);
+            walk(n, "tabs".into(), (true, true, true), &mut out);
         }
         let only = out.len() == 1;
         for (key, place) in &mut out {
@@ -187,7 +201,7 @@ impl Shell {
                 .and_then(|b| b.get(key))
                 .map(|(b, _)| f32::from(b.size.width) / zoom);
             if let Some(z) = zoomed {
-                (place.top, place.corner) = (key == z, key == z);
+                (place.top, place.corner, place.start) = (key == z, key == z, key == z);
             }
         }
         if let Some(z) = zoomed.filter(|z| !out.iter().any(|(k, _)| k == z)) {
@@ -195,6 +209,7 @@ impl Shell {
                 row: "tabs-z".into(),
                 top: true,
                 corner: true,
+                start: true,
                 tabs: vec![z.to_string()],
                 ..Default::default()
             };
@@ -255,14 +270,19 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.bring_up(id, cx);
+        if keys {
+            self.focus_pane_view(id, window, cx);
+        }
+    }
+
+    /// The same with the keyboard left where it is.
+    pub(super) fn bring_up(&mut self, id: &str, cx: &mut Context<Self>) {
         self.edit_layout(cx, |l| layout::show_tab(l, id));
         if self.zoomed.is_some() {
             self.zoomed = Some(id.to_string());
         }
         self.focused = Some(id.to_string());
-        if keys {
-            self.focus_pane_view(id, window, cx);
-        }
         cx.notify();
     }
 
@@ -498,7 +518,7 @@ impl Shell {
     pub(super) fn tab_label(&self, pane: &Pane) -> String {
         let chat = pane.view == PaneView::Chat && !self.as_terminal.contains(&pane.id);
         if chat && !pane.has_conversation && pane.title == auto_title(pane.shell, &pane.cwd) {
-            return "New chat".to_string();
+            return t!("New chat").to_string();
         }
         pane_label(self.config(), pane)
     }
@@ -513,6 +533,22 @@ impl Shell {
         if pane.view == PaneView::Preview {
             let warn = (self.previews.get(&pane.id)).is_some_and(|v| v.read(cx).state_word().1);
             return icon("Globe", if warn { p.warn } else { p.fa });
+        }
+        if pane.view == PaneView::Diff {
+            return icon("Diff", p.fa);
+        }
+        if let Some(path) = pane.file.as_deref().filter(|_| pane.view == PaneView::File) {
+            if !self.unsaved_doc(&pane.id, cx) {
+                return crate::file_icons::file(
+                    path.rsplit(['/', '\\']).next().unwrap_or(path),
+                    14.,
+                    p.fa,
+                );
+            }
+            let dot = div().size(z(7.)).rounded_full().bg(p.warn);
+            return (div().size(z(14.)).flex().items_center().justify_center())
+                .child(dot)
+                .into_any_element();
         }
         if pane.shell {
             return icon("Terminal", p.fa);
@@ -561,15 +597,27 @@ impl Shell {
                 cx,
             )
         });
-        let corner = place.corner.then(|| self.corner(window, cx));
+        let corner = place.corner.then(|| {
+            let (seen, zoom) = (self.tabs.corner_w.clone(), self.zoom_scale());
+            let measure = canvas(
+                move |b, window, cx| {
+                    let now = f32::from(b.size.width) / zoom;
+                    if (seen.replace(now) - now).abs() > 0.5 {
+                        crate::page::redraw_soon(window, cx);
+                    }
+                },
+                |_, _, _, _| {},
+            );
+            div()
+                .relative()
+                .flex_none()
+                .child(measure.absolute().size_full())
+                .child(self.corner(window, cx))
+        });
+        let start = (place.start)
+            .then(|| self.menu_button(window, cx))
+            .flatten();
         let fixed = {
-            let (close, min_max) = self.controls_shown(window);
-            let ours = !self.tall_strip() && self.panel_place(window).is_none();
-            let buttons = if ours {
-                36. * (f32::from(u8::from(close)) + 2. * f32::from(u8::from(min_max)))
-            } else {
-                0.
-            };
             // The row's own padding and "+", the pane's tools, and the window's corner.
             let tools = if pane.is_none() {
                 0.
@@ -578,9 +626,16 @@ impl Shell {
             } else {
                 32.
             };
-            56. + tools + if place.corner { 72. + buttons } else { 0. }
+            let ends = if place.corner {
+                self.tabs.corner_w.get()
+            } else {
+                0.
+            };
+            56. + tools + ends + if start.is_some() { 32. } else { 0. }
         };
         let room = place.width.map_or(f32::MAX, |w| w - fixed);
+        // No room for a tab beside "n more": the number alone, and no "+".
+        let tight = room - MORE_W < TIGHT;
         let fit = fitting(&place.tabs, key, room);
         let behind = place.tabs.len() - fit.len();
         crate::motion::in_row(&place.row, &place.tabs);
@@ -598,7 +653,7 @@ impl Shell {
         let mut list = div()
             .id(SharedString::from(format!("{}-list", place.row)))
             .role(Role::TabList)
-            .aria_label("Tabs")
+            .aria_label(t!("Tabs"))
             .min_w(px(0.))
             .flex()
             .items_center()
@@ -621,7 +676,7 @@ impl Shell {
             self.menu_btn(
                 format!("{}-more", place.row),
                 TabMenu::More(key.to_string()),
-                format!("{behind} more tabs"),
+                t!("{behind} more tabs", behind = behind),
                 cx,
             )
             .w_auto()
@@ -630,14 +685,18 @@ impl Shell {
             .gap(z(4.))
             .text_size(z(TEXT_UI))
             .text_color(p.mu)
-            .child(format!("{behind} more"))
+            .child(if tight {
+                behind.to_string()
+            } else {
+                t!("{n} more", n = behind)
+            })
             .child(small(Glyph::ChevronDown, p.mu, p.bg))
         });
-        let plus = pane.is_some().then(|| {
+        let plus = (pane.is_some() && !(tight && behind > 0)).then(|| {
             self.menu_btn(
                 format!("{}-new", place.row),
                 TabMenu::New(key.to_string()),
-                "New tab".into(),
+                t!("New tab").into(),
                 cx,
             )
             .child(small(Glyph::Plus, p.mu, p.bg))
@@ -679,6 +738,7 @@ impl Shell {
                     }),
                 )
             })
+            .children(start)
             .child(list)
             .children(more)
             .children(plus)
@@ -744,7 +804,7 @@ impl Shell {
             Some(label.clone()),
             state.map(str::to_string),
             detail.filter(|t| !t.is_empty()),
-            Some(pane.cwd.clone()),
+            Some(pane.file.clone().unwrap_or_else(|| pane.cwd.clone())),
         ]
         .into_iter()
         .flatten()
@@ -871,7 +931,7 @@ impl Shell {
             .child(
                 div()
                     .id(SharedString::from(format!("tab-x-{id}")))
-                    .a11y_button(format!("Close {label}"))
+                    .a11y_button(t!("Close {label}", label = label))
                     .flex_none()
                     .size(z(18.))
                     .flex()
@@ -1005,20 +1065,21 @@ impl Shell {
                 let item = move |label: &str, act: Act| MenuItem::new(label, (key.clone(), act));
                 let here = self.config().active().machine_id.is_none();
                 let mut items = vec![
-                    item("Chat…", Act::Chat)
+                    item(t!("Chat…"), Act::Chat)
                         .icon(icon("Compose"))
                         .kbd(self.hint(ShortcutId::NewPane)),
-                    item("Terminal", Act::Terminal).icon(icon("Terminal")),
+                    item(t!("Terminal"), Act::Terminal).icon(icon("Terminal")),
                 ];
                 if here {
-                    items.push(item("Preview", Act::Preview).icon(icon("Globe")));
+                    items.push(item(t!("Preview"), Act::Preview).icon(icon("Globe")));
+                    items.push(item(t!("Changes"), Act::Diff).icon(icon("Diff")));
                 }
                 items.push(MenuItem {
                     divider: true,
-                    ..item("Split right", Act::Split(SplitDir::Row)).icon(icon("Preset2"))
+                    ..item(t!("Split right"), Act::Split(SplitDir::Row)).icon(icon("Preset2"))
                 });
-                items.push(item("Split down", Act::Split(SplitDir::Col)));
-                ("tab-new-menu", "New tab", items)
+                items.push(item(t!("Split down"), Act::Split(SplitDir::Col)));
+                ("tab-new-menu", t!("New tab"), items)
             }
             TabMenu::More(key) => {
                 let place = self.tabs.places.get(key)?.clone();
@@ -1033,7 +1094,7 @@ impl Shell {
                         ..MenuItem::new(self.tab_label(&pane), act).icon(self.tab_mark(&pane, cx))
                     });
                 }
-                ("tab-more-menu", "Tabs", items)
+                ("tab-more-menu", t!("Tabs"), items)
             }
             TabMenu::Choice(c) => {
                 let item = |(i, (label, sub, on)): (usize, &(String, Option<String>, bool))| {
@@ -1078,6 +1139,12 @@ impl Shell {
                 }
             }
             Act::Preview => self.open_preview(&ws, window, cx),
+            Act::Diff => {
+                let own = self.pane_by_id(key).map(|(_, p)| p.cwd.clone());
+                if let Some(cwd) = own.or_else(|| self.config().active().project_folder()) {
+                    self.open_diff_tab(cwd, None, window, cx);
+                }
+            }
             Act::Split(dir) => self.split_tab(key, dir, cx),
             Act::Show(id) => self.show_tab(&id, true, window, cx),
             // What it changes may ask the shell for something: after this update.
@@ -1109,10 +1176,10 @@ impl Shell {
         }
         if chat && wide {
             let open = pane.drawer.as_ref().is_some_and(|d| d.open);
-            let tip = format!(
-                "{} the terminal ({})",
-                if open { "Hide" } else { "Show" },
-                self.hint(ShortcutId::Drawer)
+            let tip = t!(
+                "{open} the terminal ({drawer})",
+                open = if open { t!("Hide") } else { t!("Show") },
+                drawer = self.hint(ShortcutId::Drawer)
             );
             let id = id.clone();
             tools.push(
@@ -1127,9 +1194,9 @@ impl Shell {
         if zoomed || (wide && !place.only) {
             let hint = self.hint(ShortcutId::ToggleZoom);
             let (icon, tip) = if zoomed {
-                ("Unzoom", format!("Back to all panes ({hint})"))
+                ("Unzoom", t!("Back to all panes ({hint})", hint = hint))
             } else {
-                ("Zoom", format!("Only this pane ({hint})"))
+                ("Zoom", t!("Only this pane ({hint})", hint = hint))
             };
             let id = id.clone();
             tools.push(
@@ -1145,7 +1212,7 @@ impl Shell {
             self.bar_btn(
                 format!("more-{id}"),
                 "More",
-                "More actions".into(),
+                t!("More actions").into(),
                 menu_open,
                 cx,
             )
@@ -1198,7 +1265,10 @@ impl Shell {
                 p.tx.opacity(FILL2),
                 r,
             ))
-            .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
+            // Not over the menu it has just opened.
+            .when(!self.menus_open(), |d| {
+                d.tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
+            })
             .child(crate::icons::named_or_blank(
                 icon,
                 z(16.),
@@ -1236,10 +1306,10 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let open = self.panel_place(window).is_some();
-        let tip = format!(
-            "{} files and changes ({})",
-            if open { "Hide" } else { "Show" },
-            self.hint(ShortcutId::Diff)
+        let tip = t!(
+            "{open} files and changes ({diff})",
+            open = if open { t!("Hide") } else { t!("Show") },
+            diff = self.hint(ShortcutId::Diff)
         );
         let panel = self
             .bar_btn("tool-panel".into(), "SideChat", tip, open, cx)
@@ -1275,7 +1345,7 @@ mod tests {
             &[],
         );
         let mut out = vec![];
-        walk(&grid, "t".into(), true, true, &mut out);
+        walk(&grid, "t".into(), (true, true, true), &mut out);
         let of = |f: fn(&super::Place) -> bool| -> Vec<&str> {
             (out.iter().filter(|(_, p)| f(p)))
                 .map(|(k, _)| k.as_str())
@@ -1283,6 +1353,7 @@ mod tests {
         };
         assert_eq!(of(|p| p.top), ["a", "b"]);
         assert_eq!(of(|p| p.corner), ["b"]);
+        assert_eq!(of(|p| p.start), ["a"]);
         // Every row keeps its own name.
         assert_eq!(out[3].1.row, "t-1-1");
     }

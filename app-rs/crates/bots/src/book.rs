@@ -11,6 +11,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use wraithgrid_i18n::t;
 
 use serde::{Deserialize, Serialize};
 use wraithgrid_core::store::write_file_atomic;
@@ -412,13 +413,13 @@ impl Book {
         let text = match std::fs::read_to_string(file) {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(format!("Could not read the bot\u{2019}s file ({e}).")),
+            Err(e) => return Err(t!("Could not read the bot\u{2019}s file ({e}).", e = e)),
         };
         let saved: Saved = serde_json::from_str(&text).map_err(|_| {
-            "The bot\u{2019}s file is damaged. Disconnect it, then connect it again."
+            t!("The bot\u{2019}s file is damaged. Disconnect it, then connect it again.")
         })?;
         if saved.v != 1 {
-            return Err("A newer Wraithgrid wrote the bot\u{2019}s file. Update, or disconnect it and connect it again.".into());
+            return Err(t!("A newer Wraithgrid wrote the bot\u{2019}s file. Update, or disconnect it and connect it again.").into());
         }
         Ok(Some(Book::with(file, saved)))
     }
@@ -442,7 +443,7 @@ impl Book {
             #[cfg(unix)]
             std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
             make.create(dir)
-                .map_err(|e| format!("Could not make the bots folder ({e})."))?;
+                .map_err(|e| t!("Could not make the bots folder ({e}).", e = e))?;
         }
         book.change(|s| {
             *s = Saved {
@@ -469,14 +470,14 @@ impl Book {
     pub(crate) fn change<T>(&self, f: impl FnOnce(&mut Saved) -> T) -> Result<T, String> {
         let mut inner = self.lock();
         if inner.closed {
-            return Err("The bot was disconnected.".into());
+            return Err(t!("The bot was disconnected.").into());
         }
         let mut next = inner.saved.clone();
         let out = f(&mut next);
         if next != inner.saved {
             let text = serde_json::to_string(&next).map_err(|e| e.to_string())?;
             write_file_atomic(&self.file, &text)
-                .map_err(|e| format!("Could not save the bot\u{2019}s messages ({e})."))?;
+                .map_err(|e| t!("Could not save the bot\u{2019}s messages ({e}).", e = e))?;
             inner.saved = next;
         }
         Ok(out)
@@ -501,7 +502,7 @@ impl Book {
         inner.closed = true;
         match std::fs::remove_file(&self.file) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                Err(format!("Could not delete the bot\u{2019}s file ({e})."))
+                Err(t!("Could not delete the bot\u{2019}s file ({e}).", e = e))
             }
             _ => Ok(()),
         }

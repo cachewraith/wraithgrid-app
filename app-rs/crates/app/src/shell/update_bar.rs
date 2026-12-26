@@ -6,6 +6,7 @@
 //! color marks nothing here. The other rows and the live checks are in `live_bars.rs`.
 
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use gpui_kit::*;
 use wraithgrid_core::live::Trigger;
@@ -155,10 +156,14 @@ impl Shell {
             UpdateState::Downloading {
                 version, percent, ..
             } => (
-                Some(format!("Downloading {version}… {percent}%")),
+                Some(t!(
+                    "Downloading {version}… {percent}%",
+                    version = version,
+                    percent = percent
+                )),
                 vec![sm(ui_btn("upd-cancel", BtnKind::Ghost, &p))
-                    .a11y_button("Cancel")
-                    .child("Cancel")
+                    .a11y_button(t!("Cancel"))
+                    .child(t!("Cancel"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.cancel_update();
                         cx.notify();
@@ -166,16 +171,17 @@ impl Shell {
                     .into_any_element()],
             ),
             UpdateState::Installing(v) => (
-                Some(format!(
-                    "Installing {v}. Wraithgrid restarts when it is done."
+                Some(t!(
+                    "Installing {v}. Wraithgrid restarts when it is done.",
+                    v = v
                 )),
                 vec![],
             ),
             UpdateState::Ready { .. } => (
                 None,
                 vec![sm(ui_btn("upd-restart", BtnKind::Primary, &p))
-                    .a11y_button("Restart to update")
-                    .child("Restart to update")
+                    .a11y_button(t!("Restart to update"))
+                    .child(t!("Restart to update"))
                     .on_click(cx.listener(|this, _, _, cx| this.run_update(cx)))
                     .into_any_element()],
             ),
@@ -183,8 +189,8 @@ impl Shell {
                 let url = release.url.clone();
                 let retry = crate::about_view::can_retry(error).then(|| {
                     sm(ui_btn("upd-retry", BtnKind::Plain, &p))
-                        .a11y_button("Try again")
-                        .child("Try again")
+                        .a11y_button(t!("Try again"))
+                        .child(t!("Try again"))
                         .on_click(cx.listener(|this, _, _, cx| this.run_update(cx)))
                         .into_any_element()
                 });
@@ -193,8 +199,8 @@ impl Shell {
                     retry
                         .into_iter()
                         .chain([sm(ui_btn("upd-download", BtnKind::Plain, &p))
-                            .a11y_button("Download")
-                            .child("Download")
+                            .a11y_button(t!("Download"))
+                            .child(t!("Download"))
                             .on_click(move |_, _, cx| cx.open_url(&url))
                             .into_any_element()])
                         .collect(),
@@ -202,7 +208,11 @@ impl Shell {
             }
             UpdateState::Available(_) => {
                 // Builds that can't update themselves open the release page instead.
-                let label = if manual { "Download" } else { "Update now" };
+                let label = if manual {
+                    t!("Download")
+                } else {
+                    t!("Update now")
+                };
                 let kind = if manual {
                     BtnKind::Plain
                 } else {
@@ -225,8 +235,8 @@ impl Shell {
                 (
                     None,
                     vec![sm(ui_btn("upd-download", BtnKind::Plain, &p))
-                        .a11y_button("Download")
-                        .child("Download")
+                        .a11y_button(t!("Download"))
+                        .child(t!("Download"))
                         .on_click(move |_, _, cx| cx.open_url(&url))
                         .into_any_element()],
                 )
@@ -267,15 +277,15 @@ impl Shell {
         let later = version.clone();
         buttons.push(
             sm(ui_btn("upd-whats-new", BtnKind::Ghost, &p))
-                .a11y_button("What’s new")
-                .child("What’s new")
+                .a11y_button(t!("What’s new"))
+                .child(t!("What’s new"))
                 .on_click(cx.listener(|this, _, window, cx| this.show_updates(window, cx)))
                 .into_any_element(),
         );
         buttons.push(
             sm(ui_btn("upd-later", BtnKind::Ghost, &p))
-                .a11y_button("Later")
-                .child("Later")
+                .a11y_button(t!("Later"))
+                .child(t!("Later"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.alerts.write().later =
                         Some((later.clone(), wraithgrid_usage::now_ms() + LATER_MS));
@@ -286,10 +296,10 @@ impl Shell {
         Some(live_row(
             Row {
                 id: "live-bar",
-                label: "Update",
+                label: t!("Update"),
                 key: format!("upd-{version}"),
                 warn: false,
-                title: format!("Wraithgrid {version} is ready"),
+                title: t!("Wraithgrid {version} is ready", version = version),
                 detail,
             },
             buttons,

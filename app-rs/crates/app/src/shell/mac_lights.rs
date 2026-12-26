@@ -7,6 +7,7 @@
 use gpui_kit::*;
 use wraithgrid_core::platform::Chrome;
 use wraithgrid_core::window_buttons::{self as wb, GreenAction};
+use wraithgrid_i18n::t;
 
 use super::{sidebar, Shell};
 use crate::a11y::A11y as _;
@@ -62,10 +63,10 @@ impl Shell {
                 (0xd6d6d6, 0xc2c2c2)
             };
             let (id, label, icon) = match d {
-                Dot::Close => ("mac-close", "Close window", "MacClose"),
-                Dot::Minimize => ("mac-minimize", "Minimize", "MacMinimize"),
-                Dot::Green if alt => ("mac-green", "Zoom", "MacZoom"),
-                Dot::Green => ("mac-green", "Enter full screen", "MacFullScreen"),
+                Dot::Close => ("mac-close", t!("Close window"), "MacClose"),
+                Dot::Minimize => ("mac-minimize", t!("Minimize"), "MacMinimize"),
+                Dot::Green if alt => ("mac-green", t!("Zoom"), "MacZoom"),
+                Dot::Green => ("mac-green", t!("Enter full screen"), "MacFullScreen"),
             };
             let symbol = crate::icons::named(icon, px(wb::MAC_DOT), rgb(ink).into())
                 .map(|s| s.opacity(0.).group_hover(group.clone(), |s| s.opacity(1.)));

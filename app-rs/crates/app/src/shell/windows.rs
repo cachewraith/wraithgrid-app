@@ -3,6 +3,7 @@
 //! `wraithgrid_core::windows`; here are the windows themselves.
 
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use gpui_kit::*;
 use wraithgrid_core::config::{drawer_pane_id, Config};
@@ -319,8 +320,8 @@ impl Shell {
             return;
         }
         if self.open_windows() >= MOST {
-            let how = "Close one of them first.".into();
-            return self.show_toast("windows", format!("{MOST} windows are open"), how, cx);
+            let how = t!("Close one of them first.").into();
+            return self.show_toast("windows", t!("{n} windows are open", n = MOST), how, cx);
         }
         let id = new_id("w");
         let place = self.next_place(&what, at, window, cx);
@@ -516,6 +517,11 @@ impl Shell {
         } else if let Some(preview) = self.previews.get(key) {
             preview.update(cx, |p, cx| p.attach_window(window, cx));
             self.subscribe_preview(&preview, key, window, cx);
+        } else {
+            // Their text boxes belong to a window: made again here, from what they were.
+            self.file_tabs.remove(key);
+            self.diff_tabs.remove(key);
+            self.homes.remove(key);
         }
     }
 
@@ -565,12 +571,12 @@ impl Shell {
             Some((id, x.id.clone()))
         });
         let new = ui_btn("away-new", BtnKind::Ghost, &p)
-            .a11y_button("New chat here")
-            .child("New chat here")
+            .a11y_button(t!("New chat here"))
+            .child(t!("New chat here"))
             .on_click(cx.listener(|this, _, window, cx| this.open_new_pane(window, cx)));
         let line = match &there {
-            Some(_) => "This project’s chats are open in another window.",
-            None => "No chat of this project is open. Pick one in the sidebar.",
+            Some(_) => t!("This project’s chats are open in another window."),
+            None => t!("No chat of this project is open. Pick one in the sidebar."),
         };
         let mut row = div().size_full().p(z(16.)).flex().items_start().child(
             div()
@@ -590,8 +596,8 @@ impl Shell {
                 buttons
                     .child(
                         ui_btn("away-show", BtnKind::Plain, &p)
-                            .a11y_button("Show that window")
-                            .child("Show that window")
+                            .a11y_button(t!("Show that window"))
+                            .child(t!("Show that window"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let ws = ws.clone();
                                 this.in_window(&id, cx, move |s, _, cx| s.select_workspace(ws, cx));
@@ -599,8 +605,8 @@ impl Shell {
                     )
                     .child(
                         ui_btn("away-bring", BtnKind::Ghost, &p)
-                            .a11y_button("Bring them here")
-                            .child("Bring them here")
+                            .a11y_button(t!("Bring them here"))
+                            .child(t!("Bring them here"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.bring_project(bring.clone(), cx)
                             })),

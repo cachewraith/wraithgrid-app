@@ -10,6 +10,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_core::accounts::FOLDERS_MAX;
 use wraithgrid_core::config::{AccountFolder, Config};
+use wraithgrid_i18n::t;
 
 use super::{AccountsEvent, AccountsView};
 use crate::a11y::A11y as _;
@@ -109,7 +110,7 @@ impl Render for AccountDrag {
                 .gap(z(6.))
                 .text_color(mu(cx))
                 .child(div().size(z(6.)).rounded_full().bg(theme.success))
-                .child("Signed in")
+                .child(t!("Signed in"))
         } else {
             div()
                 .flex()
@@ -117,7 +118,7 @@ impl Render for AccountDrag {
                 .gap(z(6.))
                 .text_color(theme.warning)
                 .child(ic("Warn", 13., theme.warning))
-                .child("Not signed in")
+                .child(t!("Not signed in"))
         };
         let num = div()
             .text_color(mu(cx))
@@ -170,7 +171,7 @@ impl AccountsView {
 
     fn new_folder(&mut self, cx: &mut Context<Self>) {
         let n = self.config.account_folders.len() + 1;
-        self.folder_op(FolderOp::Create(format!("Folder {n}")), cx);
+        self.folder_op(FolderOp::Create(t!("Folder {n}", n = n)), cx);
     }
 
     fn start_rename(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -259,7 +260,11 @@ impl AccountsView {
                             .role(Role::Button)
                             .aria_label(format!(
                                 "{} {}",
-                                if collapsed { "Expand" } else { "Collapse" },
+                                if collapsed {
+                                    t!("Expand")
+                                } else {
+                                    t!("Collapse")
+                                },
                                 f.name
                             ))
                             .aria_expanded(!collapsed)
@@ -308,7 +313,7 @@ impl AccountsView {
                             .text_color(mu(cx))
                             .child(f.name.clone())
                             .tooltip(|window, cx| {
-                                crate::tooltip::tip("Double-click or right-click to rename")
+                                crate::tooltip::tip(t!("Double-click or right-click to rename"))
                                     .build(window, cx)
                             })
                             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
@@ -323,7 +328,10 @@ impl AccountsView {
                     .child(
                         div()
                             .id(SharedString::from(format!("acc-grp-rm-{}", f.id)))
-                            .a11y_button(format!("Delete folder {} (its accounts stay)", f.name))
+                            .a11y_button(t!(
+                                "Delete folder {name} (its accounts stay)",
+                                name = f.name
+                            ))
                             .size(z(22.))
                             .flex()
                             .items_center()
@@ -336,7 +344,7 @@ impl AccountsView {
                             .hover(|d| d.opacity(1.))
                             .child(ic("Close", 12., mu(cx)))
                             .tooltip(|window, cx| {
-                                crate::tooltip::tip("Delete folder (its accounts stay)")
+                                crate::tooltip::tip(t!("Delete folder (its accounts stay)"))
                                     .build(window, cx)
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -348,7 +356,7 @@ impl AccountsView {
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(mu(cx))
-                        .child("No folder"),
+                        .child(t!("No folder")),
                 );
                 head = head.child(format!("· {count}"));
             }
@@ -362,16 +370,16 @@ impl AccountsView {
                 .text_size(z(12.))
                 .text_color(fa(cx))
                 .child(if folder.is_some() {
-                    "Drop accounts here."
+                    t!("Drop accounts here.")
                 } else {
-                    "Drop here to take an account out of its folder."
+                    t!("Drop here to take an account out of its folder.")
                 })
         });
         let drop_to = folder.as_ref().map(|f| f.id.clone());
         let (over, line) = (ui::fill(cx), theme.foreground.opacity(0.16));
-        let label = folder
-            .as_ref()
-            .map_or("No folder".to_string(), |f| format!("Folder {}", f.name));
+        let label = folder.as_ref().map_or(t!("No folder").to_string(), |f| {
+            t!("Folder {name}", name = f.name)
+        });
         div()
             .id(SharedString::from(format!("acc-grp-{key}")))
             .role(Role::RowGroup)
@@ -403,19 +411,26 @@ impl AccountsView {
             .find(|f| f.id == id)?
             .clone();
         let count = self.config.account_folders.len();
-        let mut new = MenuItem::new("New folder", "Plus");
+        let mut new = MenuItem::new(t!("New folder"), "Plus");
         new.enabled = count < FOLDERS_MAX;
-        let mut delete = MenuItem::new("Delete folder (accounts stay)", "Trash");
+        let mut delete = MenuItem::new(t!("Delete folder (accounts stay)"), "Trash");
         delete.danger = true;
         let items = vec![
-            MenuItem::new("Rename", "Rename"),
-            MenuItem::new(if f.collapsed { "Expand" } else { "Collapse" }, "Folder"),
+            MenuItem::new(t!("Rename"), "Rename"),
+            MenuItem::new(
+                if f.collapsed {
+                    t!("Expand")
+                } else {
+                    t!("Collapse")
+                },
+                "Folder",
+            ),
             new,
             delete,
         ];
         Some(menu_layer(
             "acc-fold-menu",
-            format!("Folder {}", f.name),
+            t!("Folder {name}", name = f.name),
             at,
             220.,
             items,

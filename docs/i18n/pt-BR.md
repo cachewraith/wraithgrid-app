@@ -55,3 +55,16 @@ Beta: no fluent speaker has reviewed it in the running app.
 | remove | remover |
 | quit | sair |
 | close | fechar |
+| turn | turno |
+| race | corrida |
+| fork | bifurcar |
+| rewind | voltar |
+| side chat | chat lateral |
+| memory | memória |
+| full access | acesso total |
+| stash (message) | guardado |
+| tab | aba |
+| plugin | plugin |
+| catalog | catálogo |
+| background host | host em segundo plano |
+| keyring | chaveiro |

@@ -4,6 +4,8 @@
 //! quotes keeps the next character) but never run through one; flags Wraithgrid sets itself are
 //! dropped, so a chat keeps working. The items go after Wraithgrid's own arguments.
 
+use wraithgrid_i18n::t;
+
 pub const EXTRA_ARGS_MAX: usize = 32;
 pub const EXTRA_ARG_MAX: usize = 1000;
 
@@ -162,7 +164,7 @@ pub fn split_args(text: &str) -> Result<Vec<String>, String> {
     }
     if let Some(q) = quote {
         let kind = if q == '"' { "double" } else { "single" };
-        return Err(format!("A {kind} quote is not closed."));
+        return Err(t!("A {kind} quote is not closed.", kind = kind));
     }
     if has {
         args.push(cur);

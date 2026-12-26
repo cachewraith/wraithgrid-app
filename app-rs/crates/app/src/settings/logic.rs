@@ -8,6 +8,7 @@ use wraithgrid_core::config::{parse_settings, Settings, ShortcutSetting};
 use wraithgrid_core::prefs::{Pref, PREFS};
 use wraithgrid_core::shortcuts::{chord_keys, default_entry, format_binding, same_chord, Entry};
 use wraithgrid_core::types::{ShortcutId, ShortcutWhen};
+use wraithgrid_i18n::{mark, t};
 
 // ---- prefs ---------------------------------------------------------------------------------
 
@@ -64,7 +65,12 @@ pub(crate) fn clock_time(text: &str) -> Option<String> {
 
 // ---- keymap --------------------------------------------------------------------------------
 
-pub(crate) const SHORTCUT_GROUPS: &[&str] = &["App", "Chat", "Terminal", "Panels"];
+pub(crate) const SHORTCUT_GROUPS: &[&str] = &[
+    mark!("App"),
+    mark!("Chat"),
+    mark!("Terminal"),
+    mark!("Panels"),
+];
 
 /// Where a command is listed (`COMMANDS[id].group`).
 pub(crate) fn shortcut_group(id: ShortcutId) -> &'static str {
@@ -80,7 +86,7 @@ pub(crate) fn shortcut_group(id: ShortcutId) -> &'static str {
         | I::Shortcuts
         | I::Feedback
         | I::MoveProjectUp
-        | I::MoveProjectDown => "App",
+        | I::MoveProjectDown => mark!("App"),
         I::Find
         | I::Stash
         | I::Voice
@@ -97,7 +103,11 @@ pub(crate) fn shortcut_group(id: ShortcutId) -> &'static str {
         | I::NextTab
         | I::PrevTab
         | I::FocusNext
-        | I::FocusPrev => "Panels",
+        | I::FocusPrev
+        | I::Projects
+        | I::Scheduled
+        | I::Running
+        | I::Usage => mark!("Panels"),
     }
 }
 
@@ -127,6 +137,10 @@ pub(crate) const SHORTCUT_ORDER: &[ShortcutId] = &[
     ShortcutId::DrawerAlt,
     ShortcutId::Diff,
     ShortcutId::ToggleSidebar,
+    ShortcutId::Projects,
+    ShortcutId::Scheduled,
+    ShortcutId::Running,
+    ShortcutId::Usage,
     ShortcutId::ToggleZoom,
     ShortcutId::NextTab,
     ShortcutId::PrevTab,
@@ -143,10 +157,10 @@ pub(crate) const WHENS: &[ShortcutWhen] = &[
 
 pub(crate) fn when_label(w: ShortcutWhen) -> &'static str {
     match w {
-        ShortcutWhen::Always => "Anywhere",
-        ShortcutWhen::Chat => "In a chat",
-        ShortcutWhen::Terminal => "In a terminal",
-        ShortcutWhen::NotTerminal => "Not in a terminal",
+        ShortcutWhen::Always => t!("Anywhere"),
+        ShortcutWhen::Chat => t!("In a chat"),
+        ShortcutWhen::Terminal => t!("In a terminal"),
+        ShortcutWhen::NotTerminal => t!("Not in a terminal"),
     }
 }
 
@@ -154,32 +168,32 @@ pub(crate) fn when_label(w: ShortcutWhen) -> &'static str {
 pub(crate) fn fixed_rows(mac: bool) -> Vec<(&'static str, &'static str, Vec<String>)> {
     vec![
         (
-            "Focus pane left / up / right / down",
-            "Panels",
+            t!("Focus pane left / up / right / down"),
+            mark!("Panels"),
             chord_keys(&["mod", "alt", "←", "↑", "→", "↓"], mac),
         ),
         (
-            "Switch project",
-            "Panels",
+            t!("Switch project"),
+            mark!("Panels"),
             chord_keys(&["mod", "shift", "1", "…", "9"], mac),
         ),
         (
-            "Move the focused project up / down",
-            "Panels",
+            t!("Move the focused project up / down"),
+            mark!("Panels"),
             chord_keys(&["alt", "↑", "/", "↓"], mac),
         ),
         (
-            "Zoom the app in / out / reset",
-            "App",
+            t!("Zoom the app in / out / reset"),
+            mark!("App"),
             chord_keys(&["mod", "+", "-", "0"], mac),
         ),
         (
-            "New line in claude",
+            t!("New line in claude"),
             "Terminal",
             vec!["Shift".into(), "Enter".into()],
         ),
         (
-            "Copy / paste in a terminal",
+            t!("Copy / paste in a terminal"),
             "Terminal",
             if mac {
                 ["⌘", "C", "/", "V"].map(String::from).to_vec()
@@ -295,7 +309,7 @@ pub(crate) fn export_settings(s: &Settings) -> String {
 
 /// The settings a backup holds over the current ones, or what is wrong with it.
 pub(crate) fn import_settings(text: &str, current: &Settings) -> Result<Settings, String> {
-    let not_backup = || "That file is not a settings backup.".to_string();
+    let not_backup = || t!("That file is not a settings backup.").to_string();
     let raw: Value = serde_json::from_str(text).map_err(|_| not_backup())?;
     let from = match (&raw["wraithgridSettings"], &raw["settings"]) {
         (v, Value::Object(from)) if v == &json!(1) => from,
@@ -304,7 +318,7 @@ pub(crate) fn import_settings(text: &str, current: &Settings) -> Result<Settings
     let mut next = settings_value(current);
     next.extend(pick(from, Some(current)));
     let mut next = parse_settings(&Value::Object(next))
-        .map_err(|_| "Some settings in that file are not valid.".to_string())?;
+        .map_err(|_| t!("Some settings in that file are not valid.").to_string())?;
     let imported = std::mem::take(&mut next.saved_prompts);
     next.saved_prompts = wraithgrid_core::saved::merge(current.saved_prompts.clone(), imported)?;
     Ok(next)
@@ -450,7 +464,7 @@ pub(crate) fn model_options(
             .map(|(v, l)| (v.to_string(), l.to_string()))
             .collect(),
     };
-    let mut out = vec![(None, "Account default".to_string())];
+    let mut out = vec![(None, t!("Account default").to_string())];
     for (v, l) in models {
         if v != "default" && !out.iter().any(|(x, _)| x.as_deref() == Some(v.as_str())) {
             out.push((Some(v), l));

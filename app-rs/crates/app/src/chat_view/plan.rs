@@ -9,6 +9,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_chat::present::{tool_state, ToolState};
 use wraithgrid_chat::{ToolItem, ToolPreview};
+use wraithgrid_i18n::t;
 
 use super::cards::CardHost as _;
 use super::ChatView;
@@ -108,10 +109,10 @@ pub fn plan_file_name(title: &str) -> String {
 /// What the card says beside its title, by the step's state.
 fn plan_said(s: ToolState) -> &'static str {
     match s {
-        ToolState::Waiting => "Waiting for approval",
-        ToolState::Denied => "Kept planning",
-        ToolState::Done => "Approved",
-        ToolState::Error => "Not approved",
+        ToolState::Waiting => t!("Waiting for approval"),
+        ToolState::Denied => t!("Kept planning"),
+        ToolState::Done => t!("Approved"),
+        ToolState::Error => t!("Not approved"),
         _ => "",
     }
 }
@@ -147,7 +148,7 @@ impl ChatView {
             };
             if let Err(e) = std::fs::write(&path, plan) {
                 let _ = this.update(cx, |this, cx| {
-                    this.error = Some(format!("Could not save the plan: {e}"));
+                    this.error = Some(t!("Could not save the plan: {e}", e = e));
                     cx.notify();
                 });
             }
@@ -210,7 +211,7 @@ impl ChatView {
                 div()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.muted_foreground)
-                    .child("Proposed plan"),
+                    .child(t!("Proposed plan")),
             )
             .when(!said.is_empty(), |d| {
                 d.child(
@@ -221,8 +222,8 @@ impl ChatView {
             })
             .child(div().flex_1())
             .child(
-                small(format!("plan-copy-{}", t.id), "Copy plan")
-                    .tooltip(|window, cx| crate::tooltip::tip("Copy plan").build(window, cx))
+                small(format!("plan-copy-{}", t.id), t!("Copy plan"))
+                    .tooltip(|window, cx| crate::tooltip::tip(t!("Copy plan")).build(window, cx))
                     // `.md-copy.done`: `IconCheck` in `--ok`, popping in.
                     .child(if copied {
                         crate::motion::pop_in(
@@ -243,9 +244,9 @@ impl ChatView {
                 self.plan_save_button(
                     &t.id,
                     &save_text,
-                    small(format!("plan-save-{}", t.id), "Save plan")
+                    small(format!("plan-save-{}", t.id), t!("Save plan"))
                         .tooltip(|window, cx| {
-                            crate::tooltip::tip("Save as PDF, Word or .md").build(window, cx)
+                            crate::tooltip::tip(t!("Save as PDF, Word or .md")).build(window, cx)
                         })
                         .child(super::ic::ic("Import", 14., fa)),
                     cx,
@@ -297,7 +298,7 @@ impl ChatView {
         div()
             .id(SharedString::from(format!("cplan-{}", t.id)))
             .role(Role::Group)
-            .aria_label("Proposed plan")
+            .aria_label(t!("Proposed plan"))
             .mt_1()
             .mb_3()
             .rounded(crate::tokens::r3())
@@ -324,7 +325,11 @@ impl ChatView {
                         .text_color(theme.muted_foreground)
                         .cursor_pointer()
                         .hover(|d| d.text_color(theme.foreground))
-                        .child(if open { "Show less" } else { "Show full plan" })
+                        .child(if open {
+                            t!("Show less")
+                        } else {
+                            t!("Show full plan")
+                        })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.toggle_opened(&key, cx);
                             this.list.remeasure_items(ix..ix + 1);

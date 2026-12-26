@@ -5,6 +5,7 @@
 //! `~` and its own environment.
 
 use std::collections::BTreeMap;
+use wraithgrid_i18n::t;
 
 use serde::{Serialize, Serializer};
 use serde_json::json;
@@ -115,9 +116,13 @@ pub fn remote_plan(spec: &SpawnSpec) -> RemotePlan {
             vec![cli.bin.into()]
         },
         not_found: if spec.shell {
-            "No shell found on that machine.".into()
+            t!("No shell found on that machine.").into()
         } else {
-            format!("{} ({}) was not found on PATH there.", cli.bin, cli.label)
+            t!(
+                "{bin} ({label}) was not found on PATH there.",
+                bin = cli.bin,
+                label = cli.label
+            )
         },
         args: if spec.shell { vec![] } else { agent_args(spec) },
         env,

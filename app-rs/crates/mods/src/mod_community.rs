@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use wraithgrid_i18n::t;
 
 use regex::Regex;
 use serde::Serialize;
@@ -326,11 +327,11 @@ impl CommunityCatalog {
             .ok()
             .flatten();
         let Some(page) = page else {
-            return Err("Could not reach claudemod.com. Check your connection.".into());
+            return Err(t!("Could not reach claudemod.com. Check your connection.").into());
         };
         let entries = parse_community_page(&page);
         if entries.is_empty() {
-            return Err("claudemod.com listed no mods Wraithgrid can read.".into());
+            return Err(t!("claudemod.com listed no mods Wraithgrid can read.").into());
         }
         let mut found = Vec::new();
         for batch in entries.chunks(PARALLEL) {

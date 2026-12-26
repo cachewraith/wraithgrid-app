@@ -5,6 +5,7 @@
 use crate::tokens::cpx;
 use std::rc::Rc;
 use std::sync::Arc;
+use wraithgrid_i18n::{t, tr};
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -159,7 +160,7 @@ impl ComputerLine {
             card_button(id.to_string(), label, said == Said::Allow, cx)
                 .on_click(move |_, window, cx| on(said, window, cx))
         };
-        let title = format!("Let this chat’s agent use {}?", q.app.name);
+        let title = t!("Let this chat’s agent use {name}?", name = q.app.name);
         div()
             .id("computer-ask")
             .role(Role::AlertDialog)
@@ -194,11 +195,11 @@ impl ComputerLine {
                     .text_size(cpx(13.))
                     .line_height(relative(1.45))
                     .text_color(theme.muted_foreground)
-                    .child(
+                    .child(t!(
                         "It can read the app’s windows, click, type and scroll in them, until \
                          this chat ends, goes on as another account, or you stop it. Password \
-                         fields stay hidden from it.",
-                    )
+                         fields stay hidden from it."
+                    ))
                     .child(
                         div()
                             .mt_1()
@@ -211,9 +212,9 @@ impl ComputerLine {
                 div()
                     .flex()
                     .gap_2()
-                    .child(answer("computer-allow", "Allow", Said::Allow))
+                    .child(answer("computer-allow", t!("Allow"), Said::Allow))
                     .child(div().flex_1())
-                    .child(answer("computer-deny", "Don’t allow", Said::Deny)),
+                    .child(answer("computer-deny", t!("Don’t allow"), Said::Deny)),
             )
             .into_any_element()
     }
@@ -221,27 +222,32 @@ impl ComputerLine {
     fn words(&self) -> Option<String> {
         if let Some(now) = self.now.last() {
             return Some(if self.flow.is_paused() {
-                format!("Paused before: {now}")
+                t!("Paused before: {now}", now = now)
             } else {
                 format!("{now}…")
             });
         }
         if let Some(e) = self.ended {
-            return Some(e.user.into());
+            return Some(tr(e.user).into());
         }
         if self.apps.is_empty() {
             return None;
         }
         let apps = self.apps.join(", ");
         if self.flow.is_paused() {
-            return Some(format!(
-                "Paused. This chat’s agent can’t use {apps} until you resume."
+            return Some(t!(
+                "Paused. This chat’s agent can’t use {apps} until you resume.",
+                apps = apps
             ));
         }
-        let stop = self
-            .shortcut
-            .map_or(String::new(), |s| format!(" {s} stops it."));
-        Some(format!("This chat’s agent can use {apps}.{stop}"))
+        let stop = self.shortcut.map_or(String::new(), |s| {
+            format!(" {}", t!("{s} stops it.", s = s))
+        });
+        Some(t!(
+            "This chat’s agent can use {apps}.{stop}",
+            apps = apps,
+            stop = stop
+        ))
     }
 }
 
@@ -257,10 +263,10 @@ fn note<'a>(done: impl Iterator<Item = &'a str>) -> Option<String> {
     }
     let said = |(d, n): &(&str, usize)| match n {
         1 => d.to_string(),
-        n => format!("{d} ({n} times)"),
+        n => t!("{d} ({n} times)", d = d, n = n),
     };
     let all: Vec<String> = all.iter().map(said).collect();
-    (!all.is_empty()).then(|| format!("Computer use: {}", all.join(" · ")))
+    (!all.is_empty()).then(|| t!("Computer use: {all}", all = all.join(" · ")))
 }
 
 impl Render for ComputerLine {
@@ -306,7 +312,11 @@ impl Render for ComputerLine {
                         .child(words),
                 )
                 .when(!self.log.is_empty(), |d| {
-                    let label = if self.open { "Hide list" } else { "Show list" };
+                    let label = if self.open {
+                        t!("Hide list")
+                    } else {
+                        t!("Show list")
+                    };
                     d.child(
                         crate::page::btn("computer-list", label, None, Btn::Ghost, true, true, cx)
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -316,23 +326,23 @@ impl Render for ComputerLine {
                     )
                 })
                 .when(live && self.flow.is_paused(), |d| {
-                    d.child(self.button("computer-resume", "Resume", Said::Resume, cx))
+                    d.child(self.button("computer-resume", t!("Resume"), Said::Resume, cx))
                 })
                 .when(live && !self.flow.is_paused(), |d| {
-                    d.child(self.button("computer-pause", "Pause", Said::Pause, cx))
+                    d.child(self.button("computer-pause", t!("Pause"), Said::Pause, cx))
                 })
                 .when(live, |d| {
-                    d.child(self.button("computer-stop", "Stop", Said::Stop, cx))
+                    d.child(self.button("computer-stop", t!("Stop"), Said::Stop, cx))
                 })
                 .when(!live, |d| {
-                    d.child(self.button("computer-close", "Close", Said::Close, cx))
+                    d.child(self.button("computer-close", t!("Close"), Said::Close, cx))
                 })
         });
         let list = (bar.is_some() && self.open && !self.log.is_empty()).then(|| {
             div()
                 .id("computer-log")
                 .role(Role::List)
-                .aria_label("What the agent did in other apps")
+                .aria_label(t!("What the agent did in other apps"))
                 .mx_2()
                 .max_h(cpx(160.))
                 .overflow_y_scroll()

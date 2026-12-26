@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::{mark, t, tr};
 
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::ActiveTheme as _;
@@ -31,7 +32,12 @@ use crate::switch::Switch;
 const WHATS_NEW: &str = include_str!("../../../../docs/WHATS-NEW.md");
 /// Unauthenticated GitHub API calls are limited to 60 an hour: repeated clicks wait.
 const MIN_CHECK_INTERVAL: Duration = Duration::from_secs(30);
-const STEPS: [&str; 4] = ["Download", "Verify", "Ready", "Restart"];
+const STEPS: [&str; 4] = [
+    mark!("Download"),
+    mark!("Verify"),
+    mark!("Ready"),
+    mark!("Restart"),
+];
 /// `@container main (max-width: 760px)`: Settings' 220px nav and 88px of padding around
 /// About, so About itself at 760 - 308 or less.
 const NARROW: f32 = 760. - 220. - 88.;
@@ -86,7 +92,7 @@ pub(crate) fn in_place_for(kind: PackageKind, exe: &Path) -> Result<PackageKind,
 /// The note beside Download for a copy that could update once moved (macOS: to Applications);
 /// None for one that never can (a build from source) or one that can.
 pub(crate) fn in_place_note(in_place: Result<PackageKind, &'static str>) -> Option<&'static str> {
-    in_place.err().filter(|why| *why != update::MANUAL)
+    in_place.err().filter(|why| *why != update::MANUAL).map(tr)
 }
 
 /// macOS (#218): replaces this `Wraithgrid.app` with the one in the downloaded zip
@@ -95,7 +101,7 @@ pub(crate) fn in_place_note(in_place: Result<PackageKind, &'static str>) -> Opti
 /// once this process has quit); never `current_exe()`, a path inside the replaced bundle.
 pub(crate) fn install_mac(zip: &Path) -> Result<(String, Vec<String>), String> {
     let exe = std::env::current_exe().unwrap_or_default();
-    let bundle = update_mac::bundle_of(&exe).ok_or_else(|| update::MANUAL.to_string())?;
+    let bundle = update_mac::bundle_of(&exe).ok_or_else(|| tr(update::MANUAL).to_string())?;
     update_mac::install(zip, &bundle, &update_mac::run).map_err(|e| {
         eprintln!("[wraithgrid] update: {e}");
         mac_install_error(&e).to_string()
@@ -114,7 +120,8 @@ pub(crate) fn mac_install_error(error: &str) -> &'static str {
     ]
     .into_iter()
     .find(|m| error.starts_with(m))
-    .unwrap_or("The update was cancelled or could not be installed.")
+    .map(tr)
+    .unwrap_or(t!("The update was cancelled or could not be installed."))
 }
 
 /// A failed update worth trying again: not one that says to download it by hand.
@@ -125,7 +132,8 @@ pub(crate) fn can_retry(error: &str) -> bool {
         update_mac::ADMIN_REFUSED,
         update_mac::SWAP_FAILED,
     ]
-    .contains(&error)
+    .iter()
+    .any(|m| error == tr(m))
 }
 
 /// Gives Settings its About tab, reading and driving `shell`'s updater.
@@ -274,7 +282,7 @@ impl AboutView {
                 // The file is checked against SHA256SUMS once it's all here: the Verify step.
                 let verifying = *percent >= 100;
                 buttons.push(
-                    btn("upd-cancel", "Cancel", None, Btn::Ghost, cx)
+                    btn("upd-cancel", t!("Cancel"), None, Btn::Ghost, cx)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.with_shell(cx, |s, _| s.cancel_update())
                         }))
@@ -288,7 +296,7 @@ impl AboutView {
                         div()
                             .id("ab-progress")
                             .role(Role::ProgressIndicator)
-                            .aria_label(format!("Downloading {version}"))
+                            .aria_label(t!("Downloading {version}", version = version))
                             .aria_min_numeric_value(0.)
                             .aria_max_numeric_value(100.)
                             .aria_numeric_value(pct as f64)
@@ -298,7 +306,7 @@ impl AboutView {
                                 pct,
                                 |i| match i {
                                     0 => size.clone(),
-                                    1 if verifying => "checking…".into(),
+                                    1 if verifying => t!("checking…").into(),
                                     _ => String::new(),
                                 },
                                 narrow,
@@ -308,9 +316,9 @@ impl AboutView {
                 );
                 sweeping(
                     if verifying {
-                        "Checking the download".to_string()
+                        t!("Checking the download").to_string()
                     } else {
-                        format!("Downloading {version}")
+                        t!("Downloading {version}", version = version)
                     },
                     cx,
                 )
@@ -320,7 +328,7 @@ impl AboutView {
                 // `.ab-in`: Later and Restart now rise in once it's ready (350ms).
                 if !self.later {
                     buttons.push(ab_in(
-                        btn("upd-later", "Later", None, Btn::Ghost, cx).on_click(cx.listener(
+                        btn("upd-later", t!("Later"), None, Btn::Ghost, cx).on_click(cx.listener(
                             |this, _, _, cx| {
                                 this.later = true;
                                 cx.notify();
@@ -332,7 +340,7 @@ impl AboutView {
                 buttons.push(ab_in(
                     btn(
                         "upd-restart",
-                        "Restart now",
+                        t!("Restart now"),
                         Some("Restart"),
                         Btn::Primary,
                         cx,
@@ -344,22 +352,22 @@ impl AboutView {
                 ));
                 steps = Some(steps_row(2, true, 100, checked, narrow, cx));
                 ok(if self.later {
-                    format!(
-                        "{} is downloaded. Restart when you are ready.",
-                        release.version
+                    t!(
+                        "{version} is downloaded. Restart when you are ready.",
+                        version = release.version
                     )
                 } else {
-                    format!(
-                        "{} is downloaded. Restart Wraithgrid to finish; running panes close.",
-                        release.version
-                    )
+                    t!("{version} is downloaded. Restart Wraithgrid to finish; running panes close.", version = release.version)
                 })
             }
             UpdateState::Installing(version) => {
                 target = Some(version.clone());
                 steps = Some(steps_row(3, false, 100, checked, narrow, cx));
                 sweeping(
-                    format!("Installing {version}. Wraithgrid restarts when it is done."),
+                    t!(
+                        "Installing {version}. Wraithgrid restarts when it is done.",
+                        version = version
+                    ),
                     cx,
                 )
             }
@@ -368,7 +376,7 @@ impl AboutView {
                 failed = true;
                 if can_retry(error) {
                     buttons.push(
-                        btn("upd-retry", "Retry", Some("Restart"), Btn::Plain, cx)
+                        btn("upd-retry", t!("Retry"), Some("Restart"), Btn::Plain, cx)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.with_shell(cx, |s, cx| s.run_update(cx))
                             }))
@@ -379,7 +387,7 @@ impl AboutView {
                 buttons.push(
                     btn(
                         "upd-page",
-                        "Open release page",
+                        t!("Open release page"),
                         Some("Import"),
                         Btn::Primary,
                         cx,
@@ -391,11 +399,11 @@ impl AboutView {
             }
             UpdateState::Checking => {
                 target = None;
-                sweeping("Checking GitHub for a newer release…".into(), cx)
+                sweeping(t!("Checking GitHub for a newer release…").into(), cx)
             }
             UpdateState::Idle => {
                 target = None;
-                plain("Not checked yet.".into())
+                plain(t!("Not checked yet.").into())
             }
             UpdateState::Error(e) => {
                 target = None;
@@ -404,13 +412,9 @@ impl AboutView {
             UpdateState::Current(at) => {
                 target = None;
                 let ago = ago(*at, wraithgrid_usage::now_ms());
-                ok(format!(
-                    "Up to date · checked {}",
-                    if ago == "now" {
-                        "just now".into()
-                    } else {
-                        format!("{ago} ago")
-                    }
+                ok(t!(
+                    "Up to date · checked {ago}",
+                    ago = crate::lang::ago_words(&ago)
                 ))
             }
             UpdateState::Available(r) => {
@@ -419,7 +423,7 @@ impl AboutView {
                 buttons.push(if manual {
                     btn(
                         "upd-page",
-                        "Open release page",
+                        t!("Open release page"),
                         Some("Import"),
                         Btn::Primary,
                         cx,
@@ -429,7 +433,7 @@ impl AboutView {
                 } else {
                     btn(
                         "upd-download",
-                        &format!("Download {}", r.version),
+                        &t!("Download {version}", version = r.version),
                         Some("Import"),
                         Btn::Primary,
                         cx,
@@ -452,10 +456,10 @@ impl AboutView {
                 status_line(
                     "ArrowUp",
                     acct,
-                    format!(
-                        "{} is out{}",
-                        r.version,
-                        date.map(|d| format!(" · {d}")).unwrap_or_default()
+                    t!(
+                        "{version} is out{d}",
+                        version = r.version,
+                        d = date.map(|d| format!(" · {d}")).unwrap_or_default()
                     ),
                 )
             }
@@ -472,9 +476,9 @@ impl AboutView {
                 btn(
                     "upd-check",
                     if checking {
-                        "Checking…"
+                        t!("Checking…")
                     } else {
-                        "Check for updates"
+                        t!("Check for updates")
                     },
                     Some("Restart"),
                     Btn::Plain,
@@ -494,7 +498,7 @@ impl AboutView {
         div()
             .id("updates")
             .role(Role::Group)
-            .aria_label("Updates")
+            .aria_label(t!("Updates"))
             .relative()
             .child(self.width.measure_at(&[NARROW]))
             // `.ab-upd`: 24 26 18, radius 12, the text colour at 4%, no border.
@@ -574,7 +578,7 @@ impl AboutView {
                             div()
                                 .text_size(z(13.))
                                 .text_color(fa)
-                                .child(format!("In {version}")),
+                                .child(t!("In {version}", version = version)),
                         )
                         // `.ab-in-ver ul`: two columns (narrow, one), 14px 500, no bullets.
                         .child(
@@ -606,14 +610,14 @@ impl AboutView {
                         Switch::new("upd-launch")
                             .color(acct)
                             .checked(on)
-                            .accessibility_label("Check when Wraithgrid starts")
+                            .accessibility_label(t!("Check when Wraithgrid starts"))
                             .on_click(cx.listener(move |this, v: &bool, _, cx| {
                                 this.on_launch = *v;
                                 cx.emit(AboutEvent::CheckOnLaunch(*v));
                                 cx.notify();
                             })),
                     )
-                    .child(div().flex_1().child("Check when Wraithgrid starts"))
+                    .child(div().flex_1().child(t!("Check when Wraithgrid starts")))
                     .child(
                         div()
                             .ml_auto()
@@ -621,11 +625,11 @@ impl AboutView {
                             .text_size(z(12.))
                             .text_color(fa)
                             .child(if manual {
-                                "GitHub releases"
+                                t!("GitHub releases")
                             } else if mac {
-                                "GitHub releases · asks for your password if Applications needs it"
+                                t!("GitHub releases · asks for your password if Applications needs it")
                             } else {
-                                "GitHub releases · on Linux your password is asked for"
+                                t!("GitHub releases · on Linux your password is asked for")
                             }),
                     ),
             )
@@ -690,7 +694,7 @@ impl AboutView {
         let list = entries.iter().enumerate().map(|(i, e)| {
             let parts = self.parts(&e.notes);
             let title = cap(if e.title.is_empty() {
-                parts.title.as_deref().unwrap_or("Release notes")
+                parts.title.as_deref().unwrap_or(t!("Release notes"))
             } else {
                 &e.title
             });
@@ -699,7 +703,7 @@ impl AboutView {
             // `.ab-vr`: 8 12, radius 8; `--hover` under the pointer, `--sel` when chosen.
             div()
                 .id(SharedString::from(format!("ver-{}", e.version)))
-                .a11y_toggle(format!("Version {}", e.version), i == sel)
+                .a11y_toggle(t!("Version {version}", version = e.version), i == sel)
                 .px(z(12.))
                 .py(z(8.))
                 .rounded(crate::tokens::r2())
@@ -728,7 +732,11 @@ impl AboutView {
                                         "installed" => theme.success,
                                         _ => fa,
                                     })
-                                    .child(tag),
+                                    .child(if tag == "new" {
+                                        t!("new")
+                                    } else {
+                                        t!("installed")
+                                    }),
                             )
                         }),
                 )
@@ -771,7 +779,7 @@ impl AboutView {
                         .mt(z(6.))
                         .text_size(z(16.))
                         .text_color(theme.muted_foreground)
-                        .child("No notes for this version."),
+                        .child(t!("No notes for this version.")),
                 )
                 .into_any_element()
         } else {
@@ -803,7 +811,7 @@ impl AboutView {
             .child(
                 div()
                     .id("ab-all")
-                    .a11y_button("Release notes on GitHub")
+                    .a11y_button(t!("Release notes on GitHub"))
                     .mt(z(10.))
                     .px(z(12.))
                     .py(z(8.))
@@ -815,7 +823,7 @@ impl AboutView {
                     .text_color(fa)
                     .hover(|d| d.text_color(tx))
                     .children(crate::icons::named("Export", z(14.), fa))
-                    .child("Release notes on GitHub")
+                    .child(t!("Release notes on GitHub"))
                     .on_click(cx.listener(move |this, _, _, cx| this.open_page(&page_version, cx))),
             );
         // `.ab-notes`: the picked version's notes fade in (`ab-in` 250ms).
@@ -852,7 +860,7 @@ impl AboutView {
                     .mb(z(18.))
                     .text_size(z(20.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("What’s new"),
+                    .child(t!("What’s new")),
             )
             .child(
                 div()
@@ -1031,11 +1039,11 @@ impl AboutView {
                 )
             })
             .when(!cards.is_empty(), |d| {
-                d.child(group("NEW", acct))
+                d.child(group(t!("NEW"), acct))
                     .child(div().flex().flex_col().gap(z(12.)).children(cards))
             })
             .when(!fixes.is_empty(), |d| {
-                d.child(group("FIXED", theme.success))
+                d.child(group(t!("FIXED"), theme.success))
                     .child(div().flex().flex_col().children(fixes))
             })
             .into_any_element()
@@ -1142,7 +1150,7 @@ fn status_line(icon: &'static str, color: Hsla, text: String) -> Div {
 
 fn checked(i: usize) -> String {
     if i == 1 {
-        "checked".into()
+        t!("checked").into()
     } else {
         String::new()
     }
@@ -1169,6 +1177,7 @@ fn steps_row(
         .grid_cols(if narrow { 2 } else { 4 })
         .gap(z(12.))
         .children(STEPS.iter().enumerate().map(|(i, name)| {
+            let word = tr(name);
             let done = i < at || (ready && i == at);
             let on = i == at && !done;
             let width = if done {
@@ -1210,12 +1219,12 @@ fn steps_row(
                             d.child(crate::motion::shimmer(
                                 div(),
                                 SharedString::from(format!("ab-step-{name}")),
-                                *name,
+                                word,
                                 fa,
                                 theme.foreground,
                             ))
                         })
-                        .when(!on, |d| d.child(name.to_string())),
+                        .when(!on, |d| d.child(word)),
                 )
                 .child(
                     div()
@@ -1258,28 +1267,13 @@ fn cap(s: &str) -> String {
 
 /// `5m`, `3h`, `2d`, `4w` (`lib/time.ts` `ago`).
 fn ago(then: i64, now: i64) -> String {
-    let s = ((now - then) / 1000).max(0);
-    match s {
-        0..=59 => "now".into(),
-        60..=3599 => format!("{}m", s / 60),
-        3600..=86_399 => format!("{}h", s / 3600),
-        86_400..=604_799 => format!("{}d", s / 86_400),
-        _ => format!("{}w", s / 604_800),
-    }
+    crate::lang::ago(then, now)
 }
 
 /// "Nov 5, 2026" from `2026-11-05` or an ISO time.
 fn format_date(iso: &str) -> Option<String> {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let mut p = iso.get(..10)?.split('-');
-    let (y, m, d) = (
-        p.next()?,
-        p.next()?.parse::<usize>().ok()?,
-        p.next()?.parse::<u8>().ok()?,
-    );
-    Some(format!("{} {d}, {y}", MONTHS.get(m.checked_sub(1)?)?))
+    let day = chrono::NaiveDate::parse_from_str(iso.get(..10)?, "%Y-%m-%d").ok()?;
+    Some(wraithgrid_i18n::date(&day))
 }
 
 #[cfg(test)]
@@ -1381,11 +1375,11 @@ mod tests {
     fn dates_and_ago() {
         assert_eq!(
             super::format_date("2026-11-05").as_deref(),
-            Some("Nov 5, 2026")
+            Some("5 Nov 2026")
         );
         assert_eq!(
             super::format_date("2026-01-30T10:00:00Z").as_deref(),
-            Some("Jan 30, 2026")
+            Some("30 Jan 2026")
         );
         assert_eq!(super::format_date("junk"), None);
         assert_eq!(super::ago(0, 30_000), "now");

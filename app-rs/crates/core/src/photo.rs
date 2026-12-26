@@ -5,6 +5,7 @@
 //! here so they can be tested.
 
 use std::io::Cursor;
+use wraithgrid_i18n::{mark, tr};
 
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageDecoder as _, ImageReader, Limits, RgbImage};
@@ -24,7 +25,7 @@ pub const WHEEL_PER_ZOOM: f32 = 500.0;
 /// A wheel "line" in CSS px: a notch is 3 lines in GPUI and about 100px in a browser.
 pub const WHEEL_LINE: f32 = 100.0 / 3.0;
 /// What the dialog says when the file isn't a picture it can decode.
-pub const UNREADABLE: &str = "That image could not be read. Try another.";
+pub const UNREADABLE: &str = mark!("That image could not be read. Try another.");
 
 /// The working copy's shorter side: at [`ZOOM_MAX`] the output still has one source pixel per
 /// output pixel, and the frame stays sharp at 2× scale.
@@ -157,17 +158,20 @@ impl Picture {
     pub fn decode(bytes: &[u8]) -> Result<Picture, String> {
         let mut reader = ImageReader::new(Cursor::new(bytes))
             .with_guessed_format()
-            .map_err(|_| UNREADABLE.to_string())?;
+            .map_err(|_| tr(UNREADABLE).to_string())?;
         let mut limits = Limits::default();
         limits.max_image_width = Some(DECODE_SIDE_MAX);
         limits.max_image_height = Some(DECODE_SIDE_MAX);
         limits.max_alloc = Some(DECODE_ALLOC_MAX);
         reader.limits(limits);
-        let mut decoder = reader.into_decoder().map_err(|_| UNREADABLE.to_string())?;
+        let mut decoder = reader
+            .into_decoder()
+            .map_err(|_| tr(UNREADABLE).to_string())?;
         let orientation = decoder.orientation().ok();
-        let mut img = DynamicImage::from_decoder(decoder).map_err(|_| UNREADABLE.to_string())?;
+        let mut img =
+            DynamicImage::from_decoder(decoder).map_err(|_| tr(UNREADABLE).to_string())?;
         if img.width() == 0 || img.height() == 0 {
-            return Err(UNREADABLE.into());
+            return Err(tr(UNREADABLE).into());
         }
         if let Some(o) = orientation {
             img.apply_orientation(o);

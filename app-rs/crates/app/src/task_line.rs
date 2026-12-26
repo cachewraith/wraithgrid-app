@@ -5,6 +5,7 @@
 
 use crate::tokens::cpx;
 use std::path::PathBuf;
+use wraithgrid_i18n::t;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -159,7 +160,7 @@ impl TaskLine {
         let list = div()
             .id("task-status-list")
             .role(Role::Menu)
-            .aria_label("Change the issue\u{2019}s status")
+            .aria_label(t!("Change the issue\u{2019}s status"))
             .occlude()
             .w(z(240.))
             .max_h(z(300.))
@@ -174,9 +175,9 @@ impl TaskLine {
         let list = match &self.choices {
             Choices::Loading => list.child(note(
                 if self.setting {
-                    "Changing\u{2026}"
+                    t!("Changing\u{2026}")
                 } else {
-                    "Asking\u{2026}"
+                    t!("Asking\u{2026}")
                 }
                 .into(),
                 p.mu,
@@ -185,18 +186,15 @@ impl TaskLine {
             Choices::Here(now, moves) => list
                 .child(note(
                     if moves.is_empty() {
-                        format!("{} is {}.", self.link.key, now.name)
+                        t!("{key} is {name}.", key = self.link.key, name = now.name)
                     } else {
-                        format!("{} is {}. Change it to:", self.link.key, now.name)
+                        t!("{key} is {name}. Change it to:", key = self.link.key, name = now.name)
                     },
                     p.fa,
                 ))
                 .when(moves.is_empty(), |d| {
                     d.child(note(
-                        format!(
-                            "{} offers you no other status. Your account may need permission to change it: ask the project\u{2019}s admin.",
-                            self.link.source.label()
-                        ),
+                        t!("{label} offers you no other status. Your account may need permission to change it: ask the project\u{2019}s admin.", label = self.link.source.label()),
                         p.mu,
                     ))
                 })
@@ -281,18 +279,22 @@ impl Render for TaskLine {
         let p = pal(cx);
         let (key, title) = (self.link.key.clone(), self.link.title.clone());
         let url = self.link.url.clone();
-        let tip = SharedString::from(format!("{title}\nOpen on {}", self.link.source.label()));
+        let tip = SharedString::from(t!(
+            "{title}\nOpen on {label}",
+            title = title,
+            label = self.link.source.label()
+        ));
         let label = self
             .known
             .as_ref()
-            .map_or_else(|| "Status".to_string(), |s| s.name.clone());
+            .map_or_else(|| t!("Status").to_string(), |s| s.name.clone());
         let status = div()
             .relative()
             .flex_none()
             .child(
                 div()
                     .id("task-status")
-                    .a11y_button(format!("Status of {key}: {label}"))
+                    .a11y_button(t!("Status of {key}: {label}", key = key, label = label))
                     .aria_expanded(self.open)
                     .h(z(24.))
                     .px(z(8.))
@@ -316,7 +318,7 @@ impl Render for TaskLine {
         div()
             .id("task-line")
             .role(Role::Group)
-            .aria_label(format!("Linked issue {key}"))
+            .aria_label(t!("Linked issue {key}", key = key))
             .mx_2()
             .mt_2()
             .pl(cpx(12.))
@@ -331,7 +333,7 @@ impl Render for TaskLine {
             .child(
                 div()
                     .id("task-open")
-                    .a11y_button(format!("Open {key}"))
+                    .a11y_button(t!("Open {key}", key = key))
                     .flex_1()
                     .min_w(px(0.))
                     .truncate()
@@ -343,9 +345,9 @@ impl Render for TaskLine {
             )
             .child(status)
             .child(
-                crate::page::icon_btn("task-unlink", "Unlink the issue", "Close", cx)
+                crate::page::icon_btn("task-unlink", t!("Unlink the issue"), "Close", cx)
                     .tooltip(|window, cx| {
-                        crate::tooltip::tip("Unlink the issue from this chat").build(window, cx)
+                        crate::tooltip::tip(t!("Unlink the issue from this chat")).build(window, cx)
                     })
                     .on_click(cx.listener(|this, _, window, cx| (this.unlink)(window, cx))),
             )

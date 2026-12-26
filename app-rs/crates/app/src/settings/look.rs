@@ -6,6 +6,7 @@ use crate::tokens::cpx;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use wraithgrid_i18n::t;
 
 use super::{
     error_text, hint_owned, logic, row, small_button, stepper_el, z, SettingsView, ThemeMenu,
@@ -129,7 +130,7 @@ impl SettingsView {
                         );
                     }
                     Ok(Err(e)) => this.theme_error = Some(e),
-                    Err(_) => this.theme_error = Some("Could not import the theme".into()),
+                    Err(_) => this.theme_error = Some(t!("Could not import the theme").into()),
                 }
                 cx.notify();
             });
@@ -148,7 +149,7 @@ impl SettingsView {
             };
             let error = std::fs::write(&path, text)
                 .err()
-                .map(|_| "Could not export the theme".to_string());
+                .map(|_| t!("Could not export the theme").to_string());
             let _ = this.update(cx, |this, cx| {
                 this.theme_error = error;
                 cx.notify();
@@ -164,7 +165,7 @@ impl SettingsView {
                 self.theme_error = None;
                 cx.open_with_system(&dir);
             }
-            Err(e) => self.theme_error = Some(format!("Could not open the themes folder: {e}")),
+            Err(e) => self.theme_error = Some(t!("Could not open the themes folder: {e}", e = e)),
         }
         cx.notify();
     }
@@ -193,8 +194,8 @@ impl SettingsView {
     pub(super) fn accent_row(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let (picked, _) = self.picked_and_drawn(crate::theme::system_dark(window));
         row(
-            "Accent color",
-            "Buttons, selection, focus rings and the terminal cursor. Theme keeps the theme's own.",
+            t!("Accent color"),
+            t!("Buttons, selection, focus rings and the terminal cursor. Theme keeps the theme's own."),
             cx,
         )
         .child(self.accent_swatches(&picked, cx))
@@ -282,8 +283,8 @@ impl SettingsView {
                 })
                 .collect();
         row(
-            "Terminal colors",
-            "Match app uses the theme's own terminal colors. The others keep theirs in every theme.",
+            t!("Terminal colors"),
+            t!("Match app uses the theme's own terminal colors. The others keep theirs in every theme."),
             cx,
         )
         // `.palettes`: `repeat(auto-fill, minmax(140px, 1fr))`, 8 apart.
@@ -353,8 +354,8 @@ impl SettingsView {
             .collect();
         let size = s.font_size;
         row(
-            "Terminal font",
-            "Applies to every pane. Monospace fonts only; a font that is not installed falls back to your system monospace.",
+            t!("Terminal font"),
+            t!("Applies to every pane. Monospace fonts only; a font that is not installed falls back to your system monospace."),
             cx,
         )
         // `.fonts`: `repeat(auto-fit, minmax(128px, 1fr))`, 6 apart.
@@ -380,11 +381,11 @@ impl SettingsView {
                     div()
                         .text_size(z(13.))
                         .font_weight(FontWeight::MEDIUM)
-                        .child("Size"),
+                        .child(t!("Size")),
                 )
                 .child(stepper_el(
                     "fontsize",
-                    "Terminal font size",
+                    t!("Terminal font size"),
                     format!("{size} px"),
                     size <= FONT_SIZE_MIN,
                     size >= FONT_SIZE_MAX,
@@ -422,7 +423,7 @@ impl SettingsView {
         let swatch = |a: Accent, color: Hsla, cx: &mut Context<Self>| {
             let on = current == a;
             let label = if a == Accent::Theme {
-                "Theme accent".to_string()
+                t!("Theme accent").to_string()
             } else {
                 let n = a.as_str();
                 format!("{}{}", n[..1].to_uppercase(), &n[1..])
@@ -516,23 +517,30 @@ impl SettingsView {
                 let sub = format!(
                     "{}{}{}",
                     if t.mode == ThemeName::Dark {
-                        "Dark"
+                        t!("Dark")
                     } else {
-                        "Light"
+                        t!("Light")
                     },
-                    if t.built_in { "" } else { " · yours" },
+                    match (&t.author, wraithgrid_themes::of_plugin(&t.id)) {
+                        _ if t.built_in => String::new(),
+                        (Some(plugin), true) => format!(" · {plugin}"),
+                        _ => format!(" {}", t!("· yours")),
+                    },
                     if slot {
-                        if t.mode == ThemeName::Dark {
-                            " · when the OS is dark"
-                        } else {
-                            " · when the OS is light"
-                        }
+                        format!(
+                            " {}",
+                            if t.mode == ThemeName::Dark {
+                                t!("· when the OS is dark")
+                            } else {
+                                t!("· when the OS is light")
+                            }
+                        )
                     } else {
-                        ""
+                        String::new()
                     }
                 );
                 let title = match &t.author {
-                    Some(a) => format!("{} by {a}", t.name),
+                    Some(a) => t!("{name} by {author}", name = t.name, author = a),
                     None => t.name.clone(),
                 };
                 let (pick, menu_id) = (t.clone(), t.id.clone());
@@ -602,19 +610,14 @@ impl SettingsView {
             ThemePreference::Light
         };
         let note = if follow {
-            format!(
-                "Your desktop is {} now. Dark uses {}, light uses {}: pick a card of each kind to change them.",
-                if dark_os { "dark" } else { "light" },
-                dark.name,
-                light.name
-            )
+            t!("Your desktop is {dark_os} now. Dark uses {name}, light uses {name2}: pick a card of each kind to change them.", dark_os = if dark_os { t!("dark") } else { t!("light") }, name = dark.name, name2 = light.name)
         } else {
-            format!("{} is on for the whole app.", picked.name)
+            t!("{name} is on for the whole app.", name = picked.name)
         };
         let problems = self.theme_problems.clone();
         row(
-            "Theme",
-            "Built in, or your own: a theme is a small JSON file of colors you can import and share.",
+            t!("Theme"),
+            t!("Built in, or your own: a theme is a small JSON file of colors you can import and share."),
             cx,
         )
         .child(
@@ -623,26 +626,26 @@ impl SettingsView {
                 .flex_wrap()
                 .gap_2()
                 .child(
-                    small_button("theme-browse", "Browse community…", true, cx)
+                    small_button("theme-browse", t!("Browse community…"), true, cx)
                         .aria_expanded(self.themes_gallery.is_some())
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.toggle_themes_gallery(window, cx)
                         })),
                 )
                 .child(
-                    small_button("theme-customize", "Customize…", true, cx)
+                    small_button("theme-customize", t!("Customize…"), true, cx)
                         .aria_expanded(self.theme_editor.is_some())
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.toggle_theme_editor(window, cx)
                         })),
                 )
                 .child(
-                    small_button("theme-import", "Import theme…", true, cx).on_click(
+                    small_button("theme-import", t!("Import theme…"), true, cx).on_click(
                         cx.listener(|this, _, window, cx| this.import_theme(window, cx)),
                     ),
                 )
                 .child(
-                    super::screen::icon_button("theme-more", "More", "More theme actions", 30., cx)
+                    super::screen::icon_button("theme-more", "More", t!("More theme actions"), 30., cx)
                         .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
                             this.theme_menu = Some((ThemeMenu::Actions, e.position()));
                             cx.notify();
@@ -663,7 +666,7 @@ impl SettingsView {
             Switch::new("theme-follow")
                 .color(crate::theme::accent(cx))
                 .checked(follow)
-                .label("Follow the OS light or dark setting")
+                .label(t!("Follow the OS light or dark setting"))
                 .on_click(cx.listener(move |this, on: &bool, _, cx| {
                     let next = if *on { ThemePreference::System } else { mode_now };
                     this.update(cx, move |s| s.theme = next);
@@ -685,9 +688,9 @@ impl SettingsView {
                     .border_color(theme.warning)
                     .text_xs()
                     .child(if problems.len() == 1 {
-                        "A theme file could not be loaded:".to_string()
+                        t!("A theme file could not be loaded:").to_string()
                     } else {
-                        format!("{} theme files could not be loaded:", problems.len())
+                        t!("{problems} theme files could not be loaded:", problems = problems.len())
                     })
                     .children(problems.into_iter().map(|p| {
                         div()
@@ -772,12 +775,12 @@ impl SettingsView {
             ThemeMenu::Actions => {
                 let file = picked.theme.clone();
                 list = list
-                    .aria_label("Theme actions")
+                    .aria_label(t!("Theme actions"))
                     .child(
                         item(
                             "tm-export",
                             "Export",
-                            format!("Export {}…", picked.name),
+                            t!("Export {name}…", name = picked.name),
                             false,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -786,15 +789,19 @@ impl SettingsView {
                         })),
                     )
                     .child(
-                        item("tm-folder", "Folder", "Open themes folder".into(), false).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                close(this, cx);
-                                this.open_themes_folder(cx);
-                            }),
-                        ),
+                        item(
+                            "tm-folder",
+                            "Folder",
+                            t!("Open themes folder").into(),
+                            false,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            close(this, cx);
+                            this.open_themes_folder(cx);
+                        })),
                     )
                     .child(
-                        item("tm-reload", "Restart", "Reload themes".into(), false).on_click(
+                        item("tm-reload", "Restart", t!("Reload themes").into(), false).on_click(
                             cx.listener(move |this, _, window, cx| {
                                 close(this, cx);
                                 this.reload_themes();
@@ -811,9 +818,9 @@ impl SettingsView {
                 let t = self.themes.iter().find(|t| t.id == id).cloned()?;
                 let (use_t, file, del) = (t.clone(), t.theme.clone(), t.id.clone());
                 list = list
-                    .aria_label(format!("Theme {}", t.name))
+                    .aria_label(t!("Theme {name}", name = t.name))
                     .child(
-                        item("tm-use", "Check", "Use this theme".into(), false).on_click(
+                        item("tm-use", "Check", t!("Use this theme").into(), false).on_click(
                             cx.listener(move |this, _, _, cx| {
                                 close(this, cx);
                                 this.choose_theme(&use_t, cx);
@@ -825,9 +832,9 @@ impl SettingsView {
                             "tm-card-export",
                             "Export",
                             if t.built_in {
-                                "Export as a starting point…".into()
+                                t!("Export as a starting point…").into()
                             } else {
-                                "Export…".into()
+                                t!("Export…").into()
                             },
                             false,
                         )
@@ -836,15 +843,16 @@ impl SettingsView {
                             this.export_theme(file.clone(), cx);
                         })),
                     )
-                    .when(!t.built_in, |d| {
+                    // A plugin's goes with the plugin.
+                    .when(!t.built_in && !wraithgrid_themes::of_plugin(&t.id), |d| {
                         d.child(div().h(px(1.)).my(z(4.)).bg(sep)).child(
                             item(
                                 "tm-delete",
                                 "Trash",
                                 if self.confirm_delete {
-                                    "Click again to delete".into()
+                                    t!("Click again to delete").into()
                                 } else {
-                                    "Delete theme".into()
+                                    t!("Delete theme").into()
                                 },
                                 true,
                             )
@@ -1003,7 +1011,7 @@ fn font_preview(
     div()
         .id("font-preview")
         .role(Role::Group)
-        .aria_label("Font preview")
+        .aria_label(t!("Font preview"))
         .p_3()
         .rounded(crate::tokens::r2())
         .bg(hex(&t.background))
@@ -1015,7 +1023,7 @@ fn font_preview(
         .child(
             line()
                 .child(span("> ", acc))
-                .child(span("fix the failing auth test", fg)),
+                .child(span(t!("fix the failing auth test"), fg)),
         )
         .child(
             line()

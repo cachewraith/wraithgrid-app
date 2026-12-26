@@ -3,6 +3,7 @@
 //! app's, so both read the same files.
 
 use std::path::{Path, PathBuf};
+use wraithgrid_i18n::t;
 
 pub const CONFIG_FILE_NAME: &str = "config.json";
 
@@ -69,7 +70,7 @@ pub fn new_worktrees_root(home: &Path, chosen: &str) -> Result<PathBuf, String> 
         return Ok(worktrees_root(home));
     }
     if !Path::new(&expand_home(chosen, &home.to_string_lossy())).is_absolute() {
-        return Err("The worktree folder in Settings must be a full path.".into());
+        return Err(t!("The worktree folder in Settings must be a full path.").into());
     }
     Ok(resolve_user_path(chosen, home))
 }

@@ -5,6 +5,7 @@
 use wraithgrid_core::event_job::{
     is_repo, EventKind, EventTrigger, EVERY_CHOICES, FILTER_MAX, PER_HOUR_MAX, PRE_RUN_MAX,
 };
+use wraithgrid_i18n::t;
 use wraithgrid_schedule::events::{prompt_problem, Hook, JobStatus};
 
 use super::*;
@@ -45,13 +46,13 @@ impl EventForm {
             on: t.on,
             every: t.every,
             anyone: t.anyone,
-            repo: input(t.repo, "the project's"),
-            branch: input(t.branch, "any"),
-            author: input(t.author, "any"),
-            label: input(t.label, "any"),
-            check: input(t.check, "any"),
+            repo: input(t.repo, t!("the project's")),
+            branch: input(t.branch, t!("any")),
+            author: input(t.author, t!("any")),
+            label: input(t.label, t!("any")),
+            check: input(t.check, t!("any")),
             per_hour: input(t.per_hour.to_string(), "5"),
-            pre_run: input(t.pre_run, "none"),
+            pre_run: input(t.pre_run, t!("none")),
             hook: None,
             copied: None,
         }
@@ -92,18 +93,18 @@ impl EventForm {
 pub(super) fn next_text(s: &JobStatus, tz: &chrono::Local, now: i64) -> String {
     match (s.waiting, s.full_until) {
         (0, _) if !s.error.is_empty() => s.error.clone(),
-        (0, _) if s.watching => "when it happens".into(),
-        (0, _) => "starting to watch".into(),
-        (n, Some(t)) => format!("{n} waiting · {}", fmt_when(tz, t, now)),
-        (n, None) => format!("{n} waiting"),
+        (0, _) if s.watching => t!("when it happens").into(),
+        (0, _) => t!("starting to watch").into(),
+        (n, Some(t)) => t!("{n} waiting · {when}", n = n, when = fmt_when(tz, t, now)),
+        (n, None) => t!("{n} waiting", n = n),
     }
 }
 
 fn every_label(minutes: i64) -> String {
     match minutes {
-        1 => "Every minute".into(),
-        60 => "Every hour".into(),
-        m => format!("Every {m} minutes"),
+        1 => t!("Every minute").into(),
+        60 => t!("Every hour").into(),
+        m => t!("Every {m} minutes", m = m),
     }
 }
 
@@ -113,12 +114,12 @@ impl JobDialog {
         let kinds = [
             (
                 EventKind::PullRequest,
-                "Pull request opened or updated",
+                t!("Pull request opened or updated"),
                 1.75,
             ),
-            (EventKind::CheckFailed, "Check failed", 0.8),
-            (EventKind::Issue, "Issue opened or labelled", 1.45),
-            (EventKind::Webhook, "Webhook", 0.6),
+            (EventKind::CheckFailed, t!("Check failed"), 0.8),
+            (EventKind::Issue, t!("Issue opened or labelled"), 1.45),
+            (EventKind::Webhook, t!("Webhook"), 0.6),
         ]
         .map(|(k, l, share)| {
             let on = self.kind == Kind::Event && self.event.on == k;
@@ -141,7 +142,7 @@ impl JobDialog {
             .w_full()
             .id("job-when-event")
             .role(Role::RadioGroup)
-            .aria_label("When something happens")
+            .aria_label(t!("When something happens"))
             .children(kinds)
             .into_any_element()
     }
@@ -184,10 +185,10 @@ impl JobDialog {
             if t.repo.is_empty() && !here {
                 bad(
                     "repo",
-                    "The project is on another machine: type owner/name.",
+                    t!("The project is on another machine: type owner/name."),
                 );
             } else if !t.repo.is_empty() && !is_repo(&t.repo) {
-                bad("repo", "A GitHub repository like owner/name.");
+                bad("repo", t!("A GitHub repository like owner/name."));
             }
         }
         for (field, text) in [
@@ -197,14 +198,14 @@ impl JobDialog {
             ("check", &t.check),
         ] {
             if text.chars().count() > FILTER_MAX {
-                bad(field, "Too long.");
+                bad(field, t!("Too long."));
             }
         }
         if !(1..=PER_HOUR_MAX).contains(&t.per_hour) {
-            bad("per-hour", "A whole number, 1 to 60.");
+            bad("per-hour", t!("A whole number, 1 to 60."));
         }
         if t.pre_run.chars().count() > PRE_RUN_MAX {
-            bad("pre-run", "Too long.");
+            bad("pre-run", t!("Too long."));
         }
         if let Some(why) = prompt_problem(&self.prompt.read(cx).value()) {
             bad("prompt", why);
@@ -238,9 +239,10 @@ impl JobDialog {
             _ => "{number}, {title}, {branch}, {link}, {author} and {label}",
         };
         let hint = match names {
-            "" => "The call's body is added under the prompt as quoted data.".to_string(),
-            names => format!(
-                "The prompt can use {names}. What happened is added under it as quoted data."
+            "" => t!("The call's body is added under the prompt as quoted data.").to_string(),
+            names => t!(
+                "The prompt can use {names}. What happened is added under it as quoted data.",
+                names = names
             ),
         };
         cells.push(Cell::Wide(job_note(hint, p.fa).into_any_element()));
@@ -253,7 +255,7 @@ impl JobDialog {
         if f.on == EventKind::Webhook {
             cells.extend(self.hook_cells(cx));
         } else {
-            cells.push(field("Repository", "repo", &f.repo, cx));
+            cells.push(field(t!("Repository"), "repo", &f.repo, cx));
             let at = EVERY_CHOICES.iter().position(|m| *m == f.every);
             let mut choices: Vec<i64> = EVERY_CHOICES.to_vec();
             // Set by hand in the config: shown as it is.
@@ -263,7 +265,7 @@ impl JobDialog {
             let shown = choices.iter().map(|m| every_label(*m)).collect();
             let every = self.select(
                 "job-every",
-                "Look at GitHub",
+                t!("Look at GitHub"),
                 shown,
                 Some(at.unwrap_or(choices.len() - 1)),
                 move |this, i, cx| {
@@ -274,24 +276,24 @@ impl JobDialog {
                 cx,
             );
             cells.push(Cell::One(
-                team_f("Look at GitHub", every, cx).into_any_element(),
+                team_f(t!("Look at GitHub"), every, cx).into_any_element(),
             ));
             match f.on {
                 EventKind::PullRequest => {
-                    cells.push(field("Into branch", "branch", &f.branch, cx));
-                    cells.push(field("Label", "label", &f.label, cx));
+                    cells.push(field(t!("Into branch"), "branch", &f.branch, cx));
+                    cells.push(field(t!("Label"), "label", &f.label, cx));
                 }
                 EventKind::CheckFailed => {
-                    cells.push(field("On branch", "branch", &f.branch, cx));
-                    cells.push(field("Check", "check", &f.check, cx));
+                    cells.push(field(t!("On branch"), "branch", &f.branch, cx));
+                    cells.push(field(t!("Check"), "check", &f.check, cx));
                 }
-                _ => cells.push(field("Label", "label", &f.label, cx)),
+                _ => cells.push(field(t!("Label"), "label", &f.label, cx)),
             }
-            cells.push(field("Author", "author", &f.author, cx));
+            cells.push(field(t!("Author"), "author", &f.author, cx));
             let from = self.select(
                 "job-from",
-                "Only for events by",
-                vec!["People with write access".into(), "Anyone".into()],
+                t!("Only for events by"),
+                vec![t!("People with write access").into(), t!("Anyone").into()],
                 Some(usize::from(f.anyone)),
                 |this, i, cx| {
                     this.event.anyone = i == 1;
@@ -301,20 +303,20 @@ impl JobDialog {
                 cx,
             );
             cells.push(Cell::One(
-                team_f("Only for events by", from, cx).into_any_element(),
+                team_f(t!("Only for events by"), from, cx).into_any_element(),
             ));
             let how = match f.on {
-                EventKind::PullRequest => "Runs when one is opened, and at each push to it. ",
+                EventKind::PullRequest => t!("Runs when one is opened, and at each push to it."),
                 EventKind::CheckFailed => {
-                    "Looks at open pull requests and the commits of these branches (none given: the default one). "
+                    t!("Looks at open pull requests and the commits of these branches (none given: the default one).")
                 }
                 _ => {
-                    "With a label: when it is put on an issue, by someone with access. Without: when an issue is opened. "
+                    t!("With a label: when it is put on an issue, by someone with access. Without: when an issue is opened.")
                 }
             };
             cells.push(Cell::Wide(
                 job_note(
-                    format!("{how}Fields take several, comma separated, and * in branches and checks. Asked through gh, as you are signed in there."),
+                    t!("{how}Fields take several, comma separated, and * in branches and checks. Asked through gh, as you are signed in there.", how = format!("{how} ")),
                     p.fa,
                 )
                 .into_any_element(),
@@ -322,18 +324,23 @@ impl JobDialog {
             if f.anyone {
                 cells.push(Cell::Wide(
                     job_note(
-                        "Anyone on GitHub can start these runs and write the text they read.",
+                        t!("Anyone on GitHub can start these runs and write the text they read."),
                         p.warn,
                     )
                     .into_any_element(),
                 ));
             }
         }
-        cells.push(field("Runs an hour, at most", "per-hour", &f.per_hour, cx));
-        cells.push(field("Command before a run", "pre-run", &f.pre_run, cx));
+        cells.push(field(
+            t!("Runs an hour, at most"),
+            "per-hour",
+            &f.per_hour,
+            cx,
+        ));
+        cells.push(field(t!("Command before a run"), "pre-run", &f.pre_run, cx));
         cells.push(Cell::Wide(
             job_note(
-                "The command runs in the project's folder; the run is skipped if it fails. It gets $WRAITHGRID_EVENT_NUMBER, _TITLE, _BRANCH, _LINK, _CHECK, _AUTHOR and _BODY.",
+                t!("The command runs in the project's folder; the run is skipped if it fails. It gets $WRAITHGRID_EVENT_NUMBER, _TITLE, _BRANCH, _LINK, _CHECK, _AUTHOR and _BODY."),
                 p.fa,
             )
             .into_any_element(),
@@ -372,7 +379,7 @@ impl JobDialog {
                     .child(
                         btn(
                             id,
-                            if copied { "Copied" } else { "Copy" },
+                            if copied { t!("Copied") } else { t!("Copy") },
                             None,
                             Btn::Ghost,
                             false,
@@ -393,7 +400,7 @@ impl JobDialog {
         let dots = secret.as_ref().map_or("", |_| "••••••••••••••••");
         let renew = btn(
             "hook-new-secret",
-            "New secret",
+            t!("New secret"),
             None,
             Btn::Ghost,
             false,
@@ -411,11 +418,11 @@ impl JobDialog {
         );
         let second = row("hook-copy-secret", dots.into(), secret, cx).child(renew);
         let mut cells = vec![
-            Cell::Wide(team_f("Address", first, cx).into_any_element()),
-            Cell::Wide(team_f("Secret", second, cx).into_any_element()),
+            Cell::Wide(team_f(t!("Address"), first, cx).into_any_element()),
+            Cell::Wide(team_f(t!("Secret"), second, cx).into_any_element()),
             Cell::Wide(
                 job_note(
-                    "Takes a POST from this computer while Wraithgrid is open or in the tray. Sign the body with the secret as GitHub does: X-Hub-Signature-256: sha256=<HMAC-SHA256>. The same X-GitHub-Delivery (without one, the same body) counts once.",
+                    t!("Takes a POST from this computer while Wraithgrid is open or in the tray. Sign the body with the secret as GitHub does: X-Hub-Signature-256: sha256=<HMAC-SHA256>. The same X-GitHub-Delivery (without one, the same body) counts once."),
                     p.fa,
                 )
                 .into_any_element(),
@@ -436,8 +443,8 @@ impl JobDialog {
         let now = wraithgrid_usage::now_ms();
         let s = self.engine.status(&self.job, now);
         let refused = s.refused.map(|(at, why)| match ago(at, now).as_str() {
-            "now" => format!("Refused a call just now: {why}."),
-            t => format!("Refused a call {t} ago: {why}."),
+            t if t == t!("now") => t!("Refused a call just now: {why}.", why = why),
+            t => t!("Refused a call {t} ago: {why}.", t = t, why = why),
         });
         if !s.error.is_empty() {
             return Some(job_note(s.error, p.err).into_any_element());
@@ -453,11 +460,11 @@ impl JobDialog {
             (ChatMode::Plan | ChatMode::Default, ScheduleTarget::New) => return None,
             (ChatMode::Plan | ChatMode::Default, _) => {
                 return Some(
-                    job_note("That chat is put in this mode for the run.", pal(cx).fa)
+                    job_note(t!("That chat is put in this mode for the run."), pal(cx).fa)
                         .into_any_element(),
                 )
             }
-            _ => "These runs read text other people wrote: Plan or Ask before edits is safer.",
+            _ => t!("These runs read text other people wrote: Plan or Ask before edits is safer."),
         };
         Some(job_note(text, pal(cx).warn).into_any_element())
     }
@@ -481,7 +488,7 @@ impl JobDialog {
                     _ => p.warn,
                 };
                 let by = match r.started_by.as_str() {
-                    "" => "On schedule",
+                    "" => t!("On schedule"),
                     by => by,
                 };
                 let chat = r.pane_id.clone();
@@ -523,7 +530,7 @@ impl JobDialog {
                     .when_some(chat, |d, pane| {
                         d.cursor_pointer()
                             .hover(|d| d.text_color(p.tx))
-                            .child(div().flex_none().child("Open chat"))
+                            .child(div().flex_none().child(t!("Open chat")))
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 cx.emit(JobEvent::OpenChat(ws.clone(), pane.clone()))
                             }))
@@ -534,11 +541,11 @@ impl JobDialog {
         let list = div()
             .id("job-runs")
             .role(Role::List)
-            .aria_label("Runs")
+            .aria_label(t!("Runs"))
             .flex()
             .flex_col()
             .children(rows);
-        Some(team_f("Runs", list, cx).into_any_element())
+        Some(team_f(t!("Runs"), list, cx).into_any_element())
     }
 }
 

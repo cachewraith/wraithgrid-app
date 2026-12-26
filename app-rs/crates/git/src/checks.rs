@@ -8,6 +8,7 @@
 //! picked by the times GitHub gives for the step, up to its last error line.
 
 use std::path::Path;
+use wraithgrid_i18n::t;
 
 use serde_json::Value;
 
@@ -53,7 +54,7 @@ pub enum FailedLog {
 
 impl Default for FailedLog {
     fn default() -> Self {
-        FailedLog::Unread("GitHub gave none.".into())
+        FailedLog::Unread(t!("GitHub gave none.").into())
     }
 }
 
@@ -349,7 +350,7 @@ pub(crate) fn read_failed(
                 if job.conclusion == "cancelled" {
                     "the job was cancelled, no step of it failed."
                 } else {
-                    "GitHub has no log of a failed step."
+                    t!("GitHub has no log of a failed step.")
                 }
                 .into(),
             ),
@@ -380,7 +381,7 @@ pub fn fix_checks(
         .filter(|c| c.state == CheckState::Fail)
         .collect();
     if failed.is_empty() {
-        return Err("No check has failed.".into());
+        return Err(t!("No check has failed.").into());
     }
     let repo = match gh_repo(run, gh, cwd)? {
         Ok(repo) => pr.repo().map_or(repo, String::from),
@@ -412,9 +413,10 @@ pub fn fix_checks(
     let notes = read
         .iter()
         .filter_map(|c| match &c.log {
-            FailedLog::Unread(why) => Some(format!(
-                "{}: the log could not be read, {why} Its name and link are in the message.",
-                c.name
+            FailedLog::Unread(why) => Some(t!(
+                "{name}: the log could not be read, {why} Its name and link are in the message.",
+                name = c.name,
+                why = why
             )),
             FailedLog::End { .. } => None,
         })

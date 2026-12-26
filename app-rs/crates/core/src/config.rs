@@ -162,6 +162,9 @@ pub struct Pane {
     /// The issue it was started from (#276).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task: Option<TaskLink>,
+    /// The file a file tab shows, by its whole path (#291).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -1076,6 +1079,7 @@ const PANE_KEYS: &[&str] = &[
     "snoozeUntil",
     "lastTurnAt",
     "task",
+    "file",
 ];
 
 fn parse_pane(v: &Value, at: &str) -> Res<Pane> {
@@ -1118,6 +1122,9 @@ fn parse_pane(v: &Value, at: &str) -> Res<Pane> {
             nullable(v, |v| v.as_i64().filter(|n| *n >= 0))
         }),
         task: catch(o.get("task"), None, |v| nullable(v, parse_task_link)),
+        file: catch(o.get("file"), None, |v| {
+            nullable(v, |v| str_where(v, is_path))
+        }),
         extra: o.extra(PANE_KEYS),
     })
 }
@@ -2088,6 +2095,31 @@ mod tests {
         let raw: Value = serde_json::from_str(&c.to_json()).unwrap();
         let back = parse_config(&raw, false).unwrap();
         assert!(back.opens_chat(AgentCli::Cursor));
+    }
+
+    #[test]
+    fn a_file_and_a_diff_in_a_tab_round_trip() {
+        let mut raw = minimal();
+        let pane = &mut raw["workspaces"][0]["panes"][0];
+        (pane["view"], pane["file"]) = (json!("file"), json!("/code/a b.rs"));
+        let c = parse_config(&raw, false).unwrap();
+        let p = &c.workspaces[0].panes[0];
+        assert_eq!(
+            (p.view, p.file.as_deref()),
+            (PaneView::File, Some("/code/a b.rs"))
+        );
+        assert!(p.view.is_doc() && !p.view.runs());
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(parse_config(&out, false).unwrap().workspaces, c.workspaces);
+
+        raw["workspaces"][0]["panes"][0]["view"] = json!("diff");
+        raw["workspaces"][0]["panes"][0]["file"] = json!(7);
+        let c = parse_config(&raw, false).unwrap();
+        let p = &c.workspaces[0].panes[0];
+        assert_eq!((p.view, &p.file), (PaneView::Diff, &None));
+        // Other panes are written as before: older versions read this config too.
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert!(out["workspaces"][0]["panes"][0].get("file").is_none());
     }
 
     #[test]

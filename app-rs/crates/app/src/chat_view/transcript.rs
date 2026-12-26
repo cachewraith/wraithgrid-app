@@ -5,6 +5,7 @@
 
 use crate::tokens::cpx;
 use std::sync::Arc;
+use wraithgrid_i18n::{mark, t, tn};
 
 use gpui_kit::base::SelectableText;
 use gpui_kit::component::text::TextView;
@@ -78,7 +79,7 @@ pub(super) fn code_copy(
     let group = hover.unwrap_or_else(|| own.clone());
     let copy = div()
         .id("copy")
-        .a11y_button("Copy code")
+        .a11y_button(t!("Copy code"))
         .flex_none()
         .size(cpx(24.))
         .flex()
@@ -91,7 +92,7 @@ pub(super) fn code_copy(
             theme.secondary,
             crate::tokens::r2(),
         ))
-        .tooltip(|window, cx| crate::tooltip::tip("Copy code").build(window, cx))
+        .tooltip(|window, cx| crate::tooltip::tip(t!("Copy code")).build(window, cx))
         .map(|d| {
             if copied {
                 d.child(crate::motion::pop_in(
@@ -378,7 +379,7 @@ impl ChatView {
                     let (all, mid) = (list.clone(), id.to_string());
                     div()
                         .id(SharedString::from(format!("sent-{id}-{i}")))
-                        .a11y_button(format!("Open image {} of {n}", i + 1))
+                        .a11y_button(t!("Open image {i} of {n}", i = i + 1, n = n))
                         .size(cpx(if n == 1 { 160. } else { 72. }))
                         .rounded(crate::tokens::r2())
                         .overflow_hidden()
@@ -396,10 +397,7 @@ impl ChatView {
             div()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(format!(
-                    "{images} image{}",
-                    if images == 1 { "" } else { "s" }
-                ))
+                .child(tn!(images, "{n} image", "{n} images"))
         });
         // A path is one long word: `min_w_0` lets its chip shrink to the bubble and break
         // anywhere, on its tint, instead of running past the edge (#262).
@@ -496,7 +494,7 @@ impl ChatView {
         let (rw_id, rw_text) = (id.to_string(), text.to_string());
         let rewind = div()
             .id(SharedString::from(format!("rewind-{id}")))
-            .a11y_button("Rewind to here")
+            .a11y_button(t!("Rewind to here"))
             .flex_none()
             .size(cpx(24.))
             .flex()
@@ -511,7 +509,7 @@ impl ChatView {
                 theme.secondary,
                 crate::tokens::r2(),
             ))
-            .tooltip(|window, cx| crate::tooltip::tip("Rewind to here").build(window, cx))
+            .tooltip(|window, cx| crate::tooltip::tip(t!("Rewind to here")).build(window, cx))
             .child(super::ic::ic("Rewind", 14., crate::theme::faint(cx)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_rewind(rw_id.clone(), rw_text.clone(), window, cx)
@@ -638,7 +636,7 @@ impl ChatView {
                 d.opacity(0.).group_hover(group, |d| d.opacity(1.))
             })
             .child(
-                self.answer_tool(format!("copy-{id}"), "Copy answer", "", false, cx)
+                self.answer_tool(format!("copy-{id}"), t!("Copy answer"), "", false, cx)
                     .when(copied, |d| {
                         d.child(crate::motion::pop_in(
                             super::ic::ic("Check", 14., ok),
@@ -688,9 +686,9 @@ impl ChatView {
         let key = format!("{}:{id}", self.pane_id);
         let playing = crate::reader::Reader::is_playing(cx, &key);
         let (label, icon) = if playing {
-            ("Stop", "Stop")
+            (t!("Stop"), "Stop")
         } else {
-            ("Read aloud", "Speaker")
+            (t!("Read aloud"), "Speaker")
         };
         let md = text.to_string();
         self.answer_tool(format!("read-{id}"), label, icon, playing, cx)
@@ -707,11 +705,17 @@ impl ChatView {
     /// Fork from here: a new chat that knows the conversation up to this reply.
     fn fork_button(&self, id: &str, cx: &mut Context<Self>) -> AnyElement {
         let reply = id.to_string();
-        self.answer_tool(format!("fork-{id}"), "Fork from here", "Fork", false, cx)
-            .on_click(cx.listener(move |_, _, _, cx| {
-                cx.emit(super::ChatViewEvent::Fork(Some(reply.clone())));
-            }))
-            .into_any_element()
+        self.answer_tool(
+            format!("fork-{id}"),
+            t!("Fork from here"),
+            "Fork",
+            false,
+            cx,
+        )
+        .on_click(cx.listener(move |_, _, _, cx| {
+            cx.emit(super::ChatViewEvent::Fork(Some(reply.clone())));
+        }))
+        .into_any_element()
     }
 
     /// Remember: the answer's start as a note in the folder's project memory.
@@ -719,7 +723,7 @@ impl ChatView {
         let md = text.to_string();
         self.answer_tool(
             format!("remember-{id}"),
-            "Remember for this folder",
+            t!("Remember for this folder"),
             "Bookmark",
             false,
             cx,
@@ -806,7 +810,7 @@ impl super::cards::CardHost for ChatView {
     fn cards_mut(&mut self) -> &mut super::cards::CardState {
         &mut self.x.cards
     }
-    const FULL_ACCESS_NOTE: &'static str = "Full access lets agy run every command and edit without asking in this chat, new conversations here included, until you pick another mode.";
+    const FULL_ACCESS_NOTE: &'static str = mark!("Full access lets agy run every command and edit without asking in this chat, new conversations here included, until you pick another mode.");
     fn card_setup(&self) -> &super::ChatSetup {
         &self.setup
     }

@@ -1,0 +1,40 @@
+[package]
+name = "wraithgrid-plugins"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Plugins for Wraithgrid's own window (#290, ADR 0007)"
+
+[dependencies]
+wraithgrid-i18n = { path = "../i18n" }
+# The sandbox: an interpreter, so no machine code is made at run time. Update it promptly on an
+# advisory (ADR 0007). `wat`, `memory64` and `simd` stay off. `portable-dispatch`: a loop runs the
+# instructions; the faster way leans on the compiler to turn calls into jumps, and where it
+# doesn't (a debug build), any plugin overflows the app's stack.
+wasmi = { version = "=2.0.6", default-features = false, features = ["std", "validate", "portable-dispatch"] }
+base64 = "=0.22.1"
+dunce = "=1.0.5"
+getrandom = "=0.3.4"
+# .gitignore rules, as in wraithgrid-files.
+ignore = "=0.4.35"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "=0.11.1"
+ureq = { version = "=3.5.1", default-features = false, features = ["rustls"] }
+url = "=2.5.8"
+wraithgrid-core = { path = "../core" }
+wraithgrid-git = { path = "../git" }
+wraithgrid-themes = { path = "../themes" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.191"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.61.3", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+anyhow.workspace = true
+tempfile = "=3.27.0"
+# Hostile guests written by hand (src/tests.rs).
+wat = "=1.264.0"

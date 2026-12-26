@@ -8,6 +8,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
+use wraithgrid_i18n::{t, t_rich, tn};
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::text::{TextView, TextViewState};
@@ -241,12 +242,11 @@ pub(super) fn answer_tool(
         ))
         .tooltip(move |window, cx| {
             // The title says more than the label where 2.16's did.
-            let tip = match label {
-                "Fork from here" => {
-                    "Fork from here: a new chat that knows the conversation up to this reply"
+            let tip = match label { l if l == t!("Fork from here") => {
+                    t!("Fork from here: a new chat that knows the conversation up to this reply")
                 }
-                "Remember for this folder" => {
-                    "Remember for this folder: its start becomes a note new chats here begin with"
+                l if l == t!("Remember for this folder") => {
+                    t!("Remember for this folder: its start becomes a note new chats here begin with")
                 }
                 l => l,
             };
@@ -368,28 +368,28 @@ pub(super) fn preview(key: &str, p: &ToolPreview, cx: &App) -> AnyElement {
 pub(crate) fn step_verb(kind: ToolKind, state: ToolState) -> &'static str {
     use ToolKind as K;
     if state == ToolState::Error {
-        return "Failed";
+        return t!("Failed");
     }
     match (state, kind) {
-        (ToolState::Running, K::Shell) => "Running",
-        (ToolState::Running, K::Edit) => "Editing",
-        (ToolState::Running, K::Read) => "Reading",
-        (ToolState::Running, K::Search) => "Searching",
-        (ToolState::Running, K::Web) => "Fetching",
-        (ToolState::Running, K::Other) => "Using",
-        (ToolState::Waiting, K::Shell) => "Run",
-        (ToolState::Waiting, K::Edit) => "Edit",
-        (ToolState::Waiting, K::Search) => "Search",
-        (ToolState::Waiting, K::Web) => "Fetch",
-        (ToolState::Waiting, K::Other) => "Use",
-        (_, K::Shell) => "Ran",
-        (_, K::Edit) => "Edited",
-        (_, K::Read) => "Read",
-        (_, K::Search) => "Searched",
-        (_, K::Web) => "Fetched",
-        (_, K::Agent) => "Agent",
-        (_, K::Todo) => "Tasks",
-        (_, K::Other) => "Used",
+        (ToolState::Running, K::Shell) => t!("Running"),
+        (ToolState::Running, K::Edit) => t!("Editing"),
+        (ToolState::Running, K::Read) => t!("Reading"),
+        (ToolState::Running, K::Search) => t!("Searching"),
+        (ToolState::Running, K::Web) => t!("Fetching"),
+        (ToolState::Running, K::Other) => t!("Using"),
+        (ToolState::Waiting, K::Shell) => t!("Run"),
+        (ToolState::Waiting, K::Edit) => t!("Edit"),
+        (ToolState::Waiting, K::Search) => t!("Search"),
+        (ToolState::Waiting, K::Web) => t!("Fetch"),
+        (ToolState::Waiting, K::Other) => t!("Use"),
+        (_, K::Shell) => t!("Ran"),
+        (_, K::Edit) => t!("Edited"),
+        (_, K::Read) => t!("Read"),
+        (_, K::Search) => t!("Searched"),
+        (_, K::Web) => t!("Fetched"),
+        (_, K::Agent) => t!("Agent"),
+        (_, K::Todo) => t!("Tasks"),
+        (_, K::Other) => t!("Used"),
     }
 }
 
@@ -399,6 +399,32 @@ pub(crate) fn step_verb(kind: ToolKind, state: ToolState) -> &'static str {
 pub(super) const STEP_H: f32 = 26.;
 pub(super) const STEP_PAD: f32 = 6.;
 const VERB_W: f32 = 74.;
+
+thread_local! {
+    static VERBS: std::cell::Cell<Option<(wraithgrid_i18n::Lang, f32)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// The verb's column in the interface's language, as [`fit_verbs`] measured it.
+fn verb_w() -> f32 {
+    VERBS.get().map_or(VERB_W, |(_, w)| w)
+}
+
+/// Makes the verb's column wide enough for the language's longest one (once per language).
+pub(super) fn fit_verbs(window: &Window) {
+    let lang = wraithgrid_i18n::lang();
+    if VERBS.get().is_some_and(|(l, _)| l == lang) {
+        return;
+    }
+    use ToolKind as K;
+    let kinds = [K::Shell, K::Edit, K::Read, K::Search, K::Web, K::Other];
+    let w = [ToolState::Running, ToolState::Waiting, ToolState::Done]
+        .into_iter()
+        .flat_map(|s| kinds.map(|k| step_verb(k, s)))
+        .map(|v| crate::fonts::width(v, 13., FontWeight::NORMAL, window) + 10.)
+        .fold(VERB_W, f32::max);
+    VERBS.set(Some((lang, w)));
+}
 
 pub(super) fn tool_card<V: CardHost>(
     this: &mut V,
@@ -420,9 +446,9 @@ pub(super) fn tool_card<V: CardHost>(
     {
         let waiting = state == ToolState::Waiting;
         let word = match t.approval.as_ref().and_then(|a| a.decided) {
-            _ if waiting => "waiting for you",
-            Some(ApprovalDecision::Deny) => "skipped",
-            Some(_) => "answered",
+            _ if waiting => t!("waiting for you"),
+            Some(ApprovalDecision::Deny) => t!("skipped"),
+            Some(_) => t!("answered"),
             None => "",
         };
         // `.ct-ask`: the usual row (4px × `--dens` 8px, 13px/20px `--mu`); the state word
@@ -435,11 +461,19 @@ pub(super) fn tool_card<V: CardHost>(
             .text_size(cpx(13.))
             .line_height(cpx(20.))
             .text_color(theme.muted_foreground)
-            .child(div().flex_1().min_w_0().truncate().child(format!(
-                "Claude {} {asked} {}",
-                if waiting { "asks" } else { "asked" },
-                if asked == 1 { "question" } else { "questions" }
-            )))
+            .child(div().flex_1().min_w_0().truncate().child(if waiting {
+                tn!(
+                    asked,
+                    "Claude asks {n} question",
+                    "Claude asks {n} questions"
+                )
+            } else {
+                tn!(
+                    asked,
+                    "Claude asked {n} question",
+                    "Claude asked {n} questions"
+                )
+            }))
             .child(
                 div()
                     .flex_none()
@@ -475,6 +509,7 @@ pub(super) fn tool_card<V: CardHost>(
         && (t.tool_kind != ToolKind::Shell
             || words.full.contains(words.text.trim_end_matches('…')));
     let verb = step_verb(t.tool_kind, state);
+    let verb_w = verb_w();
     let name = verb.to_string();
     let _ = tool_verb;
     let fa = crate::theme::faint(cx);
@@ -520,9 +555,9 @@ pub(super) fn tool_card<V: CardHost>(
         let failed_label = failed.as_ref().map(|f| f.0.clone()).unwrap_or_default();
         let (text, color) = match state {
             ToolState::Running => ("", fa),
-            ToolState::Waiting => ("Needs approval", theme.warning),
-            ToolState::Stopped => ("stopped", fa),
-            ToolState::Denied => ("denied", theme.danger),
+            ToolState::Waiting => (t!("Needs approval"), theme.warning),
+            ToolState::Stopped => (t!("stopped"), fa),
+            ToolState::Denied => (t!("denied"), theme.danger),
             ToolState::Error => (failed_label.as_str(), theme.danger),
             ToolState::Done => ("", fa),
         };
@@ -539,7 +574,7 @@ pub(super) fn tool_card<V: CardHost>(
     };
     let decided = match t.approval.as_ref().and_then(|a| a.decided) {
         Some(ApprovalDecision::Allow) => Some("allowed"),
-        Some(ApprovalDecision::Always) => Some("always allowed"),
+        Some(ApprovalDecision::Always) => Some(t!("always allowed")),
         _ => None,
     };
     let head_key = key.clone();
@@ -574,7 +609,7 @@ pub(super) fn tool_card<V: CardHost>(
         .child(
             div()
                 .flex_none()
-                .w(cpx(VERB_W))
+                .w(cpx(verb_w))
                 .truncate()
                 .text_color(if state == ToolState::Error {
                     theme.danger
@@ -630,7 +665,7 @@ pub(super) fn tool_card<V: CardHost>(
                             .truncate()
                             .text_size(cpx(12.))
                             .text_color(fa)
-                            .child(format!("in {dir}")),
+                            .child(t!("in {dir}", dir = dir)),
                     )
                 })
                 // Something to open: the chevron, while the row is pointed at or open.
@@ -685,7 +720,7 @@ pub(super) fn tool_card<V: CardHost>(
     let under = |id: String, text: String, size: f32, color: Hsla| {
         div()
             .id(SharedString::from(id))
-            .pl(cpx(VERB_W))
+            .pl(cpx(verb_w))
             .pb(cpx(4. * dens))
             .mt(cpx(-2.))
             .truncate()
@@ -713,7 +748,7 @@ pub(super) fn tool_card<V: CardHost>(
         div()
             .id(SharedString::from(format!("toolr-{}", t.id)))
             // `.ct-res`: under the verb column (8px + 68px), 12px/18px `--fa`.
-            .pl(cpx(VERB_W))
+            .pl(cpx(verb_w))
             .pb(cpx(4.))
             .mt(cpx(-2.))
             .truncate()
@@ -793,7 +828,7 @@ pub(super) fn tool_card<V: CardHost>(
         let copy_key = format!("step:{}", t.id);
         let copied = this.cards().copied.as_deref() == Some(copy_key.as_str());
         let copy = (!copy_text.is_empty()).then(|| {
-            answer_tool(format!("copystep-{}", t.id), "Copy step", "", false, cx)
+            answer_tool(format!("copystep-{}", t.id), t!("Copy step"), "", false, cx)
                 .absolute()
                 .top(cpx(5.))
                 .right(cpx(6.))
@@ -864,21 +899,20 @@ pub(super) fn approval_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option
         .as_ref()
         .filter(|p| !is_plan && !matches!(p, ToolPreview::Todos { .. }))
         .map(|p| preview(&format!("ask-{}", t.id), p, cx));
-    let (verb, what, sub, yes, no) = if is_plan {
+    let name = t.name.clone();
+    let (ask, sub, yes, no) = if is_plan {
         (
-            "Approve the ",
-            "plan?".to_string(),
-            "It leaves plan mode and starts on it.".to_string(),
-            "Approve",
-            "Keep planning",
+            t_rich!("Approve the {plan}?", plan = t!("plan")),
+            t!("It leaves plan mode and starts on it.").to_string(),
+            t!("Approve"),
+            t!("Keep planning"),
         )
     } else {
         (
-            "Allow ",
-            format!("{}?", t.name),
+            t_rich!("Allow {tool}?", tool = name),
             t.subtitle.clone(),
-            "Allow",
-            "Deny",
+            t!("Allow"),
+            t!("Deny"),
         )
     };
     let button =
@@ -888,7 +922,7 @@ pub(super) fn approval_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option
         div()
             .id(SharedString::from(format!("ask-{}", this.card_key())))
             .role(Role::AlertDialog)
-            .aria_label(format!("{verb}{what}"))
+            .aria_label(ask.text.clone())
             .mb_2()
             .p_3()
             .flex()
@@ -914,11 +948,15 @@ pub(super) fn approval_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option
                         theme.warning,
                     )))
                     .child(
-                        div()
-                            .flex_none()
-                            .child(verb)
-                            .child(div().font_weight(FontWeight::SEMIBOLD).child(what))
-                            .flex(),
+                        div().flex_none().child(
+                            StyledText::new(ask.text.clone()).with_highlights(
+                                ["plan", "tool"]
+                                    .into_iter()
+                                    .flat_map(|n| ask.at(n))
+                                    .map(|at| (at, FontWeight::SEMIBOLD.into()))
+                                    .collect::<Vec<_>>(),
+                            ),
+                        ),
                     )
                     .child(
                         div()
@@ -943,11 +981,11 @@ pub(super) fn approval_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option
                     )
                     .when(a.can_always, |d| {
                         d.child(
-                            button(format!("always-{}", a.req_id), "Always allow", false)
+                            button(format!("always-{}", a.req_id), t!("Always allow"), false)
                                 .tooltip(|window, cx| {
-                                    crate::tooltip::tip(
-                                        "Allow, and remember it the way the agent suggests",
-                                    )
+                                    crate::tooltip::tip(t!(
+                                        "Allow, and remember it the way the agent suggests"
+                                    ))
                                     .build(window, cx)
                                 })
                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -1071,7 +1109,7 @@ fn other_input<V: CardHost>(
 ) -> Entity<InputState> {
     let input = cx.new(|cx| {
         InputState::new(window, cx)
-            .placeholder("Other: type your own answer")
+            .placeholder(t!("Other: type your own answer"))
             .default_value(typed)
     });
     cx.subscribe(&input, |this, input, e: &InputEvent, cx| {
@@ -1218,7 +1256,7 @@ pub(super) fn question_card<V: CardHost>(
     };
     let tabs = q.questions.iter().enumerate().map(|(i, x)| {
         let label = if x.header.is_empty() {
-            format!("Question {}", i + 1)
+            t!("Question {i}", i = i + 1)
         } else {
             x.header.clone()
         };
@@ -1299,7 +1337,7 @@ pub(super) fn question_card<V: CardHost>(
                                         .text_size(cpx(12.))
                                         .font_weight(FontWeight::NORMAL)
                                         .text_color(p.ok)
-                                        .child("recommended"),
+                                        .child(t!("recommended")),
                                 )
                             }),
                     )
@@ -1370,7 +1408,7 @@ pub(super) fn question_card<V: CardHost>(
         });
     let card = div()
         .id(SharedString::from(format!("cq-{}", this.card_key())))
-        .a11y_dialog("Claude asks")
+        .a11y_dialog(t!("Claude asks"))
         .w_full()
         .mb(cpx(8.))
         .pt(cpx(14.))
@@ -1479,14 +1517,14 @@ pub(super) fn question_card<V: CardHost>(
                         .text_size(cpx(13.))
                         .text_color(p.mu)
                         .child(logo)
-                        .child("Claude asks"),
+                        .child(t!("Claude asks")),
                 )
                 .when(n > 1, |d| {
                     d.child(
                         div()
                             .id("cq-tabs")
                             .role(Role::TabList)
-                            .aria_label("Questions")
+                            .aria_label(t!("Questions"))
                             .when(!narrow, |d| d.ml_auto())
                             .when(narrow, |d| d.max_w_full())
                             .min_w(px(0.))
@@ -1500,11 +1538,15 @@ pub(super) fn question_card<V: CardHost>(
         .child(div().text_size(cpx(12.)).text_color(fa).child(format!(
             "{}{}",
             if n > 1 {
-                format!("{} of {n}", at + 1)
+                t!("{at} of {n}", at = at + 1, n = n)
             } else {
                 cur.header.clone()
             },
-            if cur.multi_select { " · pick any" } else { "" }
+            if cur.multi_select {
+                format!(" {}", t!("· pick any"))
+            } else {
+                String::new()
+            }
         )))
         .child(
             div()
@@ -1548,13 +1590,13 @@ pub(super) fn question_card<V: CardHost>(
                 .items_center()
                 .gap(cpx(8.))
                 .child(
-                    crate::page::btn("cq-skip", "Skip", None, Btn::Ghost, false, true, cx)
+                    crate::page::btn("cq-skip", t!("Skip"), None, Btn::Ghost, false, true, cx)
                         .on_click(cx.listener(|this, _, _, cx| skip_questions(this, cx))),
                 )
                 .child(hints)
                 .when(at > 0, |d| {
                     d.child(
-                        crate::page::btn("cq-back", "Back", None, Btn::Plain, false, true, cx)
+                        crate::page::btn("cq-back", t!("Back"), None, Btn::Plain, false, true, cx)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(q) = &mut this.cards_mut().question {
                                     q.at = q.at.saturating_sub(1);
@@ -1564,15 +1606,23 @@ pub(super) fn question_card<V: CardHost>(
                     )
                 })
                 .child(if last {
-                    crate::page::btn("cq-answer", "Answer", None, Btn::Primary, false, ready, cx)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if ready {
-                                answer_questions(this, cx)
-                            }
-                        }))
+                    crate::page::btn(
+                        "cq-answer",
+                        t!("Answer"),
+                        None,
+                        Btn::Primary,
+                        false,
+                        ready,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if ready {
+                            answer_questions(this, cx)
+                        }
+                    }))
                 } else {
                     let can = answered[at];
-                    crate::page::btn("cq-next", "Next", None, Btn::Primary, false, can, cx)
+                    crate::page::btn("cq-next", t!("Next"), None, Btn::Primary, false, can, cx)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let (true, Some(q)) = (can, &mut this.cards_mut().question) {
                                 q.at += 1;

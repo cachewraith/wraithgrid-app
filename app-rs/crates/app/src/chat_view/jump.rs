@@ -4,6 +4,7 @@
 //! follows the answer again. The rules are pure and tested without a window.
 
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use super::ChatView;
 use crate::a11y::A11y as _;
@@ -275,9 +276,9 @@ impl ChatView {
             .as_ref()
             .is_some_and(|m| has_new_since(&self.thread.items, m));
         let label = if fresh {
-            "New messages"
+            t!("New messages")
         } else {
-            "Jump to latest"
+            t!("Jump to latest")
         };
         let narrow = {
             let w = self.box_w.get();
@@ -335,7 +336,7 @@ impl ChatView {
                 .child(crate::a11y::live_region(
                     SharedString::from(format!("jump-say-{}", self.pane_id)),
                     Role::Status,
-                    if on && fresh { "New messages" } else { "" },
+                    if on && fresh { t!("New messages") } else { "" },
                 ))
                 .into_any_element(),
         )

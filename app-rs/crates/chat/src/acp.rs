@@ -13,6 +13,7 @@ pub mod tools;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use wraithgrid_i18n::t;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{json, Value};
@@ -267,11 +268,7 @@ impl AcpAdapter {
     }
 
     fn sign_in(&self) -> String {
-        format!(
-            "{} is not signed in for this account. Use Login on the Accounts page, then Restart \
-             in this chat's menu.",
-            self.cli.label
-        )
+        t!("{cli} is not signed in for this account. Use Login on the Accounts page, then Restart in this chat's menu.", cli = self.cli.label)
     }
 
     /// An answer to one of our requests.
@@ -301,18 +298,18 @@ impl AcpAdapter {
                     get(get(caps, "promptCapabilities"), "image") == &Value::Bool(true);
                 if get(caps, "loadSession") != &Value::Bool(true) && self.resume.is_some() {
                     self.resume = None;
-                    out.events.push(info(format!(
-                        "{} can't carry on a conversation here; started a new one.",
-                        self.cli.label
+                    out.events.push(info(t!(
+                        "{cli} can't carry on a conversation here; started a new one.",
+                        cli = self.cli.label
                     )));
                 }
                 out.replies.push(self.open());
             }
             (Asked::Load, Some((false, why))) => {
                 // A conversation it no longer has: start a new one rather than fail.
-                out.events.push(info(format!(
-                    "Could not resume ({}); started a new conversation.",
-                    first_line(&why)
+                out.events.push(info(t!(
+                    "Could not resume ({why}); started a new conversation.",
+                    why = first_line(&why)
                 )));
                 self.resume = None;
                 out.replies.push(self.open());
@@ -391,14 +388,16 @@ impl AcpAdapter {
                 "Interrupted".into()
             } else {
                 // opencode ends a turn at a refused step.
-                format!("{} ended its turn.", self.cli.label)
+                t!("{cli} ended its turn.", cli = self.cli.label)
             }));
         }
         let error = error.or(turn.error).or_else(|| {
             Some(match stop {
-                "max_tokens" => "The answer reached the model's length limit.".to_string(),
-                "max_turn_requests" => format!("{} reached its limit of steps.", self.cli.label),
-                "refusal" => "The model refused to go on.".to_string(),
+                "max_tokens" => t!("The answer reached the model's length limit.").to_string(),
+                "max_turn_requests" => {
+                    t!("{cli} reached its limit of steps.", cli = self.cli.label)
+                }
+                "refusal" => t!("The model refused to go on.").to_string(),
                 _ => return None,
             })
         });
@@ -942,7 +941,10 @@ fn error_text(error: &Value, label: &str) -> String {
     [said, s(data, "details"), s(data, "message"), message]
         .into_iter()
         .find(|t| !t.is_empty())
-        .map_or_else(|| format!("{label} refused a request."), String::from)
+        .map_or_else(
+            || t!("{label} refused a request.", label = label),
+            String::from,
+        )
 }
 
 /// The agent's commands for the `/` menu. A sub-command ("memory show") is told in its

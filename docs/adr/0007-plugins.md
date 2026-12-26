@@ -1,6 +1,7 @@
 # ADR 0007: Plugins
 
-- Status: **Proposed** (2026-12-24), issue #290. No code until the owner answers the questions at the end.
+- Status: **Accepted** (2026-12-25), issue #290: the owner agreed to all five recommendations at the end.
+  Built in `app-rs/crates/plugins`; what came out differently is under "As built".
 
 ## Context
 
@@ -11,7 +12,7 @@ ever gets account folders, sign-in tokens or the relay's keys. The third decides
 the agent CLIs may keep sign-ins in ordinary files the user can read, so **any plugin that can start a
 program as the user can read them**.
 
-## Decision (proposed)
+## Decision
 
 A plugin is **one WebAssembly file and one manifest**, run by **`wasmi`** (an interpreter) on its
 own thread in the app. It gets no WASI. Its only import is one function, `call`, which passes a JSON
@@ -205,7 +206,18 @@ for "plugin" finds both, because claude calls its mods plugins (`/plugin`).
 - Order of work: crate, broker and hostile-guest tests → local folder, command, panel → settings,
   events, themes → catalog, with two samples on three OSes.
 
-## Questions for the owner
+## As built
+
+- `wasmi` runs with `portable-dispatch` (a loop over the instructions). The faster way turns every
+  instruction into a tail call, and in a debug build a plugin then overflows the app's own stack.
+- A theme is written inside the manifest, not in files of its own: one file fewer to pin and check.
+  Text needs a contrast of 4.5 on the background, sidebar, panels, menus and a hovered row; a theme
+  that misses it is refused with the figures. In the app its id is `<plugin>__<theme>`.
+- A catalog entry has a `path`, so one repository can hold several plugins (the samples do).
+- Panel and settings text comes from the plugin and stays in its language; the app's own words around
+  it are translated (#287).
+
+## The owner's answers (2026-12-25: yes to all five)
 
 1. **WebAssembly with wasmi, in the app's process?** *Recommended: yes.* +2 MB, nothing to sign, and it
    can move to a helper process later without changing plugins. The alternative is wasmtime (+10 MB).

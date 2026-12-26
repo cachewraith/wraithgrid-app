@@ -4,6 +4,7 @@
 //! closer.
 
 use std::collections::{HashMap, HashSet};
+use wraithgrid_i18n::t;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -358,7 +359,11 @@ impl Settings {
                     self.model = None;
                     self.notices.push(ChatEvent::Notice {
                         level: NoticeLevel::Info,
-                        text: format!("{} has no model {want}; using its own choice.", self.label),
+                        text: t!(
+                            "{cli} has no model {want}; using its own choice.",
+                            cli = self.label,
+                            want = want
+                        ),
                     });
                     return None;
                 }
@@ -432,7 +437,7 @@ impl Settings {
         };
         let mut out = vec![ChatEvent::Notice {
             level: NoticeLevel::Error,
-            text: format!("Couldn't change {what}: {why}"),
+            text: t!("Couldn't change {what}: {why}", what = what, why = why),
         }];
         match change.kind {
             Kind::Model => self.model = None,

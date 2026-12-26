@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
+use wraithgrid_i18n::{mark, t, tr};
 
 use crate::mcp::{
     add_args, get_args, list_args, parse_claude_scope, parse_list, remove_args, scrub, toggle_args,
@@ -17,7 +18,7 @@ use crate::mod_manager::{batched, FailedAccount};
 use crate::mods::{Env, RunOptions};
 use crate::Account;
 
-const NO_LONGER_LISTED: &str = "That server is no longer listed. Refresh the list.";
+const NO_LONGER_LISTED: &str = mark!("That server is no longer listed. Refresh the list.");
 const PARALLEL: usize = 4;
 
 /// Runs an agent CLI (`claude`, `codex`, `agy`) with these arguments; Ok is its stdout.
@@ -190,14 +191,16 @@ impl McpManager {
     ) -> Result<Vec<FailedAccount>, String> {
         let mut targets: Vec<&Account> = Vec::new();
         for id in account_ids {
-            let acc = deps.account(id).ok_or("That account is no longer here.")?;
+            let acc = deps
+                .account(id)
+                .ok_or(t!("That account is no longer here."))?;
             let shared = acc.cli == "agy" && targets.iter().any(|t| t.cli == "agy");
             if !shared && !targets.iter().any(|t| t.id == acc.id) {
                 targets.push(acc);
             }
         }
         if targets.is_empty() {
-            return Err("Pick at least one account.".into());
+            return Err(t!("Pick at least one account.").into());
         }
         let secrets = server.secrets();
         let mut failed = Vec::new();
@@ -220,11 +223,11 @@ impl McpManager {
 
     /// Removes a listed server from one account through its CLI.
     pub fn remove(&self, deps: &McpDeps<'_>, account_id: &str, name: &str) -> Result<(), String> {
-        let acc = deps.account(account_id).ok_or(NO_LONGER_LISTED)?;
+        let acc = deps.account(account_id).ok_or(tr(NO_LONGER_LISTED))?;
         let row = self.listed_row(account_id, name).filter(|r| r.removable);
-        let row = row.ok_or(NO_LONGER_LISTED)?;
+        let row = row.ok_or(tr(NO_LONGER_LISTED))?;
         let args = remove_args(&acc.cli, &row.name, &row.scope)
-            .ok_or("That server cannot be removed from here.")?;
+            .ok_or(t!("That server cannot be removed from here."))?;
         self.change(deps, acc, &args, &self.home_dir, &[])?;
         (deps.log)(&format!("removed MCP server {name} from {}", acc.name));
         Ok(())
@@ -238,11 +241,11 @@ impl McpManager {
         name: &str,
         enabled: bool,
     ) -> Result<(), String> {
-        let acc = deps.account(account_id).ok_or(NO_LONGER_LISTED)?;
+        let acc = deps.account(account_id).ok_or(tr(NO_LONGER_LISTED))?;
         let row = self.listed_row(account_id, name).filter(|r| r.toggleable);
-        let row = row.ok_or(NO_LONGER_LISTED)?;
+        let row = row.ok_or(tr(NO_LONGER_LISTED))?;
         let args = toggle_args(&acc.cli, &row.name, enabled)
-            .ok_or("That server cannot be switched from here.")?;
+            .ok_or(t!("That server cannot be switched from here."))?;
         self.change(deps, acc, &args, &self.home_dir, &[])?;
         let did = if enabled { "enabled" } else { "disabled" };
         (deps.log)(&format!("{did} MCP server {name} for {}", acc.name));
@@ -267,7 +270,7 @@ impl McpManager {
         let acc = deps
             .account(account_id)
             .filter(|a| a.cli == "claude")
-            .ok_or("No claude account yet.")?;
+            .ok_or(t!("No claude account yet."))?;
         let (here, home) = thread::scope(|s| {
             let home = s.spawn(|| self.run_list(deps, acc, &self.home_dir));
             (
@@ -318,7 +321,7 @@ impl McpManager {
         let acc = deps
             .account(account_id)
             .filter(|a| a.cli == "claude")
-            .ok_or("No claude account yet.")?;
+            .ok_or(t!("No claude account yet."))?;
         let args = add_args("claude", server, "project")?;
         self.change(deps, acc, &args, dir, &server.secrets())?;
         (deps.log)(&format!(
@@ -336,13 +339,13 @@ impl McpManager {
                 .projects
                 .iter()
                 .find(|(d, _, _)| d == dir)
-                .ok_or(NO_LONGER_LISTED)?;
+                .ok_or(tr(NO_LONGER_LISTED))?;
             let row = list.iter().find(|s| s.name == name && s.removable);
-            (acc.clone(), row.cloned().ok_or(NO_LONGER_LISTED)?)
+            (acc.clone(), row.cloned().ok_or(tr(NO_LONGER_LISTED))?)
         };
-        let acc = deps.account(&account_id).ok_or(NO_LONGER_LISTED)?;
+        let acc = deps.account(&account_id).ok_or(tr(NO_LONGER_LISTED))?;
         let args = remove_args("claude", &row.name, &row.scope)
-            .ok_or("That server cannot be removed from here.")?;
+            .ok_or(t!("That server cannot be removed from here."))?;
         self.change(deps, acc, &args, dir, &[])?;
         (deps.log)(&format!("removed project MCP server {name}"));
         Ok(())

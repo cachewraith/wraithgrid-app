@@ -73,8 +73,27 @@ str_enum!(SharedMode { Overall = "overall", PerAccount = "per-account" });
 
 str_enum!(
     /// How an agent pane is shown: a chat over the CLI's headless mode, or its own terminal UI.
-    PaneView { Chat = "chat", Terminal = "terminal", Preview = "preview" }
+    /// A preview, a file and a diff run no agent and no shell.
+    PaneView {
+        Chat = "chat",
+        Terminal = "terminal",
+        Preview = "preview",
+        File = "file",
+        Diff = "diff",
+    }
 );
+
+impl PaneView {
+    /// Only shows something of the folder: nothing starts, runs or is resumed in it.
+    pub fn is_doc(self) -> bool {
+        matches!(self, PaneView::File | PaneView::Diff)
+    }
+
+    /// An agent or a shell is behind it.
+    pub fn runs(self) -> bool {
+        matches!(self, PaneView::Chat | PaneView::Terminal)
+    }
+}
 
 str_enum!(
     /// What closing the window does while agents run: ask, stop them, or keep them running.
@@ -131,6 +150,10 @@ str_enum!(
         MoveProjectDown = "moveProjectDown",
         NextTab = "nextTab",
         PrevTab = "prevTab",
+        Projects = "projects",
+        Scheduled = "scheduled",
+        Running = "running",
+        Usage = "usage",
     }
 );
 

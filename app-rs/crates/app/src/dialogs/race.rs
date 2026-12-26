@@ -7,6 +7,7 @@ use crate::tokens::cpx;
 use gpui_kit::component::input::{Textarea, TextareaState};
 use wraithgrid_core::config::is_chat_model;
 use wraithgrid_core::types::ChatMode;
+use wraithgrid_i18n::t;
 
 use crate::page::{self, pal, z, Btn};
 
@@ -60,12 +61,12 @@ impl EventEmitter<RaceDialogEvent> for RaceDialog {}
 /// `CHAT_MODE_LABEL`.
 fn mode_label(m: ChatMode) -> &'static str {
     match m {
-        ChatMode::Default => "Ask before edits",
-        ChatMode::AcceptEdits => "Accept edits",
-        ChatMode::Plan => "Plan",
-        ChatMode::Auto => "Auto",
-        ChatMode::DontAsk => "Don't ask",
-        ChatMode::BypassPermissions => "Full access",
+        ChatMode::Default => t!("Ask before edits"),
+        ChatMode::AcceptEdits => t!("Accept edits"),
+        ChatMode::Plan => t!("Plan"),
+        ChatMode::Auto => t!("Auto"),
+        ChatMode::DontAsk => t!("Don't ask"),
+        ChatMode::BypassPermissions => t!("Full access"),
     }
 }
 
@@ -123,7 +124,7 @@ impl RaceDialog {
         }
         let text = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder("Add a dark mode toggle to the settings page")
+                .placeholder(t!("Add a dark mode toggle to the settings page"))
                 .auto_grow(4, 8)
         });
         if !prompt.is_empty() {
@@ -169,7 +170,7 @@ impl RaceDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> RunnerRow {
-        let model = cx.new(|cx| InputState::new(window, cx).placeholder("default model"));
+        let model = cx.new(|cx| InputState::new(window, cx).placeholder(t!("default model")));
         subs.push(cx.observe(&model, |_, _, cx| cx.notify()));
         RunnerRow {
             account,
@@ -270,7 +271,7 @@ impl RaceDialog {
         let at = self.accounts.iter().position(|a| a.id == row.account);
         let accounts = self.select(
             format!("race-acct-{i}").into(),
-            format!("Runner {} account", i + 1),
+            t!("Runner {i} account", i = i + 1),
             self.accounts
                 .iter()
                 .map(|a| format!("{} · {}", a.name, a.cli.spec().label))
@@ -310,8 +311,8 @@ impl RaceDialog {
                 .collect();
             self.select(
                 format!("race-model-{i}").into(),
-                format!("Runner {} model", i + 1),
-                std::iter::once("Default model".to_string())
+                t!("Runner {i} model", i = i + 1),
+                std::iter::once(t!("Default model").to_string())
                     .chain(models.iter().map(|(_, l)| l.clone()))
                     .collect(),
                 Some(at),
@@ -370,7 +371,7 @@ impl RaceDialog {
                 div().w(z(28.)).flex_none().child(
                     page::icon_btn(
                         SharedString::from(format!("race-rm-{i}")),
-                        format!("Remove runner {}", i + 1),
+                        t!("Remove runner {i}", i = i + 1),
                         "Close",
                         cx,
                     )
@@ -402,13 +403,13 @@ impl RaceDialog {
             .text_color(p.mu)
             .children(crate::icons::named("Branch", z(14.), p.mu));
         if self.remote {
-            return line.child(warn("Races run on this computer only.".into()));
+            return line.child(warn(t!("Races run on this computer only.").into()));
         }
         match &self.source {
             None => line.child(
                 div()
                     .truncate()
-                    .child(format!("Reading {}\u{2026}", self.cwd)),
+                    .child(t!("Reading {cwd}\u{2026}", cwd = self.cwd)),
             ),
             Some(Err(e)) => line.child(warn(e.clone())),
             Some(Ok((branch, sha))) => line.child(
@@ -418,21 +419,21 @@ impl RaceDialog {
                     .min_w(px(0.))
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .child("From\u{a0}")
+                    .child(format!("{}\u{a0}", t!("From")))
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.tx)
-                            .child(branch.clone().unwrap_or_else(|| "detached HEAD".into())),
+                            .child(branch.clone().unwrap_or_else(|| t!("detached HEAD").into())),
                     )
-                    .child("\u{a0}at\u{a0}")
+                    .child(format!("\u{a0}{}\u{a0}", t!("at")))
                     .child(
                         div()
                             .font_family(crate::fonts::mono())
                             .text_size(z(12.))
                             .child(sha.chars().take(7).collect::<String>()),
                     )
-                    .child("\u{a0}in\u{a0}")
+                    .child(format!("\u{a0}{}\u{a0}", t!("in")))
                     .child(
                         div()
                             .min_w(px(0.))
@@ -442,7 +443,11 @@ impl RaceDialog {
                             .child(format!(
                                 "{}{}",
                                 self.cwd,
-                                if self.worktree { " (a worktree)" } else { "" }
+                                if self.worktree {
+                                    format!(" {}", t!("(a worktree)"))
+                                } else {
+                                    String::new()
+                                }
                             )),
                     ),
             ),
@@ -481,7 +486,7 @@ impl Render for RaceDialog {
             .position(|m| *m == self.mode.unwrap_or(ChatMode::Default));
         let mode = self.select(
             "race-mode".into(),
-            "Race mode".into(),
+            t!("Race mode").into(),
             ChatMode::ALL
                 .iter()
                 .map(|m| mode_label(*m).into())
@@ -498,7 +503,7 @@ impl Render for RaceDialog {
         );
         let field_name = |name: &'static str| div().text_size(z(12.)).text_color(p.fa).child(name);
         let (hov, mu) = (theme.foreground.opacity(0.1), theme.muted_foreground);
-        frame("race-dialog", "Race this prompt", 680., window, cx)
+        frame("race-dialog", t!("Race this prompt"), 680., window, cx)
             .gap(z(14.))
             .track_focus(&focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
@@ -532,17 +537,17 @@ impl Render for RaceDialog {
                                     .line_height(cpx(24.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .children(crate::icons::named("Race", z(16.), p.tx))
-                                    .child("Race this prompt"),
+                                    .child(t!("Race this prompt")),
                             )
-                            .child(div().text_size(z(13.)).text_color(p.fa).child(
+                            .child(div().text_size(z(13.)).text_color(p.fa).child(t!(
                                 "Each runner gets the same prompt on its own branch from \
-                                         the same commit. Compare what they did, then keep one.",
-                            )),
+                                         the same commit. Compare what they did, then keep one."
+                            ))),
                     )
                     .child(
                         div()
                             .id("dialog-close")
-                            .a11y_button("Close dialog (Esc)")
+                            .a11y_button(t!("Close dialog (Esc)"))
                             .size(cpx(28.))
                             .flex_none()
                             .flex()
@@ -565,7 +570,7 @@ impl Render for RaceDialog {
                     .flex()
                     .flex_col()
                     .gap(z(6.))
-                    .child(field_name("Prompt"))
+                    .child(field_name(t!("Prompt")))
                     .child(
                         div()
                             .min_h(z(76.))
@@ -592,12 +597,12 @@ impl Render for RaceDialog {
                             .gap(z(4.))
                             .text_size(z(12.))
                             .text_color(p.fa)
-                            .child("Runners")
-                            .child(
-                                div()
-                                    .font_family(crate::fonts::mono())
-                                    .child(format!("{n} of up to {}", crate::race::RUNNERS_MAX)),
-                            ),
+                            .child(t!("Runners"))
+                            .child(div().font_family(crate::fonts::mono()).child(t!(
+                                "{n} of up to {runners_max}",
+                                n = n,
+                                runners_max = crate::race::RUNNERS_MAX
+                            ))),
                     )
                     .child(
                         div()
@@ -614,7 +619,7 @@ impl Render for RaceDialog {
                             div().flex().child(
                                 div()
                                     .id("race-add")
-                                    .a11y_button("Add a runner")
+                                    .a11y_button(t!("Add a runner"))
                                     .h(z(40.))
                                     .px(z(10.))
                                     .flex()
@@ -625,7 +630,7 @@ impl Render for RaceDialog {
                                     .cursor_pointer()
                                     .hover(|d| d.text_color(tx))
                                     .children(crate::icons::named("Plus", z(14.), fa))
-                                    .child("Add a runner")
+                                    .child(t!("Add a runner"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         let account = this
                                             .accounts
@@ -650,7 +655,7 @@ impl Render for RaceDialog {
                                 .pt(z(8.))
                                 .text_size(z(13.))
                                 .text_color(p.warn)
-                                .child("Add an account of a CLI with a chat view first."),
+                                .child(t!("Add an account of a CLI with a chat view first.")),
                         )
                     }),
             )
@@ -667,18 +672,15 @@ impl Render for RaceDialog {
                             .gap(z(4.))
                             .text_size(z(12.))
                             .text_color(p.fa)
-                            .child("Mode")
-                            .child(div().text_color(p.mu).child("for every runner")),
+                            .child(t!("Mode"))
+                            .child(div().text_color(p.mu).child(t!("for every runner"))),
                     )
                     .child(mode),
             )
             .when(tip, |d| {
-                d.child(
-                    div()
-                        .text_size(z(13.))
-                        .text_color(p.fa)
-                        .child("Tip: different CLIs often solve a task in different ways."),
-                )
+                d.child(div().text_size(z(13.)).text_color(p.fa).child(t!(
+                    "Tip: different CLIs often solve a task in different ways."
+                )))
             })
             .when_some(self.error.clone(), |d, e| {
                 d.child(error_line("race-error", e, cx))
@@ -689,20 +691,28 @@ impl Render for RaceDialog {
                     .justify_end()
                     .gap_2()
                     .child(
-                        page::btn("race-cancel", "Cancel", None, Btn::Ghost, false, !busy, cx)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if !this.busy {
-                                    cx.emit(RaceDialogEvent::Cancel)
-                                }
-                            })),
+                        page::btn(
+                            "race-cancel",
+                            t!("Cancel"),
+                            None,
+                            Btn::Ghost,
+                            false,
+                            !busy,
+                            cx,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if !this.busy {
+                                cx.emit(RaceDialogEvent::Cancel)
+                            }
+                        })),
                     )
                     .child(
                         page::btn(
                             "race-start",
                             if busy {
-                                "Starting…".to_string()
+                                t!("Starting…").to_string()
                             } else {
-                                format!("Start {n} runners")
+                                t!("Start {n} runners", n = n)
                             },
                             Some("Race"),
                             Btn::Primary,

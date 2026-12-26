@@ -11,6 +11,7 @@ mod seen;
 mod webhook;
 
 use wraithgrid_core::event_job::{EventKind, EventTrigger};
+use wraithgrid_i18n::t;
 
 pub use engine::{Engine, JobHere, JobStatus, Tools, QUEUE_MAX};
 pub use event::{prompt_problem, run_prompt, Event};
@@ -19,17 +20,17 @@ pub use webhook::{Hook, BODY_MAX};
 /// "pull request opened or updated in o/r", "issue labelled ai".
 pub fn describe(t: &EventTrigger) -> String {
     let what = match t.on {
-        EventKind::PullRequest => "pull request opened or updated".to_string(),
-        EventKind::CheckFailed if t.check.is_empty() => "check failed".into(),
-        EventKind::CheckFailed => format!("check {} failed", t.check),
-        EventKind::Issue if t.label.is_empty() => "issue opened".into(),
-        EventKind::Issue => format!("issue labelled {}", t.label),
-        EventKind::Webhook => return "webhook called".into(),
+        EventKind::PullRequest => t!("pull request opened or updated").to_string(),
+        EventKind::CheckFailed if t.check.is_empty() => t!("check failed").into(),
+        EventKind::CheckFailed => t!("check {name} failed", name = t.check),
+        EventKind::Issue if t.label.is_empty() => t!("issue opened").into(),
+        EventKind::Issue => t!("issue labelled {name}", name = t.label),
+        EventKind::Webhook => return t!("webhook called").into(),
     };
     if t.repo.is_empty() {
         what
     } else {
-        format!("{what} in {}", t.repo)
+        t!("{what} in {repo}", what = what, repo = t.repo)
     }
 }
 

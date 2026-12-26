@@ -9,6 +9,7 @@ use std::io::{Read, Write};
 use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use wraithgrid_i18n::{mark, t};
 
 use serde_json::{json, Value};
 use wraithgrid_core::config::Machine;
@@ -24,16 +25,16 @@ use crate::spec::{parse_spawn_spec, spawn_spec_json};
 use crate::ssh::{ssh_args, SshRunner, StderrTail};
 
 /// What core's `PaneHost` says when its host goes away under a pane.
-pub const LOCAL_LOST: &str = "The background host stopped.";
+pub const LOCAL_LOST: &str = mark!("The background host stopped.");
 
 /// Stands in for the file of a `create` that is really a `spawn`: no real path holds a NUL.
 const SPAWN_MARK: &str = "\0wraithgrid-remote-spawn";
 
 /// What a pane of this machine says when the link drops; its process may still run there.
 pub fn lost_message(m: &Machine) -> String {
-    format!(
-        "Disconnected from {}. Restart to reconnect; the agent may still be running there.",
-        m.name
+    t!(
+        "Disconnected from {name}. Restart to reconnect; the agent may still be running there.",
+        name = m.name
     )
 }
 
@@ -132,15 +133,20 @@ impl RemoteHost {
                 } else {
                     format!(": {why}")
                 };
-                let installed = if state.bridge.lock().unwrap().is_some() {
-                    ""
+                let place = format!("{} ({})", m.name, m.ssh_host);
+                Err(if state.bridge.lock().unwrap().is_some() {
+                    t!(
+                        "Could not reach {place}{why}. It needs ssh with a key or agent.",
+                        place = place,
+                        why = why
+                    )
                 } else {
-                    ", and Wraithgrid installed there with wraithgrid on PATH"
-                };
-                Err(format!(
-                    "Could not reach {} ({}){why}. It needs ssh with a key or agent{installed}.",
-                    m.name, m.ssh_host
-                ))
+                    t!(
+                        "Could not reach {place}{why}. It needs ssh with a key or agent, and Wraithgrid installed there with wraithgrid on PATH.",
+                        place = place,
+                        why = why
+                    )
+                })
             }
         };
         let on_event = {

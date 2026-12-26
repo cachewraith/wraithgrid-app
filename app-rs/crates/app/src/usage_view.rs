@@ -8,6 +8,7 @@
 use crate::tokens::cpx;
 use std::collections::HashMap;
 use std::time::Duration;
+use wraithgrid_i18n::{mark, t, tn, tr};
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -47,30 +48,30 @@ const RANGES: &[(UsageRange, &str, &str, &str, &str)] = &[
     (
         UsageRange::Today,
         "24h",
-        "24 hours",
+        mark!("24 hours"),
         "today",
-        "Today (usage is kept per day)",
+        mark!("Today (usage is kept per day)"),
     ),
     (
         UsageRange::Days7,
         "7d",
-        "7 days",
-        "in the last 7 days",
-        "The last 7 days",
+        mark!("7 days"),
+        mark!("in the last 7 days"),
+        mark!("The last 7 days"),
     ),
     (
         UsageRange::Days30,
         "30d",
-        "30 days",
-        "in the last 30 days",
-        "The last 30 days",
+        mark!("30 days"),
+        mark!("in the last 30 days"),
+        mark!("The last 30 days"),
     ),
     (
         UsageRange::Days90,
         "90d",
-        "90 days",
-        "in the last 90 days",
-        "The last 90 days",
+        mark!("90 days"),
+        mark!("in the last 90 days"),
+        mark!("The last 90 days"),
     ),
 ];
 
@@ -119,7 +120,7 @@ fn row_cost(r: &UsageRow) -> String {
 }
 
 fn turns(n: u64) -> String {
-    format!("{n} {}", if n == 1 { "turn" } else { "turns" })
+    tn!(n, "{n} turn", "{n} turns")
 }
 
 /// "62%", or "–" with no prompt tokens to measure.
@@ -147,12 +148,12 @@ fn day_label(day: &str, weekday: bool) -> String {
 
 /// The Tokens cell's tooltip: the four kinds apart.
 fn tokens_tip(r: &UsageRow) -> String {
-    format!(
-        "{} in · {} out · {} cache read · {} cache write",
-        fmt_tokens(r.input),
-        fmt_tokens(r.output),
-        fmt_tokens(r.cache_read),
-        fmt_tokens(r.cache_write)
+    t!(
+        "{input} in · {output} out · {cache_read} cache read · {cache_write} cache write",
+        input = fmt_tokens(r.input),
+        output = fmt_tokens(r.output),
+        cache_read = fmt_tokens(r.cache_read),
+        cache_write = fmt_tokens(r.cache_write)
     )
 }
 
@@ -164,7 +165,7 @@ fn shown_columns(n: usize, narrow: bool) -> Vec<usize> {
 
 /// "1 pane open", "3 panes open".
 fn panes_open(n: usize) -> String {
-    format!("{n} {} open", if n == 1 { "pane" } else { "panes" })
+    tn!(n, "{n} pane open", "{n} panes open")
 }
 
 /// Chat panes per account (`panesPerAccount`).
@@ -238,7 +239,7 @@ impl UsageView {
     fn ws_name(&self, id: &Option<String>) -> String {
         id.as_ref()
             .and_then(|id| self.config.workspaces.iter().find(|w| &w.id == id))
-            .map_or_else(|| "Deleted project".into(), |w| w.name.clone())
+            .map_or_else(|| t!("Deleted project").into(), |w| w.name.clone())
     }
 
     /// One limit window: a thin bar, how much of it is used, and when it opens again.
@@ -399,9 +400,9 @@ impl UsageView {
             .group(group.clone())
             .role(Role::Button)
             .aria_label(match on {
-                Some(SortDir::Asc) => format!("{label}, sorted ascending"),
-                Some(SortDir::Desc) => format!("{label}, sorted descending"),
-                None => format!("Sort by {label}"),
+                Some(SortDir::Asc) => t!("{label}, sorted ascending", label = label),
+                Some(SortDir::Desc) => t!("{label}, sorted descending", label = label),
+                None => t!("Sort by {label}", label = label),
             })
             .flex()
             .items_center()
@@ -449,16 +450,22 @@ impl UsageView {
                 .flex()
                 .flex_col()
                 .child(Self::head_row(
-                    [head, "Turns", "Tokens", "Cache hits", "Cost"]
-                        .iter()
-                        .map(|h| h.to_string().into_any_element())
-                        .collect(),
+                    [
+                        head,
+                        t!("Turns"),
+                        t!("Tokens"),
+                        t!("Cache hits"),
+                        t!("Cost"),
+                    ]
+                    .iter()
+                    .map(|h| h.to_string().into_any_element())
+                    .collect(),
                     narrow,
                     cx,
                 ))
                 .children(rows.iter().map(|r| {
                     // A model not recorded reads quieter (`u-dim`).
-                    let dim: &[usize] = if r.key.is_none() && head == "Model" {
+                    let dim: &[usize] = if r.key.is_none() && head == t!("Model") {
                         &[0]
                     } else {
                         &[]
@@ -525,7 +532,7 @@ impl Render for UsageView {
         let sentence = RANGES
             .iter()
             .find(|r| r.0 == self.range)
-            .map_or("", |r| r.3);
+            .map_or("", |r| tr(r.3));
         let faint = theme.muted_foreground.opacity(0.8);
         let (fill, fill2) = (
             theme.foreground.opacity(0.06),
@@ -534,11 +541,11 @@ impl Render for UsageView {
         let ranges = RANGES.iter().map(|(r, label, name, _, title)| {
             let r = *r;
             let on = self.range == r;
-            let title = *title;
+            let title = tr(title);
             div()
                 .id(SharedString::from(format!("range-{label}")))
                 .role(Role::RadioButton)
-                .aria_label(*name)
+                .aria_label(tr(name))
                 .aria_toggled(if on { Toggled::True } else { Toggled::False })
                 .min_h(z(28.))
                 .min_w(z(32.))
@@ -565,14 +572,14 @@ impl Render for UsageView {
         // ---- Plan limits ----
         let in_use = panes_per_account(&self.config);
         let accounts = ordered_accounts(&self.config);
-        let mut limits = self.section("u-lim", "Limits".into(), cx);
+        let mut limits = self.section("u-lim", t!("Limits").into(), cx);
         if accounts.is_empty() {
             limits = limits.child(
                 div()
                     .py(z(10.))
                     .text_size(z(13.))
                     .text_color(faint)
-                    .child("Add an account to see its usage."),
+                    .child(t!("Add an account to see its usage.")),
             );
         } else if !narrow {
             let col = |t: &'static str| div().flex_1().min_w(px(0.)).child(t);
@@ -583,9 +590,9 @@ impl Render for UsageView {
                     .gap(z(24.))
                     .text_size(z(12.))
                     .text_color(faint)
-                    .child(col("Account").map(twice))
-                    .child(col("5 hours"))
-                    .child(col("Week")),
+                    .child(col(t!("Account")).map(twice))
+                    .child(col(t!("5 hours")))
+                    .child(col(t!("Week"))),
             );
         }
         for a in accounts.iter() {
@@ -597,20 +604,20 @@ impl Render for UsageView {
             let five = l.and_then(|l| live_window(l.five_hour, now));
             let week = l.and_then(|l| live_window(l.seven_day, now));
             let none = if spec.reports_limits {
-                "Shows after this account’s next chat turn.".to_string()
+                t!("Shows after this account’s next chat turn.").to_string()
             } else if spec.chat {
-                format!("{} doesn’t report usage limits.", spec.label)
+                t!("{label} doesn’t report usage limits.", label = spec.label)
             } else {
-                format!(
-                    "Usage isn’t available for {}: its panes run as terminals.",
-                    spec.label
+                t!(
+                    "Usage isn’t available for {label}: its panes run as terminals.",
+                    label = spec.label
                 )
             };
             let open = in_use.get(&a.id).copied().unwrap_or(0);
             let used = sum.accounts.get(&a.id).map(|u| u.totals);
             let mut facts: Vec<String> = vec![];
             if let Some(u) = used.filter(|u| u.turns > 0) {
-                facts.push(format!("{} tokens", fmt_tokens(u.tokens)));
+                facts.push(t!("{n} tokens", n = fmt_tokens(u.tokens)));
                 facts.push(turns(u.turns));
                 if u.has_cost() {
                     facts.push(fmt_cost(u.cost_usd));
@@ -670,7 +677,7 @@ impl Render for UsageView {
             let row = div()
                 .id(SharedString::from(format!("u-acct-{}", a.id)))
                 .role(Role::Group)
-                .aria_label(format!("Account {}", a.name));
+                .aria_label(t!("Account {name}", name = a.name));
             limits = limits.child(
                 div()
                     .id(SharedString::from(format!("u-line-{}", a.id)))
@@ -699,8 +706,8 @@ impl Render for UsageView {
                                             .child(none),
                                     );
                                 }
-                                let five = self.limit_cell(&a.id, "5 hours", five, now, cx);
-                                let week = self.limit_cell(&a.id, "Week", week, now, cx);
+                                let five = self.limit_cell(&a.id, t!("5 hours"), five, now, cx);
+                                let week = self.limit_cell(&a.id, t!("Week"), week, now, cx);
                                 if narrow {
                                     d.child(
                                         div().w_full().flex().gap(z(16.)).child(five).child(week),
@@ -754,20 +761,23 @@ impl Render for UsageView {
             .map(|a| (a.id.clone(), a.name.clone()))
             .collect();
         let totals = self
-            .section("u-tot", format!("Totals {sentence}"), cx)
+            .section("u-tot", t!("Totals {sentence}", sentence = sentence), cx)
             .when(tot.turns == 0, |d| {
                 d.child(
                     div()
                         .text_size(z(13.))
                         .text_color(faint)
-                        .child(format!("No chat turns {sentence}.")),
+                        .child(t!("No chat turns {sentence}.", sentence = sentence)),
                 )
             })
             .when(tot.turns > 0, |d| {
                 let cost_note = if !tot.has_cost() {
-                    Some("not reported by these CLIs".to_string())
+                    Some(t!("not reported by these CLIs").to_string())
                 } else if tot.unpriced > 0 {
-                    Some(format!("{} without a cost", turns(tot.unpriced)))
+                    Some(t!(
+                        "{unpriced} without a cost",
+                        unpriced = turns(tot.unpriced)
+                    ))
                 } else {
                     None
                 };
@@ -775,44 +785,44 @@ impl Render for UsageView {
                     div()
                         .id("u-tot-cells")
                         .role(Role::Group)
-                        .aria_label("Totals")
+                        .aria_label(t!("Totals"))
                         .mb(z(18.))
                         .flex()
                         .flex_wrap()
                         .gap_x(z(16.))
                         .border_b_1()
                         .border_color(theme.foreground.opacity(0.08))
-                        .child(cell("Cost", row_cost(&tot), cost_note))
-                        .child(cell("Turns", tot.turns.to_string(), None))
-                        .child(cell("Input", fmt_tokens(tot.input), None))
-                        .child(cell("Output", fmt_tokens(tot.output), None))
-                        .child(cell("Cache read", fmt_tokens(tot.cache_read), None))
-                        .child(cell("Cache write", fmt_tokens(tot.cache_write), None))
+                        .child(cell(t!("Cost"), row_cost(&tot), cost_note))
+                        .child(cell(t!("Turns"), tot.turns.to_string(), None))
+                        .child(cell(t!("Input"), fmt_tokens(tot.input), None))
+                        .child(cell(t!("Output"), fmt_tokens(tot.output), None))
+                        .child(cell(t!("Cache read"), fmt_tokens(tot.cache_read), None))
+                        .child(cell(t!("Cache write"), fmt_tokens(tot.cache_write), None))
                         .child(cell(
-                            "Cache hit rate",
+                            t!("Cache hit rate"),
                             pct_of(tot.cache_hit_rate()),
-                            Some("of prompt tokens".into()),
+                            Some(t!("of prompt tokens").into()),
                         )),
                 )
                 .children(self.breakdown(
-                    "Account",
+                    t!("Account"),
                     &bd.accounts,
                     |id| {
                         match id {
-                            None => "No account".into(),
+                            None => t!("No account").into(),
                             Some(id) => names
                                 .get(id)
                                 .cloned()
-                                .unwrap_or_else(|| "Removed account".into()),
+                                .unwrap_or_else(|| t!("Removed account").into()),
                         }
                     },
                     narrow,
                     cx,
                 ))
                 .children(self.breakdown(
-                    "Model",
+                    t!("Model"),
                     &bd.models,
-                    |m| m.clone().unwrap_or_else(|| "Not recorded".into()),
+                    |m| m.clone().unwrap_or_else(|| t!("Not recorded").into()),
                     narrow,
                     cx,
                 ))
@@ -900,7 +910,7 @@ impl Render for UsageView {
                     .first()
                     .map(|d| axis_label(&d.0, true))
                     .unwrap_or_default(),
-                "Today".to_string(),
+                t!("Today").to_string(),
             ]
         } else {
             daily
@@ -908,7 +918,7 @@ impl Render for UsageView {
                 .enumerate()
                 .map(|(i, d)| {
                     if i + 1 == n {
-                        "Today".into()
+                        t!("Today").into()
                     } else {
                         axis_label(&d.0, false)
                     }
@@ -927,7 +937,7 @@ impl Render for UsageView {
                         .text_color(theme.foreground)
                         .child(fmt_cost(*cost)),
                 ),
-            None => div().child("Cost per day"),
+            None => div().child(t!("Cost per day")),
         };
 
         let mut projects = sum.projects.clone();
@@ -967,7 +977,7 @@ impl Render for UsageView {
         sort_rows(
             &mut chats,
             |c| match cs.key {
-                ChatCol::Title if c.title.is_empty() => SortValue::Text("Untitled chat".into()),
+                ChatCol::Title if c.title.is_empty() => SortValue::Text(t!("Untitled chat").into()),
                 ChatCol::Title => SortValue::Text(c.title.clone()),
                 ChatCol::Project => SortValue::Text(self.ws_name(&c.workspace_id)),
                 ChatCol::Cost => SortValue::Num(c.cost_usd),
@@ -986,7 +996,7 @@ impl Render for UsageView {
                     SharedString::from(format!("u-chat-{}", c.pane_id)),
                     vec![
                         if c.title.is_empty() {
-                            "Untitled chat".to_string()
+                            t!("Untitled chat").to_string()
                         } else {
                             c.title.clone()
                         }
@@ -1004,7 +1014,7 @@ impl Render for UsageView {
         let proj_head = vec![
             self.sort_head(
                 "uth-p-name",
-                "Project",
+                t!("Project"),
                 ProjCol::Name,
                 SortDir::Asc,
                 true,
@@ -1014,7 +1024,7 @@ impl Render for UsageView {
             ),
             self.sort_head(
                 "uth-p-turns",
-                "Turns",
+                t!("Turns"),
                 ProjCol::Turns,
                 SortDir::Desc,
                 false,
@@ -1024,7 +1034,7 @@ impl Render for UsageView {
             ),
             self.sort_head(
                 "uth-p-tokens",
-                "Tokens",
+                t!("Tokens"),
                 ProjCol::Tokens,
                 SortDir::Desc,
                 false,
@@ -1034,7 +1044,7 @@ impl Render for UsageView {
             ),
             self.sort_head(
                 "uth-p-cost",
-                "Cost",
+                t!("Cost"),
                 ProjCol::Cost,
                 SortDir::Desc,
                 false,
@@ -1047,7 +1057,7 @@ impl Render for UsageView {
         let chat_head = vec![
             self.sort_head(
                 "uth-c-title",
-                "Chat",
+                t!("Chat"),
                 ChatCol::Title,
                 SortDir::Asc,
                 true,
@@ -1057,7 +1067,7 @@ impl Render for UsageView {
             ),
             self.sort_head(
                 "uth-c-proj",
-                "Project",
+                t!("Project"),
                 ChatCol::Project,
                 SortDir::Asc,
                 false,
@@ -1067,7 +1077,7 @@ impl Render for UsageView {
             ),
             self.sort_head(
                 "uth-c-cost",
-                "Cost",
+                t!("Cost"),
                 ChatCol::Cost,
                 SortDir::Desc,
                 false,
@@ -1077,7 +1087,7 @@ impl Render for UsageView {
             ),
         ];
         let spend = self
-            .section("u-spend", "Spend".into(), cx)
+            .section("u-spend", t!("Spend").into(), cx)
             .child(
                 div()
                     .mt(z(12.))
@@ -1094,10 +1104,11 @@ impl Render for UsageView {
                             .text_color(theme.foreground)
                             .child(cost_of(&sum.total)),
                     )
-                    .child(format!(
-                        "over {} and {} tokens {sentence}.",
-                        turns(sum.total.turns),
-                        fmt_tokens(sum.total.tokens)
+                    .child(t!(
+                        "over {turns} and {tokens} tokens {sentence}.",
+                        turns = turns(sum.total.turns),
+                        tokens = fmt_tokens(sum.total.tokens),
+                        sentence = sentence
                     )),
             )
             .when(!daily.is_empty(), |d| {
@@ -1124,7 +1135,7 @@ impl Render for UsageView {
                                         div()
                                             .text_size(z(12.))
                                             .whitespace_nowrap()
-                                            .child(format!("{} top", fmt_cost(top))),
+                                            .child(t!("{cost} top", cost = fmt_cost(top))),
                                     )
                                 }),
                         )
@@ -1183,7 +1194,7 @@ impl Render for UsageView {
                     div()
                         .text_size(z(13.))
                         .text_color(faint)
-                        .child(format!("No chat turns {sentence}.")),
+                        .child(t!("No chat turns {sentence}.", sentence = sentence)),
                 )
             })
             .when(!projects.is_empty(), |d| {
@@ -1240,13 +1251,13 @@ impl Render for UsageView {
                                     .text_size(z(crate::tokens::TEXT_PAGE))
                                     .line_height(relative(1.3))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("Usage"),
+                                    .child(t!("Usage")),
                             )
                             .child(
                                 div()
                                     .id("u-range")
                                     .role(Role::RadioGroup)
-                                    .aria_label("Range")
+                                    .aria_label(t!("Range"))
                                     .p(z(2.))
                                     .flex()
                                     .gap(z(2.))
@@ -1263,7 +1274,7 @@ impl Render for UsageView {
                             .text_size(z(12.))
                             .line_height(relative(1.5))
                             .text_color(faint)
-                            .child("Limits are what each CLI reported after its last turn. Cost comes only from claude, at API prices (on Pro or Max you pay your plan, not this); Codex and Antigravity report tokens, so their cost shows as –. Turns are kept per day, so 24h is today. Turns recorded before models were kept show as “Not recorded”. Terminal panes are not measured."),
+                            .child(t!("Limits are what each CLI reported after its last turn. Cost comes only from claude, at API prices (on Pro or Max you pay your plan, not this); Codex and Antigravity report tokens, so their cost shows as –. Turns are kept per day, so 24h is today. Turns recorded before models were kept show as “Not recorded”. Terminal panes are not measured.")),
                     ),
             )
     }

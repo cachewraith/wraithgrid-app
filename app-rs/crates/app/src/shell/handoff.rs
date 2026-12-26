@@ -9,6 +9,7 @@ use wraithgrid_chat::ItemLevel;
 use wraithgrid_core::config::{ArchivedChat, Pane};
 use wraithgrid_core::ids::new_id;
 use wraithgrid_core::types::{PaneView, HISTORY_MAX};
+use wraithgrid_i18n::t;
 
 use super::Shell;
 
@@ -51,16 +52,20 @@ impl Shell {
         };
         let from = pane.account_id.as_deref().and_then(|id| c.account(id));
         let (Some(from), Some(to)) = (from, c.account(to_id)) else {
-            return self.chat_notice(pane_id, "That account is gone.", cx);
+            return self.chat_notice(pane_id, t!("That account is gone."), cx);
         };
         if !to.signed_in {
-            return self.chat_notice(pane_id, &format!("{} is not signed in yet.", to.name), cx);
+            return self.chat_notice(
+                pane_id,
+                &t!("{name} is not signed in yet.", name = to.name),
+                cx,
+            );
         }
         let chat = self.chats.get(pane_id);
         if chat.as_ref().is_some_and(|v| v.read(cx).is_busy()) {
             return self.chat_notice(
                 pane_id,
-                "Wait for the answer to finish, or stop it first.",
+                t!("Wait for the answer to finish, or stop it first."),
                 cx,
             );
         }
@@ -126,11 +131,11 @@ impl Shell {
         if self.zoomed.as_deref() == Some(pane_id) {
             self.zoomed = Some(id.clone());
         }
-        let divider = format!(
-            "continued in {} as {} · {}",
-            to.cli.spec().provider_label,
-            to.name,
-            super::chrono_like_time()
+        let divider = t!(
+            "continued in {provider_label} as {name} · {chrono_like_time}",
+            provider_label = to.cli.spec().provider_label,
+            name = to.name,
+            chrono_like_time = super::chrono_like_time()
         );
         let (from_cli, to_cli) = (from.cli.as_str(), to.cli.as_str());
         let view = self.chat(&next, window, cx);

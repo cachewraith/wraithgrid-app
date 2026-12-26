@@ -3,30 +3,33 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use wraithgrid_i18n::t;
 
 use crate::place;
 
 /// Why `name` can't name a file or folder here; `windows` has more rules.
 pub fn name_problem(name: &str, windows: bool) -> Option<&'static str> {
     if name.trim().is_empty() {
-        return Some("Type a name.");
+        return Some(t!("Type a name."));
     }
     if name.contains('/') || name.contains('\0') || (windows && name.contains('\\')) {
-        return Some("A name can\u{2019}t have a slash in it.");
+        return Some(t!("A name can\u{2019}t have a slash in it."));
     }
     if matches!(name, "." | "..") || name.eq_ignore_ascii_case(".git") {
-        return Some("That name is taken.");
+        return Some(t!("That name is taken."));
     }
     if name.len() > 255 {
-        return Some("That name is too long.");
+        return Some(t!("That name is too long."));
     }
     if windows {
         if name.contains(['<', '>', ':', '"', '|', '?', '*']) || name.chars().any(char::is_control)
         {
-            return Some("Windows doesn\u{2019}t allow < > : \" | ? * in a name.");
+            return Some(t!("Windows doesn’t allow <>:\"|?* in a name."));
         }
         if name.ends_with(['.', ' ']) {
-            return Some("On Windows a name can\u{2019}t end with a dot or a space.");
+            return Some(t!(
+                "On Windows a name can\u{2019}t end with a dot or a space."
+            ));
         }
         let stem = name.split('.').next().unwrap_or(name).to_ascii_uppercase();
         let numbered = |p: &str| {
@@ -37,7 +40,7 @@ pub fn name_problem(name: &str, windows: bool) -> Option<&'static str> {
             || numbered("COM")
             || numbered("LPT")
         {
-            return Some("Windows keeps that name for itself.");
+            return Some(t!("Windows keeps that name for itself."));
         }
     }
     None
@@ -45,13 +48,13 @@ pub fn name_problem(name: &str, windows: bool) -> Option<&'static str> {
 
 /// The folder `rel` as it really is, still inside the project.
 fn folder(root: &Path, rel: &str) -> Result<PathBuf, String> {
-    let dir = place::join(root, rel).ok_or("That is not in this project.")?;
-    let real = place::real(root, &dir).map_err(|_| "That folder is not there any more.")?;
+    let dir = place::join(root, rel).ok_or(t!("That is not in this project."))?;
+    let real = place::real(root, &dir).map_err(|_| t!("That folder is not there any more."))?;
     if real.outside {
-        return Err("That folder is a link out of this project.".into());
+        return Err(t!("That folder is a link out of this project.").into());
     }
     if !real.path.is_dir() {
-        return Err("That is not a folder.".into());
+        return Err(t!("That is not a folder.").into());
     }
     Ok(real.path)
 }
@@ -59,10 +62,10 @@ fn folder(root: &Path, rel: &str) -> Result<PathBuf, String> {
 /// Where the entry `rel` itself is (a link: the link, not what it leads to).
 fn entry(root: &Path, rel: &str) -> Result<PathBuf, String> {
     if rel.is_empty() {
-        return Err("That is the project\u{2019}s own folder.".into());
+        return Err(t!("That is the project\u{2019}s own folder.").into());
     }
     let path = folder(root, place::parent(rel))?.join(place::name(rel));
-    fs::symlink_metadata(&path).map_err(|_| "This is not there any more.")?;
+    fs::symlink_metadata(&path).map_err(|_| t!("This is not there any more."))?;
     Ok(path)
 }
 
@@ -82,8 +85,8 @@ pub fn create(root: &Path, dir: &str, name: &str, as_dir: bool) -> Result<String
             .map(drop)
     };
     made.map_err(|e| match e.kind() {
-        std::io::ErrorKind::AlreadyExists => format!("{name} is there already."),
-        _ => format!("Could not make {name}: {e}"),
+        std::io::ErrorKind::AlreadyExists => t!("{name} is there already.", name = name),
+        _ => t!("Could not make {name}: {e}", name = name, e = e),
     })?;
     Ok(place::child(dir, name))
 }
@@ -102,9 +105,9 @@ pub fn rename(root: &Path, rel: &str, name: &str) -> Result<String, String> {
     let old = place::name(rel);
     let only_case = old != name && old.to_lowercase() == name.to_lowercase() && same(&from, &to);
     if !only_case && fs::symlink_metadata(&to).is_ok() {
-        return Err(format!("{name} is there already."));
+        return Err(t!("{name} is there already.", name = name));
     }
-    fs::rename(&from, &to).map_err(|e| format!("Could not rename {old}: {e}"))?;
+    fs::rename(&from, &to).map_err(|e| t!("Could not rename {old}: {e}", old = old, e = e))?;
     Ok(place::child(place::parent(rel), name))
 }
 
@@ -120,7 +123,13 @@ pub fn trash(
     bin: &dyn Fn(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
     let path = entry(root, rel)?;
-    bin(&path).map_err(|e| format!("Could not move {} to the trash: {e}", place::name(rel)))
+    bin(&path).map_err(|e| {
+        t!(
+            "Could not move {name} to the trash: {e}",
+            name = place::name(rel),
+            e = e
+        )
+    })
 }
 
 pub fn system_trash(path: &Path) -> Result<(), String> {

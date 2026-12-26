@@ -6,6 +6,7 @@
 
 use crate::tokens::cpx;
 use std::path::PathBuf;
+use wraithgrid_i18n::{t, tn};
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
@@ -98,7 +99,7 @@ fn choices(b: &GitBranches, query: &str, mode: PickerMode) -> Vec<Choice> {
         .chain(b.remote.iter().map(|r| Choice {
             kind: Kind::Remote,
             name: r.name.clone(),
-            sub: format!("remote · {}", r.when),
+            sub: t!("remote · {when}", when = r.when),
             current: false,
         }))
         .filter(|c| hit(&c.name))
@@ -107,7 +108,7 @@ fn choices(b: &GitBranches, query: &str, mode: PickerMode) -> Vec<Choice> {
         all.push(Choice {
             kind: Kind::Create,
             name: q.to_string(),
-            sub: format!("new, from {}", current.unwrap_or("HEAD")),
+            sub: t!("new, from {current}", current = current.unwrap_or("HEAD")),
             current: false,
         });
     }
@@ -126,8 +127,8 @@ impl BranchPicker {
     ) -> Self {
         let query = cx.new(|cx| {
             InputState::new(window, cx).placeholder(match mode {
-                PickerMode::Open => "Branch to open in a new pane…",
-                PickerMode::Switch => "Find or create a branch…",
+                PickerMode::Open => t!("Branch to open in a new pane…"),
+                PickerMode::Switch => t!("Find or create a branch…"),
             })
         });
         let sub = cx.subscribe_in(
@@ -324,7 +325,11 @@ impl Render for BranchPicker {
                         .child(if o.kind == Kind::Create {
                             format!(
                                 "{} {}",
-                                if open { "New branch" } else { "Create branch" },
+                                if open {
+                                    t!("New branch")
+                                } else {
+                                    t!("Create branch")
+                                },
                                 o.name
                             )
                         } else {
@@ -341,20 +346,16 @@ impl Render for BranchPicker {
                 .on_click(cx.listener(move |this, _, _, cx| this.pick(pick.clone(), cx)))
         });
         let sharing = self.sharing;
-        let s = if sharing == 1 { "" } else { "s" };
         let hint = if open {
-            Some(format!(
-                "Opens in a new pane with its own folder (a git worktree); this one stays on {}.",
-                self.branches
+            Some(t!("Opens in a new pane with its own folder (a git worktree); this one stays on {current}.", current = self.branches
                     .as_ref()
                     .and_then(|b| b.current.clone())
-                    .unwrap_or_else(|| "its branch".into())
-            ))
+                    .unwrap_or_else(|| t!("its branch").into())))
         } else if self.confirm.is_none() && (sharing > 0 || self.running) {
             Some(
                 [
-                    (sharing > 0).then(|| format!("{sharing} other pane{s} on this folder: you can open the branch in a new pane instead.")),
-                    self.running.then(|| "This pane’s agent is working: its files change under it.".to_string()),
+                    (sharing > 0).then(|| tn!(sharing, "{n} other pane on this folder: you can open the branch in a new pane instead.", "{n} other panes on this folder: you can open the branch in a new pane instead.")),
+                    self.running.then(|| t!("This pane’s agent is working: its files change under it.").to_string()),
                 ]
                 .into_iter()
                 .flatten()
@@ -401,7 +402,11 @@ impl Render for BranchPicker {
                         cx.stop_propagation();
                     }
                     "down" | "up" if count > 0 && this.confirm.is_none() => {
-                        let step = if e.keystroke.key == "down" { 1 } else { count - 1 };
+                        let step = if e.keystroke.key == "down" {
+                            1
+                        } else {
+                            count - 1
+                        };
                         this.selected = (this.selected + step) % count;
                         cx.notify();
                         cx.stop_propagation();
@@ -424,16 +429,14 @@ impl Render for BranchPicker {
                     .flex_col()
                     .overflow_y_scroll()
                     .when(self.branches.is_none() && self.error.is_none(), |d| {
-                        d.child(note("Reading branches…".into()))
+                        d.child(note(t!("Reading branches…").into()))
                     })
                     .when(self.branches.is_some() && count == 0, |d| {
-                        d.child(note("No branch matches.".into()))
+                        d.child(note(t!("No branch matches.").into()))
                     })
                     .children(rows),
             )
             .when_some(self.confirm.clone(), |d, c| {
-                let them = if sharing == 1 { "it" } else { "them" };
-                let uses = if sharing == 1 { "uses" } else { "use" };
                 let (all, new) = (c.clone(), c.clone());
                 d.child(
                     // `.bp-ask`: a bordered note on `--bg2`, 12px.
@@ -450,9 +453,11 @@ impl Render for BranchPicker {
                         .border_color(theme.input)
                         .bg(theme.background)
                         .text_size(cpx(12.))
-                        .child(format!(
-                            "{sharing} other pane{s} {uses} this folder. Switching to {} moves {them} too.",
-                            c.name
+                        .child(tn!(
+                            sharing,
+                            "{n} other pane uses this folder. Switching to {name} moves it too.",
+                            "{n} other panes use this folder. Switching to {name} moves them too.",
+                            name = c.name
                         ))
                         .child(
                             div()
@@ -460,23 +465,40 @@ impl Render for BranchPicker {
                                 .justify_end()
                                 .gap(cpx(6.))
                                 .child(
-                                    button("branch-all", format!("Switch all {}", sharing + 1), false)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                    button(
+                                        "branch-all",
+                                        t!("Switch all {sharing}", sharing = sharing + 1),
+                                        false,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
                                             this.act(all.clone(), PickerMode::Switch, cx)
-                                        })),
+                                        },
+                                    )),
                                 )
                                 .child(
-                                    button("branch-new-pane", "Open in a new pane".into(), true)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                    button(
+                                        "branch-new-pane",
+                                        t!("Open in a new pane").into(),
+                                        true,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
                                             this.act(new.clone(), PickerMode::Open, cx)
-                                        })),
+                                        },
+                                    )),
                                 ),
                         ),
                 )
             })
             .when(self.busy, |d| {
                 d.child(note(
-                    if open { "Creating worktree…" } else { "Working…" }.into(),
+                    if open {
+                        t!("Creating worktree…")
+                    } else {
+                        t!("Working…")
+                    }
+                    .into(),
                 ))
             })
             .when_some(self.error.clone(), |d, e| {

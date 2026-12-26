@@ -684,6 +684,15 @@ pub fn hover_ink(key: impl Into<SharedString>, rest: Hsla, lit: Hsla) -> Hsla {
     mix(rest, lit, if on { t } else { 1. - t })
 }
 
+/// The element [`hover_fill`] draws under `key` went away with the pointer on it: nothing tells
+/// it that the pointer left.
+pub fn hover_gone(key: impl Into<SharedString>) {
+    let key = key.into();
+    if fill_progress(&key, None).0 {
+        fill_progress(&key, Some(false));
+    }
+}
+
 /// Whether the pointer is on the element [`hover_fill`] draws under `key`: for what its layout
 /// needs, as `group_hover` only changes how it paints.
 pub fn hovered(key: impl Into<SharedString>) -> bool {

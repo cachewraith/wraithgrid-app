@@ -6,6 +6,7 @@
 
 use serde::Serialize;
 use serde_json::Value;
+use wraithgrid_i18n::t;
 
 use crate::config::is_id;
 use crate::platform::shell_kind;
@@ -46,15 +47,16 @@ impl SavedItem {
         let name = self.name.trim();
         let text = self.text.trim();
         if name.is_empty() {
-            return Err("Give it a name.".into());
+            return Err(t!("Give it a name.").into());
         }
         if name.chars().count() > NAME_MAX || name.contains(char::is_control) {
-            return Err(format!(
-                "A name is one line of up to {NAME_MAX} characters."
+            return Err(t!(
+                "A name is one line of up to {max} characters.",
+                max = NAME_MAX
             ));
         }
         if text.is_empty() {
-            return Err("There is no text yet.".into());
+            return Err(t!("There is no text yet.").into());
         }
         let max = match self.kind {
             SavedKind::Prompt => PROMPT_MAX,
@@ -62,7 +64,11 @@ impl SavedItem {
         };
         let n = text.chars().count();
         if n > max {
-            return Err(format!("Too long: {n} characters of up to {max}."));
+            return Err(t!(
+                "Too long: {n} characters of up to {max}.",
+                n = n,
+                max = max
+            ));
         }
         Ok(SavedItem {
             name: name.into(),
@@ -130,9 +136,10 @@ pub fn upsert(list: &mut Vec<SavedItem>, item: SavedItem) -> bool {
 pub fn merge(mut here: Vec<SavedItem>, imported: Vec<SavedItem>) -> Result<Vec<SavedItem>, String> {
     for item in imported {
         if !upsert(&mut here, item) {
-            return Err(format!(
-                "There is room for {SAVED_MAX} saved prompts and commands, and that file brings \
-                 too many. Delete some first."
+            return Err(t!(
+                "There is room for {max} saved prompts and commands, and that file brings \
+                 too many. Delete some first.",
+                max = SAVED_MAX
             ));
         }
     }
@@ -237,6 +244,11 @@ pub fn fill_prompt(text: &str, value: &dyn Fn(&str) -> Option<String>) -> String
         .collect()
 }
 
+/// A placeholder as it is written: `{{name}}`.
+fn place(name: &str) -> String {
+    format!("{{{{{name}}}}}")
+}
+
 // ---- Commands ------------------------------------------------------------------------------
 
 /// How a terminal's shell quotes.
@@ -305,12 +317,14 @@ fn quote(name: &str, v: &str, shell: ShellKind) -> Result<String, String> {
             // Refused for both, as either may read a terminal opened before the shell was
             // changed in Settings.
             if let Some(c) = v.chars().find(|c| "\"%&|<>^!$`".contains(*c)) {
-                return Err(format!(
-                    "{{{{{name}}}}} has {c} in it, which can't be typed safely into this shell."
+                return Err(t!(
+                    "{name} has {c} in it, which can't be typed safely into this shell.",
+                    name = place(name),
+                    c = c
                 ));
             }
             if v.ends_with('\\') {
-                return Err(format!("{{{{{name}}}}} can't end in \\ here."));
+                return Err(t!("{name} can't end in \\ here.", name = place(name)));
             }
             if shell == ShellKind::Cmd {
                 return Ok(format!("\"{v}\""));
@@ -326,8 +340,9 @@ fn quote(name: &str, v: &str, shell: ShellKind) -> Result<String, String> {
             out.push('\'');
             Ok(out)
         }
-        ShellKind::Other => Err(format!(
-            "{{{{{name}}}}} needs quotes, and Wraithgrid doesn't know how this shell writes them."
+        ShellKind::Other => Err(t!(
+            "{name} needs quotes, and Wraithgrid doesn't know how this shell writes them.",
+            name = place(name)
         )),
     }
 }
@@ -378,18 +393,18 @@ pub fn command_input(
         let name = match part {
             Part::Text(t) => {
                 if t.contains(|c: char| c.is_control() && c != '\n') {
-                    return Err(
+                    return Err(t!(
                         "It has a tab or a control character, which a terminal would \
                                 act on. Edit it first."
-                            .into(),
-                    );
+                    )
+                    .into());
                 }
                 if !run && t.contains('\n') {
-                    return Err(
+                    return Err(t!(
                         "It has several lines, and a terminal runs each one. Make it one \
                                 line, or set it to run at once."
-                            .into(),
-                    );
+                    )
+                    .into());
                 }
                 out.push_str(t);
                 before.push_str(t);
@@ -397,10 +412,11 @@ pub fn command_input(
             }
             Part::Hole(name) => name,
         };
-        let v = value(name).ok_or_else(|| format!("{{{{{name}}}}} has no value yet."))?;
+        let v = value(name).ok_or_else(|| t!("{name} has no value yet.", name = place(name)))?;
         if v.contains(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
-            return Err(format!(
-                "{{{{{name}}}}} must be one line without tabs: a terminal acts on them."
+            return Err(t!(
+                "{name} must be one line without tabs: a terminal acts on them.",
+                name = place(name)
             ));
         }
         if needs_no_quotes(&v, shell) {

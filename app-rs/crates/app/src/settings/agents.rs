@@ -6,6 +6,7 @@ use crate::tokens::cpx;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use wraithgrid_i18n::t;
 
 use super::{
     chip, chips, error_text, hint, hint_owned, row, set_row, small_button, z, Field, SettingsEvent,
@@ -119,7 +120,7 @@ impl SettingsView {
         let theme = cx.theme().clone();
         let home = home_dir().to_string_lossy().into_owned();
         let status: AnyElement = match &self.claude {
-            None => hint("Checking…", cx).into_any_element(),
+            None => hint(t!("Checking…"), cx).into_any_element(),
             Some(c) if c.error.is_none() => {
                 let path = c
                     .path
@@ -135,7 +136,7 @@ impl SettingsView {
                     .text_size(rems(0.8125))
                     .children(crate::icons::named("Check", cpx(14.), theme.success))
                     .child(if c.overridden {
-                        "Override:"
+                        t!("Override:")
                     } else {
                         "Auto-detected:"
                     })
@@ -170,15 +171,15 @@ impl SettingsView {
                                     .child(contract_home(&p.to_string_lossy(), &home)),
                             )
                             .child(error),
-                        None => div().child(format!("{error}. Set its path below.")),
+                        None => div().child(t!("{e}. Set its path below.", e = error)),
                     })
                     .into_any_element()
             }
         };
         let has_override = !self.input(Field::ClaudePath).read(cx).value().is_empty();
         row(
-            "claude binary",
-            "Found on your PATH. Override it if you keep several versions.",
+            t!("claude binary"),
+            t!("Found on your PATH. Override it if you keep several versions."),
             cx,
         )
         .child(div().id("claude-status").role(Role::Status).child(status))
@@ -189,7 +190,7 @@ impl SettingsView {
                 .gap_2()
                 .child(self.field_row(Field::ClaudePath, Some(false), cx).flex_1())
                 .child(
-                    small_button("claude-reset", "Reset", has_override, cx).when(
+                    small_button("claude-reset", t!("Reset"), has_override, cx).when(
                         has_override,
                         |d| {
                             d.on_click(cx.listener(|this, _, window, cx| {
@@ -204,8 +205,8 @@ impl SettingsView {
 
     pub(super) fn cli_paths_row(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let mut paths = row(
-            "Other agent CLIs",
-            "Found on your PATH. Set a path to use a binary that is not on it.",
+            t!("Other agent CLIs"),
+            t!("Found on your PATH. Set a path to use a binary that is not on it."),
             cx,
         );
         // `.cli-paths`: 6 apart; `.cli-path`: a 110px column of the binary in mono 12px `--mu`,
@@ -253,10 +254,10 @@ impl SettingsView {
                     &text,
                     cfg!(windows),
                 ) {
-                    Err(e) => Some(format!("{e} Nothing is added.")),
-                    Ok((_, dropped)) if !dropped.is_empty() => Some(format!(
-                        "Left out (Wraithgrid sets them): {}",
-                        dropped.join(" ")
+                    Err(e) => Some(t!("{e} Nothing is added.", e = e)),
+                    Ok((_, dropped)) if !dropped.is_empty() => Some(t!(
+                        "Left out (Wraithgrid sets them): {dropped}",
+                        dropped = dropped.join(" ")
                     )),
                     Ok(_) => None,
                 };
@@ -289,8 +290,8 @@ impl SettingsView {
             })
             .collect();
         set_row(
-            "Extra arguments for chats",
-            Some("Added after Wraithgrid's own when a chat starts, split like a shell line but never run through one.".into()),
+            t!("Extra arguments for chats"),
+            Some(t!("Added after Wraithgrid's own when a chat starts, split like a shell line but never run through one.").into()),
             false,
             true,
             div().w_full().flex().flex_col().gap(z(6.)).children(lines),
@@ -322,38 +323,38 @@ impl SettingsView {
             let res = &r.result;
             let what = match res.outcome {
                 LinkOutcome::AlreadyLinked => continue,
-                LinkOutcome::Failed => format!(
-                    "could not link {} ({})",
-                    res.item,
-                    res.error.as_deref().unwrap_or("")
+                LinkOutcome::Failed => t!(
+                    "could not link {item} ({error})",
+                    item = res.item,
+                    error = res.error.as_deref().unwrap_or("")
                 ),
                 LinkOutcome::Linked => match &res.backup {
-                    Some(b) => format!(
-                        "linked {}, kept the old one as {}",
-                        res.item,
-                        contract_home(&b.to_string_lossy(), &home)
+                    Some(b) => t!(
+                        "linked {item}, kept the old one as {home}",
+                        item = res.item,
+                        home = contract_home(&b.to_string_lossy(), &home)
                     ),
-                    None => format!("linked {}", res.item),
+                    None => t!("linked {item}", item = res.item),
                 },
-                LinkOutcome::Restored => format!("restored its own {}", res.item),
-                LinkOutcome::Unlinked => format!("unlinked {}", res.item),
+                LinkOutcome::Restored => t!("restored its own {item}", item = res.item),
+                LinkOutcome::Unlinked => t!("unlinked {item}", item = res.item),
             };
             match lines.iter_mut().find(|(a, _)| *a == r.account) {
                 Some((_, whats)) => whats.push(what),
                 None => lines.push((r.account.clone(), vec![what])),
             }
         }
-        let a = shared_chip(SharedMode::Overall, "Overall (one per provider)", cx);
-        let b = shared_chip(SharedMode::PerAccount, "Each account its own", cx);
+        let a = shared_chip(SharedMode::Overall, t!("Overall (one per provider)"), cx);
+        let b = shared_chip(SharedMode::PerAccount, t!("Each account its own"), cx);
         row(
-            "Shared instructions and skills",
-            "Overall gives each provider one brain: all claude accounts share one CLAUDE.md and skills, all codex accounts one AGENTS.md and skills, and so on. Logins and history always stay separate.",
+            t!("Shared instructions and skills"),
+            t!("Overall gives each provider one brain: all claude accounts share one CLAUDE.md and skills, all codex accounts one AGENTS.md and skills, and so on. Logins and history always stay separate."),
             cx,
         )
         .child(chips(vec![a, b]))
-        .when(busy, |d| d.child(hint("Updating the accounts…", cx)))
+        .when(busy, |d| d.child(hint(t!("Updating the accounts…"), cx)))
         .child(hint(
-            "Kept in ~/.wraithgrid/shared/<provider>, first copied from that provider's own home (~/.claude, ~/.codex…), which is left as it is. claude: CLAUDE.md, settings, skills, plugins, agents, commands. codex: AGENTS.md, skills, prompts. Files an account already had are kept as backups.",
+            t!("Kept in ~/.wraithgrid/shared/<provider>, first copied from that provider's own home (~/.claude, ~/.codex…), which is left as it is. claude: CLAUDE.md, settings, skills, plugins, agents, commands. codex: AGENTS.md, skills, prompts. Files an account already had are kept as backups."),
             cx,
         ))
         .when_some(self.shared_error.clone(), |d, e| d.child(error_text(e, cx)))
@@ -384,14 +385,14 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(hint("Running claude panes read these files at start.", cx))
+                    .child(hint(t!("Running claude panes read these files at start."), cx))
                     .child(
-                        small_button("shared-restart", "Restart claude panes", true, cx).on_click(
+                        small_button("shared-restart", t!("Restart claude panes"), true, cx).on_click(
                             cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::RestartClaudePanes)),
                         ),
                     )
                     .when_some(self.restarted, |d, n| {
-                        d.child(hint_owned(format!("Restarted {n}."), cx))
+                        d.child(hint_owned(t!("Restarted {n}.", n = n), cx))
                     }),
             )
         })
@@ -469,11 +470,11 @@ impl SettingsView {
         };
         let mut options: Vec<AnyElement> = vec![option(
             "shell-auto".into(),
-            "Automatic".into(),
+            t!("Automatic").into(),
             if cfg!(windows) {
-                "PowerShell 7, Windows PowerShell, then cmd".into()
+                t!("PowerShell 7, Windows PowerShell, then cmd").into()
             } else {
-                "Your login shell ($SHELL)".into()
+                t!("Your login shell ($SHELL)").into()
             },
             mode == Mode::Auto,
         )
@@ -499,8 +500,8 @@ impl SettingsView {
         options.push(
             option(
                 "shell-custom".into(),
-                "Custom…".into(),
-                "Any shell: a path or a name on PATH".into(),
+                t!("Custom…").into(),
+                t!("Any shell: a path or a name on PATH").into(),
                 mode == Mode::Custom,
             )
             .on_click(cx.listener(|this, _, _, cx| {
@@ -510,17 +511,17 @@ impl SettingsView {
             .into_any_element(),
         );
         row(
-            "Shell for plain panes",
-            "What Open a plain shell runs. claude panes don't use it: claude starts directly and gets a clean terminal environment whichever shell you use.",
+            t!("Shell for plain panes"),
+            t!("What Open a plain shell runs. claude panes don't use it: claude starts directly and gets a clean terminal environment whichever shell you use."),
             cx,
         )
         .child(div().flex().flex_col().gap(z(4.)).children(options))
-        .when(self.shells.is_none(), |d| d.child(hint("Looking for installed shells…", cx)))
+        .when(self.shells.is_none(), |d| d.child(hint(t!("Looking for installed shells…"), cx)))
         .when(mode == Mode::Custom, |d| {
             d.child(self.field_row(Field::ShellPath, Some(false), cx))
                 .child(self.field_row(Field::ShellArgs, None, cx))
         })
-        .child(hint("Applies to shell panes started from now on.", cx))
+        .child(hint(t!("Applies to shell panes started from now on."), cx))
         .into_any_element()
     }
 }

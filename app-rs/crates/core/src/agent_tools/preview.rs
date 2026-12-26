@@ -4,6 +4,7 @@
 
 use std::net::{IpAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use serde_json::{json, Value};
 
@@ -496,17 +497,17 @@ pub fn command(action: &Action, next: u64, color: &str) -> Option<Value> {
 /// What the pane says while it happens.
 pub fn doing(action: &Action) -> String {
     match action {
-        Action::Open(Some(u)) => format!("Opening {}", cut(u, 200)),
-        Action::Open(None) => "Opening the project's page".into(),
-        Action::Read { .. } => "Reading the page".into(),
-        Action::Click(r) => format!("Clicking {r}"),
-        Action::Fill { at, .. } => format!("Filling {at}"),
-        Action::Press(k) => format!("Pressing {}", k.label()),
-        Action::Scroll(_) => "Scrolling".into(),
-        Action::Wait { text: Some(t), .. } => format!("Waiting for “{}”", cut(t, 60)),
-        Action::Wait { seconds, .. } => format!("Waiting {seconds} s"),
-        Action::Screenshot => "Taking a screenshot".into(),
-        Action::Problems => "Reading the page's errors".into(),
+        Action::Open(Some(u)) => t!("Opening {u}", u = cut(u, 200)),
+        Action::Open(None) => t!("Opening the project's page").into(),
+        Action::Read { .. } => t!("Reading the page").into(),
+        Action::Click(r) => t!("Clicking {r}", r = r),
+        Action::Fill { at, .. } => t!("Filling {at}", at = at),
+        Action::Press(k) => t!("Pressing {label}", label = k.label()),
+        Action::Scroll(_) => t!("Scrolling").into(),
+        Action::Wait { text: Some(t), .. } => t!("Waiting for “{text}”", text = cut(t, 60)),
+        Action::Wait { seconds, .. } => t!("Waiting {seconds} s", seconds = seconds),
+        Action::Screenshot => t!("Taking a screenshot").into(),
+        Action::Problems => t!("Reading the page's errors").into(),
     }
 }
 

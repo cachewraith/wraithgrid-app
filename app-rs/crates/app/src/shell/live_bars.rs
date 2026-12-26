@@ -8,6 +8,7 @@
 
 use crate::tokens::cpx;
 use std::path::PathBuf;
+use wraithgrid_i18n::t;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -241,18 +242,21 @@ impl Shell {
                 .px(z(10.))
                 .text_size(z(12.))
                 .tab_ring(p.acct)
-                .a11y_button("What’s new")
-                .child("What’s new")
+                .a11y_button(t!("What’s new"))
+                .child(t!("What’s new"))
                 .on_click(cx.listener(|this, _, window, cx| this.show_updates(window, cx)))
                 .into_any_element(),
         );
         Some(live_row(
             Row {
                 id: "live-unsupported",
-                label: "This version is no longer supported",
+                label: t!("This version is no longer supported"),
                 key: format!("unsup-{target}"),
                 warn: true,
-                title: format!("This version is no longer supported. Update to {target}"),
+                title: t!(
+                    "This version is no longer supported. Update to {target}",
+                    target = target
+                ),
                 detail: line.filter(|_| !narrow),
             },
             buttons,
@@ -276,8 +280,8 @@ impl Shell {
         if let Some(url) = a.url.clone() {
             buttons.push(
                 sm(ui_btn("ann-open", BtnKind::Plain, &p))
-                    .a11y_button("Open")
-                    .child("Open")
+                    .a11y_button(t!("Open"))
+                    .child(t!("Open"))
                     .on_click(move |_, _, cx| cx.open_url(&url))
                     .into_any_element(),
             );
@@ -285,15 +289,15 @@ impl Shell {
         let id = a.id.clone();
         buttons.push(
             sm(ui_btn("ann-dismiss", BtnKind::Ghost, &p))
-                .a11y_button("Dismiss")
-                .child("Dismiss")
+                .a11y_button(t!("Dismiss"))
+                .child(t!("Dismiss"))
                 .on_click(cx.listener(move |this, _, _, cx| this.dismiss_announcement(&id, cx)))
                 .into_any_element(),
         );
         Some(live_row(
             Row {
                 id: "live-announcement",
-                label: "Announcement",
+                label: t!("Announcement"),
                 key: format!("ann-{}", a.id),
                 warn: false,
                 title,
@@ -381,7 +385,7 @@ impl Shell {
                         .child(
                             div()
                                 .id(SharedString::from(format!("live-note-x-{id}")))
-                                .a11y_button("Dismiss")
+                                .a11y_button(t!("Dismiss"))
                                 .tab_ring(p.acct)
                                 .flex_none()
                                 .size(z(24.))
@@ -395,7 +399,7 @@ impl Shell {
                                 .child(crate::motion::glow(None, p.hover, crate::tokens::r2()))
                                 .hover(|d| d.text_color(p.tx))
                                 .tooltip(|window, cx| {
-                                    crate::tooltip::tip("Dismiss").build(window, cx)
+                                    crate::tooltip::tip(t!("Dismiss")).build(window, cx)
                                 })
                                 .child("×")
                                 .on_click(cx.listener({
@@ -418,7 +422,7 @@ impl Shell {
                     d.child(
                         div()
                             .id(SharedString::from(format!("live-note-open-{id}")))
-                            .a11y_button("Open")
+                            .a11y_button(t!("Open"))
                             .tab_ring(p.acct)
                             .self_start()
                             .mt(cpx(2.))
@@ -426,7 +430,7 @@ impl Shell {
                             .text_color(p.acct)
                             .underline()
                             .cursor_pointer()
-                            .child("Open")
+                            .child(t!("Open"))
                             .on_click(move |_, _, cx| cx.open_url(&url)),
                     )
                 });
@@ -442,7 +446,7 @@ impl Shell {
         let card = div()
             .id("live-notes")
             .role(Role::Status)
-            .aria_label("Notes from Wraithgrid")
+            .aria_label(t!("Notes from Wraithgrid"))
             .occlude()
             .w(px(w))
             .flex()

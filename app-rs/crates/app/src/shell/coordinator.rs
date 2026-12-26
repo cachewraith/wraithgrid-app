@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use gpui_kit::*;
 use serde_json::Value;
@@ -160,7 +161,7 @@ impl Eyes for Look<'_> {
     fn chat(&self, id: &str) -> Option<Now> {
         let (_, pane) = find(self.shell.config(), id)?;
         if pane.view != PaneView::Chat || self.shell.as_terminal.contains(&pane.id) {
-            return Some(Now::Failed("It was opened as a terminal".into()));
+            return Some(Now::Failed(t!("It was opened as a terminal").into()));
         }
         let Some(view) = self.shell.chats.get(&pane.id) else {
             return Some(Now::Asleep);
@@ -168,9 +169,10 @@ impl Eyes for Look<'_> {
         let now = view.read(self.cx).team_now();
         // Asked after a turn that went well, it is about the next one.
         match (&now, self.shell.asks_to_switch(&pane.id)) {
-            (Now::Failed(_), Some(why)) => {
-                Some(Now::NeedsYou(format!("{why}: which account goes on?")))
-            }
+            (Now::Failed(_), Some(why)) => Some(Now::NeedsYou(t!(
+                "{why}: which account goes on?",
+                why = why
+            ))),
             _ => Some(now),
         }
     }
@@ -187,21 +189,22 @@ impl Eyes for Look<'_> {
             .account_of(agent, chat)
             .and_then(|id| self.shell.config().account(&id));
         let Some(account) = account else {
-            return Some("Its account is gone".into());
+            return Some(t!("Its account is gone").into());
         };
         if !account.signed_in {
-            return Some(format!("{} is not signed in", account.name));
+            return Some(t!("{name} is not signed in", name = account.name));
         }
         let peak = peak_use(
             self.shell.limits.get(&account.id).as_ref(),
             wraithgrid_usage::now_ms(),
         )?;
         (peak.pct >= stop_at).then(|| {
-            format!(
-                "{} is at {}% of its {} limit; the team stops at {stop_at}%",
-                account.name,
-                peak.pct,
-                peak.window.label()
+            t!(
+                "{name} is at {pct}% of its {label} limit; the team stops at {stop_at}%",
+                name = account.name,
+                pct = peak.pct,
+                label = peak.window.label(),
+                stop_at = stop_at
             )
         })
     }
@@ -336,7 +339,7 @@ impl Shell {
                 role: agent.role.clone(),
                 lead,
                 cli: account.map_or("", |a| a.cli.as_str()).into(),
-                account: account.map_or("Account missing".into(), |a| a.name.clone()),
+                account: account.map_or(t!("Account missing").into(), |a| a.name.clone()),
                 usable,
                 peak: account
                     .and_then(|a| peak_use(self.limits.get(&a.id).as_ref(), now))
@@ -358,11 +361,15 @@ impl Shell {
             }
         }
         let problem = if ws.machine_id.is_some() {
-            Some("A coordinator works on this computer only.")
+            Some(t!("A coordinator works on this computer only."))
         } else if !rows[0].usable {
-            Some("The coordinator's account can't chat: check that it is signed in.")
+            Some(t!(
+                "The coordinator's account can't chat: check that it is signed in."
+            ))
         } else if workers.is_empty() {
-            Some("Add another agent: the coordinator needs someone to give tasks to.")
+            Some(t!(
+                "Add another agent: the coordinator needs someone to give tasks to."
+            ))
         } else {
             None
         };
@@ -425,7 +432,7 @@ impl Shell {
                         this.open_coordinator(&ws_id, goal, limits, &lead, workers, cwd, window, cx)
                     });
                     if let Err(e) = opened {
-                        this.show_toast("team", "The team did not start".into(), e, cx);
+                        this.show_toast("team", t!("The team did not start").into(), e, cx);
                     }
                 })
                 .await;
@@ -451,7 +458,7 @@ impl Shell {
             let dir = resolve_user_path(&base, &home);
             let git = GitCli::default();
             let tree = add_worktree(&git, &dir, &branch, &root, true, WorktreeFrom::New)
-                .map_err(|e| format!("No branch folder: {e}"))?;
+                .map_err(|e| t!("No branch folder: {e}", e = e))?;
             Ok(contract_home(
                 &tree.to_string_lossy(),
                 &home.to_string_lossy(),
@@ -472,7 +479,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         if self.teams.read().is_on(ws_id) {
-            return Err("It is running already.".into());
+            return Err(t!("It is running already.").into());
         }
         let key = Key::new()?;
         let id = self.open_team_chat(ws_id, lead, cwd, cx);
@@ -491,7 +498,7 @@ impl Shell {
         self.teams.write().boards.insert(ws_id.to_string(), board);
         let sent = match self.web_chat_view(&id, window, cx) {
             Some(view) => view.update(cx, |v, cx| v.cli_send(&brief, cx)),
-            None => Err("The coordinator's chat could not be opened.".into()),
+            None => Err(t!("The coordinator's chat could not be opened.").into()),
         };
         if let Err(e) = sent {
             self.end_team(ws_id, cx);
@@ -661,7 +668,7 @@ impl Shell {
     ) {
         let sent = match view {
             Some(v) => v.update(cx, |v, cx| v.cli_send(text, cx)).map(|_| ()),
-            None => Err("Its chat could not be opened".into()),
+            None => Err(t!("Its chat could not be opened").into()),
         };
         if let Some(b) = self.teams.write().boards.get_mut(ws) {
             match sent {
@@ -712,7 +719,7 @@ impl Shell {
                             s.send_task(&ws, &task, &id, view, &text, cx);
                         }
                         (made, _) => {
-                            let gone = || "Its agent was removed from the team".to_string();
+                            let gone = || t!("Its agent was removed from the team").to_string();
                             let why = made.as_ref().err().cloned().unwrap_or_else(gone);
                             if let Some(b) = s.teams.write().boards.get_mut(&ws) {
                                 b.unsent(&task, why);

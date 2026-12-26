@@ -6,6 +6,7 @@
 use crate::tokens::cpx;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use crate::switch::Switch;
 use futures::future::{select, Either};
@@ -374,7 +375,7 @@ impl Run {
             _ => {
                 let before = self.problem_count(cx)?;
                 let v = self.act(action, cx).await?;
-                let did = v["did"].as_str().unwrap_or("Done").to_string();
+                let did = v["did"].as_str().unwrap_or(t!("Done")).to_string();
                 let mut said = format!("{did}.");
                 if let Some(at) = v["at"].as_str() {
                     said.push_str(&format!(" {at}."));
@@ -678,7 +679,7 @@ impl PreviewView {
         };
         super::tool_btn(
             "pv-agent",
-            "Agent: let this project's agents use this page",
+            t!("Agent: let this project's agents use this page"),
             crate::icons::named("Sparkle", cpx(14.), color).unwrap_or_else(svg),
             true,
             cx,
@@ -698,7 +699,7 @@ impl PreviewView {
             .gap(cpx(12.))
             .text_size(cpx(12.))
             .text_color(cx.theme().muted_foreground)
-            .child("Agents in this project may use the page")
+            .child(t!("Agents in this project may use the page"))
             .child(
                 Switch::new("pv-agent-form")
                     .color(crate::theme::accent(cx))
@@ -722,13 +723,15 @@ impl PreviewView {
         let words: SharedString = match (&a.now, a.hold, last) {
             (Some(now), _, _) => format!("{now}…").into(),
             (_, Hold::Taken, _) => {
-                "You have the page. Agents can’t use it until you hand it back.".into()
+                t!("You have the page. Agents can’t use it until you hand it back.").into()
             }
-            (_, Hold::Paused, _) => "Paused. The next action waits for Resume.".into(),
+            (_, Hold::Paused, _) => t!("Paused. The next action waits for Resume.").into(),
             (_, _, Some(d)) => d.text.clone().into(),
-            _ => "Agents in this project can use this page. Chats started from now on have it as \
-                  tools."
-                .into(),
+            _ => {
+                t!("Agents in this project can use this page. Chats started from now on have it as \
+                  tools.")
+                .into()
+            }
         };
         let warns = a.now.is_none() && a.hold == Hold::None && last.is_some_and(|d| d.refused);
         let btn = |id: &'static str, label: &'static str, cx: &mut Context<Self>| {
@@ -768,7 +771,11 @@ impl PreviewView {
                     .child(words),
             )
             .when(!a.log.is_empty(), |d| {
-                let label = if a.show_log { "Hide list" } else { "Show list" };
+                let label = if a.show_log {
+                    t!("Hide list")
+                } else {
+                    t!("Show list")
+                };
                 d.child(
                     btn("pv-agent-list", label, cx).on_click(cx.listener(|this, _, _, cx| {
                         this.agent.show_log = !this.agent.show_log;
@@ -778,9 +785,9 @@ impl PreviewView {
             })
             .when(!taken, |d| {
                 let (label, to) = if paused {
-                    ("Resume", Hold::None)
+                    (t!("Resume"), Hold::None)
                 } else {
-                    ("Pause", Hold::Paused)
+                    (t!("Pause"), Hold::Paused)
                 };
                 d.child(
                     btn("pv-agent-pause", label, cx)
@@ -789,9 +796,9 @@ impl PreviewView {
             })
             .child({
                 let (label, to) = if taken {
-                    ("Hand back", Hold::None)
+                    (t!("Hand back"), Hold::None)
                 } else {
-                    ("Take over", Hold::Taken)
+                    (t!("Take over"), Hold::Taken)
                 };
                 btn("pv-agent-take", label, cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.agent_hold(to, cx)))
@@ -800,7 +807,7 @@ impl PreviewView {
             div()
                 .id("pv-agent-log")
                 .role(Role::List)
-                .aria_label("What agents did here")
+                .aria_label(t!("What agents did here"))
                 .flex_none()
                 .max_h(cpx(160.))
                 .overflow_y_scroll()

@@ -6,6 +6,7 @@
 use super::*;
 use crate::page::{btn, Btn};
 use crate::tokens::cpx;
+use wraithgrid_i18n::{t, tn};
 
 pub enum SwitcherEvent {
     Open(String),
@@ -50,7 +51,7 @@ const NAME_MAX: usize = 64;
 
 impl WorkspaceSwitcher {
     pub fn new(config: &Config, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Switch project…"));
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Switch project…")));
         let sub = cx.subscribe_in(&query, window, |this, _, e: &InputEvent, _, cx| {
             if let InputEvent::Change = e {
                 this.select(0, cx);
@@ -250,7 +251,7 @@ impl Render for WorkspaceSwitcher {
                     Some(RowMode::Delete(id)) if id == &row.id => {
                         // `.wsr.del`: a red tint and ring, the question, Cancel and Delete.
                         let closes = if row.panes > 0 {
-                            format!("Its {} panes close. ", row.panes)
+                            format!("{} ", t!("Its {panes} panes close.", panes = row.panes))
                         } else {
                             String::new()
                         };
@@ -273,10 +274,7 @@ impl Render for WorkspaceSwitcher {
                                     .text_size(cpx(13.))
                                     .text_color(mu)
                                     .child({
-                                        let text = format!(
-                                            "Delete {}? {closes}Project folders and accounts are not touched.",
-                                            row.name
-                                        );
+                                        let text = t!("Delete {name}? {closes}Project folders and accounts are not touched.", name = row.name, closes = closes);
                                         let name = 7..7 + row.name.len();
                                         StyledText::new(text).with_highlights([(
                                             name,
@@ -289,13 +287,13 @@ impl Render for WorkspaceSwitcher {
                                     }),
                             )
                             .child(
-                                btn("wsr-del-cancel", "Cancel", None, Btn::Ghost, false, true, cx)
+                                btn("wsr-del-cancel", t!("Cancel"), None, Btn::Ghost, false, true, cx)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.end_mode(window, cx)
                                     })),
                             )
                             .child(
-                                btn("wsr-del-ok", "Delete", None, Btn::Danger, false, true, cx)
+                                btn("wsr-del-ok", t!("Delete"), None, Btn::Danger, false, true, cx)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.confirm_delete(window, cx)
                                     })),
@@ -323,13 +321,13 @@ impl Render for WorkspaceSwitcher {
                                 ),
                             )
                             .child(
-                                btn("wsr-ren-cancel", "Cancel", None, Btn::Ghost, false, true, cx)
+                                btn("wsr-ren-cancel", t!("Cancel"), None, Btn::Ghost, false, true, cx)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.end_mode(window, cx)
                                     })),
                             )
                             .child(
-                                btn("wsr-ren-save", "Save", None, Btn::Primary, false, ok, cx)
+                                btn("wsr-ren-save", t!("Save"), None, Btn::Primary, false, ok, cx)
                                     .when(ok, |d| {
                                         d.on_click(cx.listener(|this, _, window, cx| {
                                             this.save_rename(window, cx)
@@ -342,13 +340,10 @@ impl Render for WorkspaceSwitcher {
                 }
                 let current = row.id == self.active;
                 let meta = if row.panes == 0 {
-                    "No panes".to_string()
+                    t!("No panes").to_string()
                 } else {
                     let names: Vec<&str> = row.accounts.iter().map(|(n, _)| n.as_str()).collect();
-                    format!(
-                        "{} {}{}",
-                        row.panes,
-                        if row.panes == 1 { "pane" } else { "panes" },
+                    format!( "{}{}", tn!(row.panes, "{n} pane", "{n} panes"),
                         if names.is_empty() {
                             String::new()
                         } else {
@@ -436,7 +431,7 @@ impl Render for WorkspaceSwitcher {
                                                         .text_size(cpx(12.))
                                                         .font_weight(FontWeight::MEDIUM)
                                                         .text_color(theme.link)
-                                                        .child("current"),
+                                                        .child(t!("current")),
                                                 )
                                             }),
                                     )
@@ -475,8 +470,8 @@ impl Render for WorkspaceSwitcher {
                         icon_btn(
                             format!("wsr-ren-{}", row.id),
                             "Rename",
-                            format!("Rename {}", row.name),
-                            "Rename (F2)",
+                            t!("Rename {name}", name = row.name),
+                            t!("Rename (F2)"),
                             true,
                         )
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -488,11 +483,11 @@ impl Render for WorkspaceSwitcher {
                         icon_btn(
                             format!("wsr-del-{}", row.id),
                             "Trash",
-                            format!("Delete {}", row.name),
+                            t!("Delete {name}", name = row.name),
                             if can_delete {
-                                "Delete (Del)"
+                                t!("Delete (Del)")
                             } else {
-                                "The last project cannot be deleted"
+                                t!("The last project cannot be deleted")
                             },
                             can_delete,
                         )
@@ -509,7 +504,7 @@ impl Render for WorkspaceSwitcher {
         let room = (window.viewport_size().height - px(96. + 90.)).max(cpx(220.));
         div()
             .id("ws-switcher")
-            .a11y_dialog("Switch project")
+            .a11y_dialog(t!("Switch project"))
             .track_focus(&focus)
             .w(cpx(600.))
             .max_w(crate::page::fit(window))
@@ -571,7 +566,7 @@ impl Render for WorkspaceSwitcher {
                 div()
                     .id("wsl")
                     .role(Role::ListBox)
-                    .aria_label("Projects")
+                    .aria_label(t!("Projects"))
                     .flex()
                     .flex_col()
                     .gap(cpx(2.))
@@ -588,7 +583,7 @@ impl Render for WorkspaceSwitcher {
                                 .text_size(cpx(13.))
                                 .text_center()
                                 .text_color(fa)
-                                .child(format!("No project matches “{query}”.")),
+                                .child(t!("No project matches “{query}”.", query = query)),
                         )
                     })
                     .children(rows),
@@ -608,12 +603,12 @@ impl Render for WorkspaceSwitcher {
                             .mr_auto()
                             .text_size(cpx(12.))
                             .text_color(fa)
-                            .child("↑↓ move · Enter open · F2 rename · Del delete"),
+                            .child(t!("↑↓ move · Enter open · F2 rename · Del delete")),
                     )
                     .child(
                         btn(
                             "wsl-new",
-                            "New project",
+                            t!("New project"),
                             Some("Plus"),
                             Btn::Plain,
                             false,

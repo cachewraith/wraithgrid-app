@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
+use wraithgrid_i18n::{t, tr};
 
 use futures::StreamExt as _;
 use gpui_kit::component::ActiveTheme as _;
@@ -65,6 +66,7 @@ mod cli;
 mod computer;
 mod coordinator;
 mod coordinator_dialog;
+mod docs;
 pub(crate) mod draft;
 mod drawer;
 mod empty;
@@ -87,6 +89,7 @@ mod machines;
 mod menu;
 mod pane_bars;
 mod pane_menu;
+pub(crate) mod plugins;
 mod preview;
 mod project_page;
 mod race;
@@ -529,16 +532,16 @@ impl Shell {
         let place = format!("{} · {}", pane_label(c, pane), ws.name);
         let (title, body) = match kind {
             NotifyKind::Approval => (
-                format!("{place} needs approval"),
-                format!("{bin} is waiting for your answer."),
+                t!("{place} needs approval", place = place),
+                t!("{bin} is waiting for your answer.", bin = bin),
             ),
             NotifyKind::Login => (
-                format!("{place} needs a login"),
-                format!("{bin} is signed out."),
+                t!("{place} needs a login", place = place),
+                t!("{bin} is signed out.", bin = bin),
             ),
             _ => (
-                format!("{place} is done"),
-                format!("{bin} finished and is waiting for you."),
+                t!("{place} is done", place = place),
+                t!("{bin} finished and is waiting for you.", bin = bin),
             ),
         };
         // A click shows the pane (`alerts::notice_target`).
@@ -851,6 +854,7 @@ impl Shell {
                 }
                 ChatViewEvent::ReadAloud(key, md) => this.read_aloud(key.clone(), md, cx),
                 ChatViewEvent::SideOpened => cx.notify(),
+                ChatViewEvent::Plugin { plugin, command } => this.run_plugin(plugin, command, cx),
                 ChatViewEvent::Saved(ask) => this.saved_ask(&pane_id, ask, window, cx),
                 ChatViewEvent::Race(text) => this.open_race_dialog(text.clone(), window, cx),
                 ChatViewEvent::Rewound => {
@@ -1023,6 +1027,7 @@ impl Shell {
             }
         });
         self.add_git_commands(&palette, cx);
+        self.add_plugin_commands(&palette, cx);
         cx.subscribe_in(
             &palette,
             window,
@@ -1146,6 +1151,13 @@ impl Shell {
                         }
                         return cx.notify();
                     }
+                    PaletteCommand::Plugin { plugin, command } => {
+                        // The palette goes first: the command may ask something itself.
+                        this.close_modal(window, cx);
+                        return this.run_plugin(&plugin, &command, cx);
+                    }
+                    PaletteCommand::PluginPanel(id) => this.open_plugin_panel(&id, window, cx),
+                    PaletteCommand::Plugins => return this.show_plugins_page(window, cx),
                     PaletteCommand::Mcp => {
                         this.open_settings(window, cx);
                         if let Some(view) = this.settings_view.clone() {
@@ -1243,6 +1255,11 @@ impl Shell {
             }
             Ok("usage") => self.open_usage(window, cx),
             Ok("mods") => self.open_mods(window, cx),
+            Ok("plugins") => self.show_plugins_page(window, cx),
+            Ok(what) if what.starts_with("plugin-panel:") => {
+                let id = what.trim_start_matches("plugin-panel:").to_string();
+                self.open_plugin_panel(&id, window, cx)
+            }
             Ok("scheduled") => self.open_scheduled(window, cx),
             Ok(what @ ("race" | "race-page")) => self.open_race_from_env(what, window, cx),
             Ok("running") => self.open_running_from_env(window, cx),
@@ -1298,7 +1315,11 @@ impl Shell {
             Ok("bots") => self.show_bots_page(window, cx),
             Ok(tab @ ("about" | "keyboard")) => {
                 self.open_settings(window, cx);
-                let label = if tab == "about" { "About" } else { "Keyboard" };
+                let label = if tab == "about" {
+                    t!("About")
+                } else {
+                    t!("Keyboard")
+                };
                 if let Some(view) = self.settings_view.clone() {
                     view.update(cx, |s, cx| s.show_tab(label, cx));
                 }
@@ -1555,7 +1576,7 @@ impl Shell {
     ) -> Result<Option<String>, String> {
         let name: String = name.trim().chars().take(64).collect();
         if name.is_empty() {
-            return Err("Give the project a name.".into());
+            return Err(t!("Give the project a name.").into());
         }
         if self
             .config()
@@ -1563,10 +1584,10 @@ impl Shell {
             .iter()
             .any(|w| w.name.to_lowercase() == name.to_lowercase())
         {
-            return Err(format!("A project named {name} exists."));
+            return Err(t!("A project named {name} exists.", name = name));
         }
         if self.config().workspaces.len() >= 32 {
-            return Err("Wraithgrid holds up to 32 projects.".into());
+            return Err(t!("Wraithgrid holds up to 32 projects.").into());
         }
         let account = account.filter(|id| self.config().account(id).is_some());
         let folder: String = folder.trim().chars().take(4096).collect();
@@ -1713,7 +1734,8 @@ impl Shell {
                                     view.update(cx, |v, cx| v.set_config(&config, window, cx));
                                 }
                                 Err(e) => view.update(cx, |v, cx| {
-                                    v.error = Some(format!("Could not delete the config dir: {e}"));
+                                    v.error =
+                                        Some(t!("Could not delete the config dir: {e}", e = e));
                                     cx.notify();
                                 }),
                             });
@@ -2102,6 +2124,7 @@ impl Shell {
                     view.update(cx, |v, cx| v.set_restarted(n, cx));
                 }
                 ModsRequest::AddAccount => this.open_accounts_for(false, window, cx),
+                ModsRequest::Plugins => this.show_plugins_page(window, cx),
             },
         )
         .detach();
@@ -2229,7 +2252,7 @@ impl Shell {
             .find(|p| p.id == pane_id)
             .filter(|p| {
                 !p.shell
-                    && p.view != PaneView::Preview
+                    && p.view.runs()
                     && (p.view != PaneView::Chat || self.as_terminal.contains(&p.id))
             })
             .and_then(|p| p.account_id.as_deref())
@@ -2563,21 +2586,21 @@ impl Shell {
                                         .map_err(|e| e.to_string())
                                 }
                                 _ => match update::install_command(kind, &file) {
-                                    Some((cmd, args)) => match std::process::Command::new(cmd)
-                                        .args(args)
-                                        .status()
-                                    {
-                                        Ok(s)
-                                            if s.success() || kind == update::PackageKind::Nsis =>
-                                        {
-                                            Ok(())
-                                        }
-                                        _ => Err(
+                                    Some((cmd, args)) => {
+                                        match std::process::Command::new(cmd).args(args).status() {
+                                            Ok(s)
+                                                if s.success()
+                                                    || kind == update::PackageKind::Nsis =>
+                                            {
+                                                Ok(())
+                                            }
+                                            _ => Err(t!(
                                             "The update was cancelled or could not be installed."
-                                                .to_string(),
-                                        ),
-                                    },
-                                    None => Err(update::MANUAL.to_string()),
+                                        )
+                                            .to_string()),
+                                        }
+                                    }
+                                    None => Err(tr(update::MANUAL).to_string()),
                                 },
                             };
                             installed.map(|()| {
@@ -2607,17 +2630,27 @@ impl Shell {
     /// on it (else it opens About).
     fn update_button(&self) -> Option<(String, bool)> {
         match &*self.update.read() {
-            UpdateState::Available(r) => Some((format!("Update to v{}", r.version), true)),
+            UpdateState::Available(r) => {
+                Some((t!("Update to v{version}", version = r.version), true))
+            }
             UpdateState::Downloading {
                 version, percent, ..
-            } => Some((format!("Downloading v{version}… {percent}%"), false)),
-            UpdateState::Ready { release, .. } => {
-                Some((format!("Restart to update to v{}", release.version), true))
-            }
-            UpdateState::Installing(v) => Some((format!("Installing v{v}…"), false)),
+            } => Some((
+                t!(
+                    "Downloading v{version}… {percent}%",
+                    version = version,
+                    percent = percent
+                ),
+                false,
+            )),
+            UpdateState::Ready { release, .. } => Some((
+                t!("Restart to update to v{version}", version = release.version),
+                true,
+            )),
+            UpdateState::Installing(v) => Some((t!("Installing v{v}…", v = v), false)),
             // An update that was asked for and failed says so; a background check that
             // could not reach GitHub stays quiet, as in the Tauri app (About shows it).
-            UpdateState::Failed { error: e, .. } => Some((format!("Update failed: {e}"), false)),
+            UpdateState::Failed { error: e, .. } => Some((t!("Update failed: {e}", e = e), false)),
             UpdateState::Error(_)
             | UpdateState::Idle
             | UpdateState::Checking
@@ -2703,13 +2736,16 @@ impl Shell {
             .into_iter()
             .map(|a| {
                 let mut detail = match (a.signed_in, self.limits_label(&a.id)) {
-                    (false, _) => "not signed in".to_string(),
+                    (false, _) => t!("not signed in").to_string(),
                     (true, Some((l, _))) => l,
                     (true, None) => String::new(),
                 };
                 if a.cli != from.cli || !a.cli.can_continue_as() {
                     let how = if a.cli.spec().chat {
-                        format!("new {} chat", a.cli.spec().provider_label)
+                        t!(
+                            "new {provider_label} chat",
+                            provider_label = a.cli.spec().provider_label
+                        )
                     } else {
                         "terminal".to_string()
                     };
@@ -2722,16 +2758,13 @@ impl Shell {
                 (a.id.clone(), a.name.clone(), detail)
             })
             .collect();
-        let title = "Continue as another account".to_string();
+        let title = t!("Continue as another account").to_string();
         let message = if choices.is_empty() {
-            "No other account yet.".to_string()
+            t!("No other account yet.").to_string()
         } else {
-            format!(
-                "A {} account takes the whole conversation; another CLI starts a new chat from what it shows.",
-                from.cli.spec().provider_label
-            )
+            t!("A {provider_label} account takes the whole conversation; another CLI starts a new chat from what it shows.", provider_label = from.cli.spec().provider_label)
         };
-        let dialog = cx.new(|_| ChoiceDialog::new(title, message, choices, "Cancel"));
+        let dialog = cx.new(|_| ChoiceDialog::new(title, message, choices, t!("Cancel")));
         cx.subscribe_in(
             &dialog,
             window,
@@ -2787,22 +2820,24 @@ impl Shell {
                 .iter()
                 .flat_map(|w| &w.panes)
                 .find(|p| p.id == pane_id)
-                .ok_or("That chat is gone.")?;
+                .ok_or(t!("That chat is gone."))?;
             let from = pane
                 .account_id
                 .as_deref()
                 .and_then(|id| c.account(id))
-                .ok_or("That account is gone.")?;
-            let to = c.account(to_id).ok_or("That account is gone.")?;
+                .ok_or(t!("That account is gone."))?;
+            let to = c.account(to_id).ok_or(t!("That account is gone."))?;
             if !to.signed_in {
-                return Err(format!("{} is not signed in yet.", to.name));
+                return Err(t!("{name} is not signed in yet.", name = to.name));
             }
             if from.cli != to.cli || !from.cli.can_continue_as() {
-                return Err("This chat can only switch to another account of the same CLI.".into());
+                return Err(
+                    t!("This chat can only switch to another account of the same CLI.").into(),
+                );
             }
             let chat = self.chats.get(pane_id);
             if chat.as_ref().is_some_and(|c| c.read(cx).is_busy()) && resend.is_none() {
-                return Err("Wait for the answer to finish, or stop it first.".into());
+                return Err(t!("Wait for the answer to finish, or stop it first.").into());
             }
             let session = chat
                 .as_ref()
@@ -2834,7 +2869,7 @@ impl Shell {
                     chat.update(cx, |c, cx| {
                         c.add_notice(
                             wraithgrid_chat::ItemLevel::Error,
-                            &format!("Could not switch: {e}"),
+                            &t!("Could not switch: {e}", e = e),
                             cx,
                         )
                     });
@@ -2847,7 +2882,7 @@ impl Shell {
             chat.update(cx, |c, cx| {
                 c.add_notice(
                     wraithgrid_chat::ItemLevel::Divider,
-                    &format!("Continued as {to_name} · {at}"),
+                    &t!("Continued as {to_name} · {at}", to_name = to_name, at = at),
                     cx,
                 )
             });
@@ -3092,6 +3127,8 @@ impl Shell {
         } else if let Some(chat) = self.chats.get(pane_id) {
             let handle = chat.read(cx).composer_focus(cx);
             window.focus(&handle, cx);
+        } else {
+            self.focus_doc(pane_id, window, cx);
         }
     }
 
@@ -3204,6 +3241,7 @@ impl Shell {
             snooze_until: None,
             last_turn_at: None,
             task: None,
+            file: None,
             extra: Default::default(),
         };
         let pane_id = pane.id.clone();
@@ -3283,20 +3321,20 @@ impl Shell {
                 .iter()
                 .any(|w| w.panes.iter().any(|p| p.id == pane_id))
             {
-                return fail("No such pane.".into());
+                return fail(t!("No such pane.").into());
             }
             self.mark_conversation(&pane_id, cx);
             return json!({ "ok": true, "paneId": pane_id });
         }
         if kind != "new" && kind != "split" {
-            return fail("Invalid command".into());
+            return fail(t!("Invalid command").into());
         }
         let home = home_dir();
         if let Some(cwd) = text("cwd") {
             match std::fs::metadata(wraithgrid_core::paths::resolve_user_path(&cwd, &home)) {
                 Ok(m) if m.is_dir() => {}
-                Ok(_) => return fail(format!("Not a folder: {cwd}")),
-                Err(_) => return fail(format!("Folder not found: {cwd}")),
+                Ok(_) => return fail(t!("Not a folder: {cwd}", cwd = cwd)),
+                Err(_) => return fail(t!("Folder not found: {cwd}", cwd = cwd)),
             }
         }
         let c = self.config().clone();
@@ -3370,9 +3408,11 @@ impl Shell {
             match account {
                 Some(id) => account_id = Some(id),
                 None => {
-                    return fail(text("account").map_or("Add an account first.".into(), |q| {
-                        format!("No account \"{q}\".")
-                    }))
+                    return fail(
+                        text("account").map_or(t!("Add an account first.").into(), |q| {
+                            format!("No account \"{q}\".")
+                        }),
+                    )
                 }
             }
         }
@@ -3475,7 +3515,7 @@ impl Shell {
         };
         let after = layout_of(self);
         self.offer_undo(
-            format!("Closed “{title}”"),
+            t!("Closed “{title}”", title = title),
             sidebar::UNDO_MS,
             Box::new(move |this, cx| {
                 let same = layout_of(this) == after
@@ -3505,6 +3545,7 @@ impl Shell {
         self.end_drawer_view(pane_id);
         // Dropping the view stops its dev server.
         self.previews.remove(pane_id);
+        self.drop_doc(pane_id, cx);
         self.homes.remove(pane_id);
         if let Some(chat) = self.chats.remove(pane_id) {
             chat.update(cx, |c, _| c.close());
@@ -3686,9 +3727,9 @@ impl Shell {
                     if let Some(attached) = host.attach(&spec.pane_id, cols, rows) {
                         core.reattached();
                         if let Some(exit) = attached.exit {
-                            core.end(format!(
-                                "Exited with code {} while Wraithgrid was closed.",
-                                exit.exit_code
+                            core.end(t!(
+                                "Exited with code {exit_code} while Wraithgrid was closed.",
+                                exit_code = exit.exit_code
                             ));
                         }
                         return;
@@ -3878,7 +3919,7 @@ impl Shell {
                     .id(id)
                     .group(group.clone())
                     .a11y_button(match area {
-                        WindowControlArea::Close => "Close window",
+                        WindowControlArea::Close => t!("Close window"),
                         WindowControlArea::Max => "Maximize",
                         _ => "Minimize",
                     })
@@ -3899,7 +3940,7 @@ impl Shell {
                     .window_control_area(area)
                     .tooltip(move |window, cx| {
                         crate::tooltip::tip(match area {
-                            WindowControlArea::Close => "Close window",
+                            WindowControlArea::Close => t!("Close window"),
                             WindowControlArea::Max => "Maximize",
                             _ => "Minimize",
                         })
@@ -3959,13 +4000,13 @@ impl Shell {
 
     fn sidebar_screen_title(&self) -> Option<&'static str> {
         [
-            (self.settings_view.is_some(), "Settings"),
-            (self.accounts_view.is_some(), "Accounts"),
-            (self.mods_view.is_some(), "Mods"),
-            (self.usage_view.is_some(), "Usage"),
-            (self.scheduled_view.is_some(), "Scheduled"),
-            (self.running.view.is_some(), "Running"),
-            (self.race_view.is_some(), "Race"),
+            (self.settings_view.is_some(), t!("Settings")),
+            (self.accounts_view.is_some(), t!("Accounts")),
+            (self.mods_view.is_some(), t!("Claude mods")),
+            (self.usage_view.is_some(), t!("Usage")),
+            (self.scheduled_view.is_some(), t!("Scheduled")),
+            (self.running.view.is_some(), t!("Running")),
+            (self.race_view.is_some(), t!("Race")),
         ]
         .into_iter()
         .find_map(|(on, t)| on.then_some(t))
@@ -4261,7 +4302,7 @@ impl Shell {
                         div()
                             .id(SharedString::from(format!("slot-{slot_id}")))
                             .group(group.clone())
-                            .a11y_button("New chat here")
+                            .a11y_button(t!("New chat here"))
                             .size_full()
                             .flex()
                             .flex_col()
@@ -4277,7 +4318,7 @@ impl Shell {
                             .cursor_pointer()
                             .hover(|s| s.border_color(p.acc).text_color(p.tx))
                             .child(glyph(Glyph::Plus, 16., p.mu, p.bg))
-                            .child("New chat here")
+                            .child(t!("New chat here"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.pending_slot = Some(slot.clone());
                                 this.open_new_pane(window, cx);
@@ -4350,7 +4391,7 @@ impl Shell {
                                 div()
                                     .id(SharedString::from(format!("divider-{path:?}-{i}")))
                                     .role(Role::Splitter)
-                                    .aria_label("Resize panes")
+                                    .aria_label(t!("Resize panes"))
                                     .absolute()
                                     .when(row, |d| {
                                         d.top_0()
@@ -4770,6 +4811,10 @@ impl Shell {
                 }
             }
             Action::Shortcut(ShortcutId::Settings) => self.open_settings(window, cx),
+            Action::Shortcut(ShortcutId::Projects) => self.back_to_grid(window, cx),
+            Action::Shortcut(ShortcutId::Scheduled) => self.open_scheduled(window, cx),
+            Action::Shortcut(ShortcutId::Running) => self.open_running(window, cx),
+            Action::Shortcut(ShortcutId::Usage) => self.open_usage(window, cx),
             Action::Shortcut(ShortcutId::ToggleSidebar) => {
                 let zoom = self.config().settings.ui_zoom as f32;
                 let narrow = f32::from(window.viewport_size().width) / zoom < 900.;
@@ -4938,6 +4983,15 @@ impl Shell {
         let body: AnyElement = if preview {
             let view = self.preview(pane, window, cx);
             div().size_full().child(view).into_any_element()
+        } else if pane.view == PaneView::File {
+            let view = self.file_tab(pane, window, cx);
+            if view.read(cx).has_focus(window, cx) {
+                self.focused = Some(pane.id.clone());
+            }
+            div().size_full().child(view).into_any_element()
+        } else if pane.view == PaneView::Diff {
+            let view = self.diff_tab(pane, window, cx);
+            div().size_full().child(view).into_any_element()
         } else if chat {
             let view = self.chat(pane, window, cx);
             // A change the view doesn't announce (a message sent starts a run) is seen here:
@@ -5068,14 +5122,14 @@ impl Shell {
 /// `PANE_STATUS_LABEL`: the state in words, for tooltips.
 fn status_label(status: Option<&str>) -> &'static str {
     match status {
-        Some("running") => "running",
-        Some("background") => "in background",
-        Some("approval") => "needs approval",
-        Some("login") => "login needed",
-        Some("exited") => "exited",
-        Some("done") => "done",
-        Some("idle") => "idle",
-        _ => "starting",
+        Some("running") => t!("running"),
+        Some("background") => t!("in background"),
+        Some("approval") => t!("needs approval"),
+        Some("login") => t!("login needed"),
+        Some("exited") => t!("exited"),
+        Some("done") => t!("done"),
+        Some("idle") => t!("idle"),
+        _ => t!("starting"),
     }
 }
 
@@ -5325,14 +5379,14 @@ impl Render for Shell {
         self.was_dense = dense;
         // `Wraithgrid — <project or screen>`; with Settings → State in the window title
         // (`titleStatus`), the focused chat's state first (`titleWithState`).
-        let mut title = format!("Wraithgrid — {}", self.place_name());
+        let mut title = t!("Wraithgrid — {place_name}", place_name = self.place_name());
         if wraithgrid_core::prefs::flag(&self.config().settings.prefs, "titleStatus")
             && self.side_view() == "grid"
         {
             let state = match self.focused.as_deref().and_then(|f| self.pane_status(f)) {
-                Some("running" | "background") => Some("● Working"),
-                Some("approval") => Some("Approval"),
-                Some("login") => Some("Sign in"),
+                Some("running" | "background") => Some(t!("● Working")),
+                Some("approval") => Some(t!("Approval")),
+                Some("login") => Some(t!("Sign in")),
                 _ => None,
             };
             if let Some(state) = state {
@@ -5371,6 +5425,7 @@ impl Render for Shell {
         self.watched(&self.id, seen);
         self.settle_panes(&shown, window, cx);
         self.sync_preview_visibility(&on_screen, cx);
+        self.sync_docs(&on_screen, cx);
         let strip = self.frame_strip(window, cx);
         let top_row = self.top_row(window, cx);
         let update_bar = self.live_bars(window, cx);
@@ -5587,6 +5642,14 @@ impl Render for Shell {
     }
 }
 
+/// The rail's places with a key of their own, from the top.
+const PLACES: [ShortcutId; 4] = [
+    ShortcutId::Projects,
+    ShortcutId::Scheduled,
+    ShortcutId::Running,
+    ShortcutId::Usage,
+];
+
 /// A pane's header label: its title, else its account's name, else its folder.
 fn pane_label(config: &Config, pane: &Pane) -> String {
     if !pane.title.is_empty() {
@@ -5693,22 +5756,14 @@ pub(crate) fn parse_hex(s: &str) -> Option<Hsla> {
 /// option, Close, the branch picker, and a new chat with an issue in its box.
 impl Shell {
     /// The focused pane (else the project's first), as the Changes panel shows it.
-    fn changes_pane(&self) -> Option<crate::changes::PaneInfo> {
+    fn changes_pane(&self, cx: &App) -> Option<crate::changes::PaneInfo> {
         let ws = self.config().active();
         let pane = self
             .focused
             .as_ref()
             .and_then(|f| ws.panes.iter().find(|p| &p.id == f))
             .or_else(|| ws.panes.first())?;
-        Some(crate::changes::PaneInfo {
-            id: pane.id.clone(),
-            title: pane.title.clone(),
-            cwd: pane.cwd.clone(),
-            dir: wraithgrid_core::paths::resolve_user_path(&pane.cwd, &home_dir()),
-            remote: ws.machine_id.is_some(),
-            status: self.pane_status(&pane.id).unwrap_or_default().to_string(),
-            scopes: ws.task_scopes.clone(),
-        })
+        Some(self.pane_info(self.pane_behind(pane, cx), ws))
     }
 
     pub(crate) fn set_changes_pref(
@@ -5742,7 +5797,7 @@ impl Shell {
             .flat_map(|w| &w.panes)
             .find(|p| p.id == id)
             .cloned()
-            .ok_or("The chat could not be opened.")?;
+            .ok_or(t!("The chat could not be opened."))?;
         let chat = self.chat(&pane, window, cx);
         chat.update(cx, |v, cx| v.append_to_box(prompt, window, cx));
         self.focused = Some(id.clone());
@@ -5757,7 +5812,7 @@ impl Shell {
             .workspaces
             .iter()
             .find_map(|w| w.panes.iter().find(|p| p.id == pane_id).map(|p| (w, p)))
-            .ok_or("That chat is closed.")?;
+            .ok_or(t!("That chat is closed."))?;
         let account = pane
             .account_id
             .as_deref()
@@ -5770,7 +5825,7 @@ impl Shell {
                     .find(|a| c.opens_chat(a.cli) && a.signed_in)
             })
             .map(|a| a.id.clone());
-        let account = account.ok_or("Add an account to chat with first.")?;
+        let account = account.ok_or(t!("Add an account to chat with first."))?;
         Ok((ws.id.clone(), account, pane.cwd.clone()))
     }
 }
@@ -5991,9 +6046,9 @@ impl Shell {
         let id = id.to_string();
         self.update(cx, |c| c.schedules.retain(|j| j.id != id));
         let text = if job.one_shot {
-            "Queued message canceled"
+            t!("Queued message canceled")
         } else {
-            "Scheduled chat deleted"
+            t!("Scheduled chat deleted")
         };
         self.offer_undo(
             text.into(),
@@ -6245,7 +6300,7 @@ impl Shell {
                 }
                 cx.show_system_notification(SystemNotification {
                     tag: format!("run-{id}").into(),
-                    title: format!("Scheduled run done · {place}")
+                    title: t!("Scheduled run done · {place}", place = place)
                         .chars()
                         .take(120)
                         .collect::<String>()

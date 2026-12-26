@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use wraithgrid_i18n::t;
 
 use wraithgrid_git::GitRunner;
 
@@ -29,7 +30,7 @@ pub enum Link {
 /// The folder `rel` of `root`: folders first, then by name. `kept`: paths git tracks though a
 /// rule ignores them ([`tracked_ignored`]).
 pub fn list(root: &Path, rel: &str, kept: &BTreeSet<String>) -> Result<Vec<Entry>, String> {
-    let folder = place::join(root, rel).ok_or("That folder is not in this project.")?;
+    let folder = place::join(root, rel).ok_or(t!("That folder is not in this project."))?;
     std::fs::read_dir(&folder).map_err(|e| e.to_string())?;
     let mut out: Vec<Entry> = ignore::WalkBuilder::new(&folder)
         .max_depth(Some(1))

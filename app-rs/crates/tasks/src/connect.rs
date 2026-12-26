@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use wraithgrid_i18n::t;
 
 use serde_json::{json, Value};
 use url::{Host, Url};
@@ -54,7 +55,12 @@ pub fn jira_base(source: TaskSource, typed: &str) -> Result<String, String> {
     } else {
         "https://jira.example.com"
     };
-    let bad = || format!("Type your Jira\u{2019}s address, like {example}.");
+    let bad = || {
+        t!(
+            "Type your Jira’s address, like {example}.",
+            example = example
+        )
+    };
     let t = typed.trim();
     if t.is_empty() || t.len() > 1000 || t.contains(|c: char| c.is_whitespace() || c == '\\') {
         return Err(bad());
@@ -69,26 +75,25 @@ pub fn jira_base(source: TaskSource, typed: &str) -> Result<String, String> {
     };
     let u = Url::parse(&full).map_err(|_| bad())?;
     if !u.username().is_empty() || u.password().is_some() {
-        return Err("Leave the name and password out of the address.".into());
+        return Err(t!("Leave the name and password out of the address.").into());
     }
     let host = u.host_str().ok_or_else(bad)?;
     if u.scheme() != "https" && !(u.scheme() == "http" && loopback(&u)) {
-        return Err(
-            "The address must start with https://, so the token is never sent in the clear.".into(),
-        );
+        return Err(t!(
+            "The address must start with https://, so the token is never sent in the clear."
+        )
+        .into());
     }
     if cloud {
         // The token is for Atlassian: a mistyped address must not get it.
         return if u.scheme() == "https" && u.port().is_none() && host.ends_with(".atlassian.net") {
             Ok(format!("https://{host}"))
         } else {
-            Err(format!(
-                "A Jira Cloud address ends in .atlassian.net, like {example}. For your company\u{2019}s own Jira, use Jira (self-hosted)."
-            ))
+            Err(t!("A Jira Cloud address ends in .atlassian.net, like {example}. For your company’s own Jira, use Jira (self-hosted).", example = example))
         };
     }
     if host.ends_with(".atlassian.net") {
-        return Err("That is a Jira Cloud address: connect it under Jira Cloud.".into());
+        return Err(t!("That is a Jira Cloud address: connect it under Jira Cloud.").into());
     }
     if u.query().is_some() || u.fragment().is_some() {
         return Err(bad());
@@ -184,7 +189,7 @@ impl Integrations {
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
             .and_then(|()| write_file_atomic(&self.file, &format!("{text}\n")))
-            .map_err(|e| format!("Could not save the connection ({e})."))
+            .map_err(|e| t!("Could not save the connection ({e}).", e = e))
     }
 
     fn client(
@@ -211,7 +216,7 @@ impl Integrations {
         token: &str,
     ) -> Result<Connection, String> {
         let base = match source {
-            TaskSource::Github => return Err("GitHub is read through gh.".into()),
+            TaskSource::Github => return Err(t!("GitHub is read through gh.").into()),
             TaskSource::Linear => String::new(),
             _ => jira_base(source, address)?,
         };
@@ -222,7 +227,7 @@ impl Integrations {
                 && email.len() <= 254
                 && email.bytes().all(|b| b.is_ascii_graphic() && b != b':');
             if !ok {
-                return Err("Type the email address of your Atlassian account.".into());
+                return Err(t!("Type the email address of your Atlassian account.").into());
             }
         }
         let token = Secret::parse(token)?;
@@ -232,10 +237,13 @@ impl Integrations {
             .and_then(|who| Ok((who, client.site()?)))
             .map_err(|f| match f {
                 // Nothing is connected yet: "connect again" would be odd.
-                Fail::Token => format!(
-                    "{} didn\u{2019}t accept that. Check it was copied whole{} and hasn\u{2019}t expired.",
-                    source.label(),
-                    if source == TaskSource::JiraCloud { ", belongs to that email" } else { "" }
+                Fail::Token if source == TaskSource::JiraCloud => t!(
+                    "{label} didn’t accept that. Check the email address, that the token was copied whole, and that it hasn’t expired.",
+                    label = source.label()
+                ),
+                Fail::Token => t!(
+                    "{label} didn’t accept that. Check it was copied whole and hasn’t expired.",
+                    label = source.label()
                 ),
                 f => f.say(source),
             })?;
@@ -298,10 +306,7 @@ impl Integrations {
             .strip_prefix(c.base.as_str())
             .is_some_and(|rest| rest.starts_with('/'));
         if !here {
-            return Err(Fail::Said(format!(
-                "this issue is on another {} than the one connected in Settings \u{2192} Integrations.",
-                if c.source == TaskSource::Linear { "workspace" } else { "Jira" }
-            )));
+            return Err(Fail::Said(t!("this issue is on another {place} than the one connected in Settings → Integrations.", place = if c.source == TaskSource::Linear { "workspace" } else { "Jira" })));
         }
         self.of(&c)
     }
@@ -317,7 +322,7 @@ impl Integrations {
 }
 
 fn not_connected() -> Fail {
-    Fail::Said("not connected. Connect it in Settings \u{2192} Integrations.".into())
+    Fail::Said(t!("not connected. Connect it in Settings → Integrations.").into())
 }
 
 #[cfg(test)]

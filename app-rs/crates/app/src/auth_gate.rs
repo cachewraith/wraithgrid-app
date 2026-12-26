@@ -7,6 +7,7 @@ use crate::tokens::cpx;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use crate::a11y::A11y as _;
 use crate::cloud::Cloud;
@@ -29,7 +30,7 @@ const CODE_ERRORS: [&str; 3] = ["invalid_code", "code_expired", "too_many_attemp
 pub fn email_problem(email: &str) -> Option<&'static str> {
     let e = email.trim();
     if e.is_empty() {
-        return Some("Enter your email.");
+        return Some(t!("Enter your email."));
     }
     // `^[^\s@]+@[^\s@]+\.[^\s@]+$`
     let ok = (|| {
@@ -40,20 +41,26 @@ pub fn email_problem(email: &str) -> Option<&'static str> {
         (clean(local) && clean(host) && clean(tld)).then_some(())
     })();
     ok.is_none()
-        .then_some("That email address looks incomplete.")
+        .then_some(t!("That email address looks incomplete."))
 }
 
 /// For a new password: long enough, and the same twice when a confirmation is given.
 pub fn new_password_problem(password: &str, confirm: Option<&str>) -> Option<String> {
     let n = password.chars().count();
     if n < MIN_PASSWORD {
-        return Some(format!("Use at least {MIN_PASSWORD} characters."));
+        return Some(t!(
+            "Use at least {MIN_PASSWORD} characters.",
+            MIN_PASSWORD = MIN_PASSWORD
+        ));
     }
     if n > MAX_PASSWORD {
-        return Some(format!("Use at most {MAX_PASSWORD} characters."));
+        return Some(t!(
+            "Use at most {MAX_PASSWORD} characters.",
+            MAX_PASSWORD = MAX_PASSWORD
+        ));
     }
     if confirm.is_some_and(|c| c != password) {
-        return Some("The passwords don't match.".into());
+        return Some(t!("The passwords don't match.").into());
     }
     None
 }
@@ -61,9 +68,9 @@ pub fn new_password_problem(password: &str, confirm: Option<&str>) -> Option<Str
 pub fn name_problem(name: &str) -> Option<&'static str> {
     let n = name.trim();
     if n.is_empty() {
-        Some("Enter your name.")
+        Some(t!("Enter your name."))
     } else if n.chars().count() > 100 {
-        Some("Use at most 100 characters.")
+        Some(t!("Use at most 100 characters."))
     } else {
         None
     }
@@ -171,15 +178,31 @@ impl Screen {
     /// Title, submit words, and the words while it runs.
     fn copy(self) -> (&'static str, &'static str, &'static str) {
         match self {
-            Screen::SignIn => ("Sign in to Wraithgrid", "Sign in", "Signing in…"),
-            Screen::SignUp => ("Create your account", "Create account", "Creating account…"),
-            Screen::Verify => ("Check your email", "Confirm email", "Checking code…"),
-            Screen::Forgot => ("Reset your password", "Send code", "Sending code…"),
-            Screen::ResetCode => ("Enter the code", "Continue", "Checking code…"),
+            Screen::SignIn => (
+                t!("Sign in to Wraithgrid"),
+                t!("Sign in"),
+                t!("Signing in…"),
+            ),
+            Screen::SignUp => (
+                t!("Create your account"),
+                t!("Create account"),
+                t!("Creating account…"),
+            ),
+            Screen::Verify => (
+                t!("Check your email"),
+                t!("Confirm email"),
+                t!("Checking code…"),
+            ),
+            Screen::Forgot => (
+                t!("Reset your password"),
+                t!("Send code"),
+                t!("Sending code…"),
+            ),
+            Screen::ResetCode => (t!("Enter the code"), t!("Continue"), t!("Checking code…")),
             Screen::ResetPassword => (
-                "Choose a new password",
-                "Save password and sign in",
-                "Saving…",
+                t!("Choose a new password"),
+                t!("Save password and sign in"),
+                t!("Saving…"),
             ),
         }
     }
@@ -244,7 +267,7 @@ impl AuthGate {
             cx.new(|cx| InputState::new(window, cx).masked(masked))
         };
         let name = field(false, window, cx);
-        let email = cx.new(|cx| InputState::new(window, cx).placeholder("you@example.com"));
+        let email = cx.new(|cx| InputState::new(window, cx).placeholder(t!("you@example.com")));
         let password = field(true, window, cx);
         let confirm = field(true, window, cx);
         let otp = cx.focus_handle();
@@ -394,12 +417,19 @@ impl AuthGate {
         let password = self.text(&self.password, cx);
         let confirm = self.text(&self.confirm, cx);
         let code = self.code();
-        let need_code = || format!("Enter the {OTP_LENGTH}-digit code.");
+        let need_code = || {
+            t!(
+                "Enter the {OTP_LENGTH}-digit code.",
+                OTP_LENGTH = OTP_LENGTH
+            )
+        };
         let (problem, call): (Option<String>, Call) = match self.screen {
             Screen::SignIn => (
-                email_problem(&mail)
-                    .map(str::to_string)
-                    .or_else(|| password.is_empty().then(|| "Enter your password.".into())),
+                email_problem(&mail).map(str::to_string).or_else(|| {
+                    password
+                        .is_empty()
+                        .then(|| t!("Enter your password.").into())
+                }),
                 Call::SignIn(mail, password),
             ),
             Screen::SignUp => {
@@ -511,13 +541,13 @@ impl AuthGate {
                 self.start_wait(cx);
                 self.clear_code(false);
                 window.focus(&self.otp, cx);
-                self.notice = Some(format!("We sent a new code to {email}."));
+                self.notice = Some(t!("We sent a new code to {email}.", email = email));
             }
             (_, Err(e)) if e.code == "email_not_verified" => {
                 // The server just emailed a code: confirming it signs in.
                 self.go(
                     Screen::Verify,
-                    Some("Your email isn't confirmed yet, so we sent you a new code.".into()),
+                    Some(t!("Your email isn't confirmed yet, so we sent you a new code.").into()),
                     None,
                     window,
                     cx,
@@ -532,7 +562,7 @@ impl AuthGate {
                 self.go(
                     Screen::ResetCode,
                     None,
-                    Some(format!("{}. We can send you a new one.", e.message)),
+                    Some(t!("{e}. We can send you a new one.", e = e.message)),
                     window,
                     cx,
                 );
@@ -565,7 +595,7 @@ impl AuthGate {
                 this.browser = None;
                 match result {
                     Ok(()) => cx.emit(AuthGateEvent::SignedIn),
-                    Err(e) if e == "Sign-in canceled." => {}
+                    Err(e) if e == t!("Sign-in canceled.") => {}
                     Err(e) => this.error = Some(e),
                 }
                 cx.notify();
@@ -677,7 +707,11 @@ impl AuthGate {
             div()
                 .id(("auth-otp-digit", i))
                 .role(Role::TextInput)
-                .aria_label(format!("Digit {} of {OTP_LENGTH}", i + 1))
+                .aria_label(t!(
+                    "Digit {i} of {OTP_LENGTH}",
+                    i = i + 1,
+                    OTP_LENGTH = OTP_LENGTH
+                ))
                 .flex_1()
                 .max_w(cpx(54.))
                 .h(cpx(56.))
@@ -726,7 +760,7 @@ impl AuthGate {
         let row = div()
             .id("auth-otp")
             .role(Role::Group)
-            .aria_label(format!("{OTP_LENGTH}-digit code"))
+            .aria_label(t!("{n}-digit code", n = OTP_LENGTH))
             .track_focus(&self.otp)
             .on_key_down(cx.listener(Self::code_key))
             .w_full()
@@ -845,36 +879,50 @@ impl Render for AuthGate {
         };
         let sub: AnyElement = match screen {
             Screen::SignIn => {
-                "Your plan and Wraithgrid features, on every computer.".into_any_element()
+                t!("Your plan and Wraithgrid features, on every computer.").into_any_element()
             }
             Screen::SignUp => {
-                "One account for Wraithgrid on all your computers.".into_any_element()
+                t!("One account for Wraithgrid on all your computers.").into_any_element()
             }
             Screen::Verify => strong(
-                format!("Enter the {OTP_LENGTH}-digit code we sent to "),
+                format!(
+                    "{} ",
+                    t!(
+                        "Enter the {OTP_LENGTH}-digit code we sent to",
+                        OTP_LENGTH = OTP_LENGTH
+                    )
+                ),
                 ".".into(),
             ),
-            Screen::Forgot => {
-                format!("Enter your account's email and we'll send you a {OTP_LENGTH}-digit code.")
-                    .into_any_element()
-            }
+            Screen::Forgot => t!(
+                "Enter your account's email and we'll send you a {OTP_LENGTH}-digit code.",
+                OTP_LENGTH = OTP_LENGTH
+            )
+            .into_any_element(),
             Screen::ResetCode => strong(
-                format!("We sent a {OTP_LENGTH}-digit code to "),
-                ". It works for 10 minutes.".into(),
+                format!(
+                    "{} ",
+                    t!(
+                        "We sent a {OTP_LENGTH}-digit code to",
+                        OTP_LENGTH = OTP_LENGTH
+                    )
+                ),
+                format!(". {}", t!("It works for 10 minutes.")),
             ),
-            Screen::ResetPassword => format!(
-                "At least {MIN_PASSWORD} characters. Your other computers will be signed out."
+            Screen::ResetPassword => t!(
+                "At least {MIN_PASSWORD} characters. Your other computers will be signed out.",
+                MIN_PASSWORD = MIN_PASSWORD
             )
             .into_any_element(),
         };
         // Pending: the browser sign-in waits.
         if self.browser.is_some() {
             let card = self.card(
-                "Finish signing in in your browser",
-                "Wraithgrid opens when you're done.".into_any_element(),
+                t!("Finish signing in in your browser"),
+                t!("Wraithgrid opens when you're done.").into_any_element(),
                 None,
                 false,
-                vec![wide("auth-cancel", "Cancel".into(), false)
+                vec![wide("auth-cancel", t!("Cancel").into(), false)
                     .opacity(1.)
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| this.cancel_browser(cx)))
@@ -884,17 +932,21 @@ impl Render for AuthGate {
             return self.page(card, cx);
         }
         let show = self.show_password;
-        let toggle = link("auth-show", if show { "Hide" } else { "Show" }.into(), true)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.set_shown(!show, window, cx);
-                cx.notify();
-            }))
-            .into_any_element();
+        let toggle = link(
+            "auth-show",
+            if show { t!("Hide") } else { t!("Show") }.into(),
+            true,
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.set_shown(!show, window, cx);
+            cx.notify();
+        }))
+        .into_any_element();
         let mut body: Vec<AnyElement> = Vec::new();
         if screen == Screen::SignUp {
             body.push(
                 field(
-                    "Name",
+                    t!("Name"),
                     None,
                     crate::page::soft(Input::new(&self.name), cx)
                         .h(cpx(36.))
@@ -906,7 +958,7 @@ impl Render for AuthGate {
         if matches!(screen, Screen::SignIn | Screen::SignUp | Screen::Forgot) {
             body.push(
                 field(
-                    "Email",
+                    t!("Email"),
                     None,
                     crate::page::soft(Input::new(&self.email), cx)
                         .h(cpx(36.))
@@ -919,9 +971,9 @@ impl Render for AuthGate {
             body.push(self.code_boxes(window, cx));
             let waiting = self.waiting();
             let label = if waiting > 0 {
-                format!("resend code in {waiting}s")
+                t!("resend code in {waiting}s", waiting = waiting)
             } else {
-                "send a new code".into()
+                t!("send a new code").into()
             };
             let can = !busy && waiting == 0;
             body.push(
@@ -930,7 +982,7 @@ impl Render for AuthGate {
                     .flex_wrap()
                     .items_baseline()
                     .gap(cpx(4.))
-                    .child(help("Didn't get it? Check spam, or".into()).text_size(cpx(13.)))
+                    .child(help(t!("Didn't get it? Check spam, or").into()).text_size(cpx(13.)))
                     .child(link("auth-resend", label, can).when(can, |d| {
                         d.on_click(cx.listener(|this, _, window, cx| this.resend(window, cx)))
                     }))
@@ -938,14 +990,14 @@ impl Render for AuthGate {
             );
         }
         if screen == Screen::SignIn {
-            let forgot = link("auth-forgot", "Forgot password?".into(), true)
+            let forgot = link("auth-forgot", t!("Forgot password?").into(), true)
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.go(Screen::Forgot, None, None, window, cx)
                 }))
                 .into_any_element();
             body.push(
                 field(
-                    "Password",
+                    t!("Password"),
                     Some(forgot),
                     crate::page::soft(Input::new(&self.password), cx)
                         .h(cpx(36.))
@@ -956,9 +1008,9 @@ impl Render for AuthGate {
         }
         if matches!(screen, Screen::SignUp | Screen::ResetPassword) {
             let label = if screen == Screen::ResetPassword {
-                "New password"
+                t!("New password")
             } else {
-                "Password"
+                t!("Password")
             };
             body.push(
                 field(
@@ -969,14 +1021,17 @@ impl Render for AuthGate {
                         .flex_col()
                         .gap(cpx(6.))
                         .child(crate::page::soft(Input::new(&self.password), cx).h(cpx(36.)))
-                        .child(help(format!("At least {MIN_PASSWORD} characters.")))
+                        .child(help(t!(
+                            "At least {MIN_PASSWORD} characters.",
+                            MIN_PASSWORD = MIN_PASSWORD
+                        )))
                         .into_any_element(),
                 )
                 .into_any_element(),
             );
             body.push(
                 field(
-                    "Confirm password",
+                    t!("Confirm password"),
                     None,
                     crate::page::soft(Input::new(&self.confirm), cx)
                         .h(cpx(36.))
@@ -1048,16 +1103,16 @@ impl Render for AuthGate {
                         .text_size(cpx(12.))
                         .text_color(theme.muted_foreground)
                         .child(div().flex_1().h(px(1.)).bg(theme.border))
-                        .child("or")
+                        .child(t!("or"))
                         .child(div().flex_1().h(px(1.)).bg(theme.border))
                         .into_any_element(),
                 );
             }
             for p in providers {
                 let (id, label) = if p == "google" {
-                    ("auth-google", "Continue with Google")
+                    ("auth-google", t!("Continue with Google"))
                 } else {
-                    ("auth-github", "Continue with GitHub")
+                    ("auth-github", t!("Continue with GitHub"))
                 };
                 body.push(
                     wide(id, label.into(), false)
@@ -1070,17 +1125,17 @@ impl Render for AuthGate {
                 );
             }
             body.push(foot(
-                "New to Wraithgrid?",
+                t!("New to Wraithgrid?"),
                 "auth-new",
-                "Create an account",
+                t!("Create an account"),
                 Screen::SignUp,
             ));
         }
         if screen == Screen::SignUp {
             body.push(foot(
-                "Already have an account?",
+                t!("Already have an account?"),
                 "auth-have",
-                "Sign in",
+                t!("Sign in"),
                 Screen::SignIn,
             ));
         }
@@ -1142,7 +1197,7 @@ impl AuthGate {
                 d.child(
                     div()
                         .id("auth-back")
-                        .a11y_button("Back")
+                        .a11y_button(t!("Back"))
                         .self_start()
                         .ml(cpx(-6.))
                         .mt(cpx(-4.))
@@ -1158,7 +1213,7 @@ impl AuthGate {
                             crate::tokens::r2(),
                         ))
                         .hover(|d| d.text_color(theme.foreground))
-                        .child("← Back")
+                        .child(t!("← Back"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             if let Some(to) = this.screen.back() {
                                 this.go(to, None, None, window, cx);
@@ -1173,7 +1228,7 @@ impl AuthGate {
                         .text_size(cpx(12.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.link)
-                        .child(format!("Step {n} of 3")),
+                        .child(t!("Step {n} of 3", n = n)),
                 )
             })
             .child(

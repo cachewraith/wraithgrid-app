@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use wraithgrid_chat::present::{step_ms, step_text, tool_state, ToolState, SHOW_TIME_MS};
 use wraithgrid_chat::{ChatItem, ToolItem, ToolKind};
+use wraithgrid_i18n::{t, tn};
 
 /// Steps of a run that is still going which stay in view.
 const LIVE_STEPS: usize = 3;
@@ -69,10 +70,6 @@ fn stays(t: &ToolItem, s: ToolState) -> bool {
         || is_plan_tool(&t.name)
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
-
 /// How a kind of step is counted in a run's line.
 type Words = fn(usize) -> String;
 
@@ -81,36 +78,36 @@ pub fn run_summary(steps: &[&ToolItem]) -> (String, String) {
     let count = |k: ToolKind| steps.iter().filter(|s| s.tool_kind == k).count();
     let words: [(ToolKind, Words); 8] = [
         (ToolKind::Shell, |n| {
-            format!("ran {}", plural(n, "command", "commands"))
+            tn!(n, "ran {n} command", "ran {n} commands")
         }),
         (ToolKind::Read, |n| {
-            format!("read {}", plural(n, "file", "files"))
+            tn!(n, "read {n} file", "read {n} files")
         }),
         (ToolKind::Search, |n| {
             if n == 1 {
-                "searched once".into()
+                t!("searched once").into()
             } else {
-                format!("searched {n} times")
+                t!("searched {n} times", n = n)
             }
         }),
         (ToolKind::Web, |n| {
-            format!("fetched {}", plural(n, "page", "pages"))
+            tn!(n, "fetched {n} page", "fetched {n} pages")
         }),
         (ToolKind::Edit, |n| {
-            format!("edited {}", plural(n, "file", "files"))
+            tn!(n, "edited {n} file", "edited {n} files")
         }),
         (ToolKind::Agent, |n| {
-            format!("ran {}", plural(n, "agent", "agents"))
+            tn!(n, "ran {n} agent", "ran {n} agents")
         }),
         (ToolKind::Todo, |n| {
             if n == 1 {
-                "updated the tasks".into()
+                t!("updated the tasks").into()
             } else {
-                format!("updated the tasks {n} times")
+                t!("updated the tasks {n} times", n = n)
             }
         }),
         (ToolKind::Other, |n| {
-            format!("used {}", plural(n, "tool", "tools"))
+            tn!(n, "used {n} tool", "used {n} tools")
         }),
     ];
     let label = words
@@ -123,9 +120,9 @@ pub fn run_summary(steps: &[&ToolItem]) -> (String, String) {
         .join(", ");
     let state_count = |st: ToolState| steps.iter().filter(|s| tool_state(s, false) == st).count();
     let failed = [
-        (ToolState::Error, "failed"),
-        (ToolState::Denied, "denied"),
-        (ToolState::Stopped, "stopped"),
+        (ToolState::Error, t!("failed")),
+        (ToolState::Denied, t!("denied")),
+        (ToolState::Stopped, t!("stopped")),
     ]
     .iter()
     .filter_map(|(st, w)| {
@@ -391,7 +388,7 @@ impl Plan<'_> {
                 run_summary(&hidden)
             } else {
                 (
-                    plural(hidden.len(), "earlier step", "earlier steps"),
+                    tn!(hidden.len(), "{n} earlier step", "{n} earlier steps"),
                     String::new(),
                 )
             };

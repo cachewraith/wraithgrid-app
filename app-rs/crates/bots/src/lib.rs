@@ -15,6 +15,7 @@
 
 use std::path::PathBuf;
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use serde::{Deserialize, Serialize};
 use wraithgrid_chat::ChatItem;
@@ -94,11 +95,11 @@ impl Platform {
             Platform::Telegram => (!t.is_empty() && t.len() <= 16 && t.bytes().all(|b| b.is_ascii_digit()))
                 .then(|| t.trim_start_matches('0').to_string())
                 .filter(|t| !t.is_empty())
-                .ok_or_else(|| "A Telegram user ID is a number, like 123456789. A username won\u{2019}t do: it can change hands.".into()),
+                .ok_or_else(|| t!("A Telegram user ID is a number, like 123456789. A username won\u{2019}t do: it can change hands.").into()),
             Platform::Slack => Some(t.to_ascii_uppercase())
                 .filter(|t| t.len() >= 8 && t.len() <= 16 && t.starts_with(['U', 'W']))
                 .filter(|t| t.bytes().all(|b| b.is_ascii_alphanumeric()))
-                .ok_or_else(|| "A Slack member ID looks like U012AB3CD. A display name won\u{2019}t do: anyone can take one.".into()),
+                .ok_or_else(|| t!("A Slack member ID looks like U012AB3CD. A display name won\u{2019}t do: anyone can take one.").into()),
         }
     }
 }

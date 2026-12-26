@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use gpui_kit::*;
 use wraithgrid_core::config::{ScheduleRun, ScheduleTarget, ScheduleWhen, ScheduledJob};
@@ -128,7 +129,7 @@ impl Shell {
             let runs = cx
                 .background_spawn(async move {
                     let env = crate::runtime::spawn_env_now();
-                    let path = env.get(if cfg!(windows) { "Path" } else { "PATH" });
+                    let path = env.get(if cfg!(windows) { t!("Path") } else { "PATH" });
                     let tools = Tools {
                         git: &wraithgrid_git::GitCli::default(),
                         // A failed check's log comes whole; only its end is kept.

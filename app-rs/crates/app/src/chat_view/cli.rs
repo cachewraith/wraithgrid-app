@@ -3,6 +3,7 @@
 //! but past the box, so a draft the user is writing stays. Approvals are never answered here.
 
 use std::sync::Arc;
+use wraithgrid_i18n::t;
 
 use gpui_kit::*;
 use wraithgrid_chat::composer::turn_failed;
@@ -105,7 +106,7 @@ impl ChatView {
             return Err("Wraithgrid is closing.".into());
         }
         if text.chars().count() > CHAT_TEXT_MAX {
-            return Err("The message is too long to send.".into());
+            return Err(t!("The message is too long to send.").into());
         }
         if let Some(name) = app_command(text) {
             return Err(format!("/{name} works only in the Wraithgrid window."));

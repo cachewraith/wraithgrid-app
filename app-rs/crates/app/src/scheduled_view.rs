@@ -6,6 +6,7 @@ mod events;
 
 use crate::tokens::cpx;
 use std::sync::Arc;
+use wraithgrid_i18n::{mark, t, tr};
 
 use gpui_kit::component::input::{InputState, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -37,18 +38,33 @@ pub enum ScheduledEvent {
     Close,
 }
 
-const DAYS: [&str; 7] = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+const DAYS: [&str; 7] = [
+    mark!("Su"),
+    mark!("Mo"),
+    mark!("Tu"),
+    mark!("We"),
+    mark!("Th"),
+    mark!("Fr"),
+    mark!("Sa"),
+];
 
 /// `ago`: `now`, `5m`, `3h`, `2d`, `4w`.
 fn ago(then: i64, now: i64) -> String {
-    let s = ((now - then) / 1000).max(0);
-    match s {
-        0..=59 => "now".into(),
-        60..=3599 => format!("{}m", s / 60),
-        3600..=86_399 => format!("{}h", s / 3600),
-        86_400..=604_799 => format!("{}d", s / 86_400),
-        _ => format!("{}w", s / 604_800),
+    crate::lang::ago(then, now)
+}
+
+/// A run's result (`ScheduleRun::result`) in words.
+fn result_word(r: &str) -> String {
+    match r {
+        "running" => t!("running"),
+        "done" => t!("done"),
+        "failed" => t!("failed"),
+        "missed" => t!("missed"),
+        "skipped" => t!("skipped"),
+        "waiting" => t!("waiting"),
+        r => r,
     }
+    .into()
 }
 
 /// The machine's time zone name (`Europe/Paris`), else its UTC offset.
@@ -67,19 +83,19 @@ fn zone_name() -> String {
 
 fn mode_label(m: ChatMode) -> &'static str {
     match m {
-        ChatMode::Default => "Ask before edits",
-        ChatMode::AcceptEdits => "Accept edits",
-        ChatMode::Plan => "Plan",
-        ChatMode::Auto => "Auto",
-        ChatMode::DontAsk => "Don't ask",
-        ChatMode::BypassPermissions => "Full access",
+        ChatMode::Default => t!("Ask before edits"),
+        ChatMode::AcceptEdits => t!("Accept edits"),
+        ChatMode::Plan => t!("Plan"),
+        ChatMode::Auto => t!("Auto"),
+        ChatMode::DontAsk => t!("Don't ask"),
+        ChatMode::BypassPermissions => t!("Full access"),
     }
 }
 
 /// Where a job's run goes, as its card says it.
 fn target_text(job: &ScheduledJob, ws: Option<&Workspace>) -> String {
     match &job.target {
-        ScheduleTarget::New => "new chat".into(),
+        ScheduleTarget::New => t!("new chat").into(),
         ScheduleTarget::Chat { pane_id } => {
             let title = ws.and_then(|w| {
                 w.panes
@@ -88,7 +104,10 @@ fn target_text(job: &ScheduledJob, ws: Option<&Workspace>) -> String {
                     .or_else(|| w.history.iter().map(|h| &h.pane).find(|p| &p.id == pane_id))
                     .map(|p| p.title.clone())
             });
-            format!("continues “{}”", title.as_deref().unwrap_or("a chat"))
+            t!(
+                "continues “{title}”",
+                title = title.as_deref().unwrap_or(t!("a chat"))
+            )
         }
     }
 }
@@ -227,14 +246,14 @@ impl ScheduledView {
             return vec![];
         };
         let mut items = vec![
-            (MenuAct::Run, "Run now"),
-            (MenuAct::Edit, "Edit"),
-            (MenuAct::Duplicate, "Duplicate"),
+            (MenuAct::Run, t!("Run now")),
+            (MenuAct::Edit, t!("Edit")),
+            (MenuAct::Duplicate, t!("Duplicate")),
         ];
         if job.runs.iter().any(|r| r.pane_id.is_some()) {
-            items.push((MenuAct::LastChat, "Open last chat"));
+            items.push((MenuAct::LastChat, t!("Open last chat")));
         }
-        items.push((MenuAct::Delete, "Delete"));
+        items.push((MenuAct::Delete, t!("Delete")));
         items
     }
 
@@ -330,7 +349,7 @@ impl ScheduledView {
         let menu = div()
             .id("sch-menu")
             .role(Role::Menu)
-            .aria_label("Job")
+            .aria_label(t!("Job"))
             .track_focus(&self.menu_focus)
             .absolute()
             .left(at.x.min(size.width - cpx(214.)).max(cpx(4.)))
@@ -403,12 +422,12 @@ impl Render for ScheduledView {
                 "{} · {}",
                 fmt_when(&tz, n, now),
                 if n > now {
-                    format!("in {}", fmt_until(n, now))
+                    t!("in {time}", time = fmt_until(n, now))
                 } else {
-                    "now".into()
+                    t!("now").into()
                 }
             ),
-            None if matches!(j.when, ScheduleWhen::Reset { .. }) => "after the reset".into(),
+            None if matches!(j.when, ScheduleWhen::Reset { .. }) => t!("after the reset").into(),
             None => "–".into(),
         };
         let ws_of = |id: &str| self.config.workspaces.iter().find(|w| w.id == id);
@@ -438,7 +457,7 @@ impl Render for ScheduledView {
                 .when_some(ws, |d, w| {
                     d.child(crate::shell::project_mark(&w.icon, 14., p.mu))
                 })
-                .child(ws.map_or("project missing".to_string(), |w| w.name.clone()))
+                .child(ws.map_or(t!("project missing").to_string(), |w| w.name.clone()))
                 .children(extra)
         };
 
@@ -454,7 +473,7 @@ impl Render for ScheduledView {
                 };
                 let (cancel, send) = (j.id.clone(), j.id.clone());
                 let when = match j.next_at {
-                    None => "after the reset".to_string(),
+                    None => t!("after the reset").to_string(),
                     Some(_) => next_text(j),
                 };
                 let row = div()
@@ -481,7 +500,7 @@ impl Render for ScheduledView {
                                     div()
                                         .child(format!(
                                             "“{}”",
-                                            title.as_deref().unwrap_or("a chat")
+                                            title.as_deref().unwrap_or(t!("a chat"))
                                         ))
                                         .into_any_element(),
                                     div().child("·").into_any_element(),
@@ -493,7 +512,7 @@ impl Render for ScheduledView {
                     .child(
                         btn(
                             SharedString::from(format!("q-cancel-{}", j.id)),
-                            "Cancel",
+                            t!("Cancel"),
                             None,
                             Btn::Ghost,
                             true,
@@ -507,7 +526,7 @@ impl Render for ScheduledView {
                     .child(
                         btn(
                             SharedString::from(format!("q-send-{}", j.id)),
-                            "Send now",
+                            t!("Send now"),
                             None,
                             Btn::Plain,
                             true,
@@ -542,7 +561,11 @@ impl Render for ScheduledView {
                     let sw = crate::switch::Switch::new(SharedString::from(format!("sw-{}", j.id)))
                         .color(crate::theme::accent(cx))
                         .checked(enabled)
-                        .accessibility_label(if enabled { "Turn off" } else { "Turn on" })
+                        .accessibility_label(if enabled {
+                            t!("Turn off")
+                        } else {
+                            t!("Turn on")
+                        })
                         .on_click(cx.listener(move |_, on: &bool, _, cx| {
                             cx.emit(ScheduledEvent::Toggle(id.clone(), *on));
                         }));
@@ -565,14 +588,20 @@ impl Render for ScheduledView {
                 }
                 who.push(
                     div()
-                        .child(account.map_or("account missing".to_string(), |a| a.name.clone()))
+                        .child(
+                            account.map_or(t!("account missing").to_string(), |a| a.name.clone()),
+                        )
                         .into_any_element(),
                 );
                 let next = div()
                     .truncate()
                     .text_size(z(12.))
                     .text_color(p.fa)
-                    .child(if enabled { next_text(j) } else { "Off".into() })
+                    .child(if enabled {
+                        next_text(j)
+                    } else {
+                        t!("Off").into()
+                    })
                     .into_any_element();
                 let last_el = match last {
                     Some(r) => div()
@@ -587,7 +616,7 @@ impl Render for ScheduledView {
                             crate::motion::sweep(
                                 div(),
                                 SharedString::from(format!("sch-run-{}", j.id)),
-                                r.result.clone(),
+                                result_word(&r.result),
                                 p.ok,
                                 p.ok,
                                 p.mu,
@@ -595,7 +624,7 @@ impl Render for ScheduledView {
                         } else {
                             div()
                                 .text_color(tone(&r.result))
-                                .child(r.result.clone())
+                                .child(result_word(&r.result))
                                 .into_any_element()
                         })
                         .child(" · ")
@@ -696,7 +725,7 @@ impl Render for ScheduledView {
                     .child(
                         icon_btn(
                             SharedString::from(format!("more-{}", j.id)),
-                            format!("Job actions: {}", first_line(&j.prompt)),
+                            t!("Job actions: {prompt}", prompt = first_line(&j.prompt)),
                             "More",
                             cx,
                         )
@@ -713,7 +742,7 @@ impl Render for ScheduledView {
 
         let new_job = btn(
             "job-new",
-            "New job",
+            t!("New job"),
             Some("Plus"),
             Btn::Primary,
             false,
@@ -725,12 +754,9 @@ impl Render for ScheduledView {
         let (outer, column) = page::page_at("scheduled-scroll", &self.width, &[620.], cx);
         let column = column
             .child(page::header(
-                "Scheduled",
+                t!("Scheduled"),
                 None,
-                Some(format!(
-                    "Runs while Wraithgrid or its tray icon is open · times in {}",
-                    zone_name()
-                )),
+                Some(t!("Runs while Wraithgrid or its tray icon is open · times in {zone_name}", zone_name = zone_name())),
                 vec![new_job],
                 cx,
             ))
@@ -739,24 +765,24 @@ impl Render for ScheduledView {
                     div()
                         .id("sch-q")
                         .role(Role::Group)
-                        .aria_label("Queued messages")
+                        .aria_label(t!("Queued messages"))
                         .flex()
                         .flex_col()
-                        .child(page::counted_head("Queued messages", queued.len(), cx))
+                        .child(page::counted_head(t!("Queued messages"), queued.len(), cx))
                         .children(queued_cards),
                 )
             })
             .child(if jobs.is_empty() {
                 page::empty(
-                    "No scheduled chats",
-                    "Start chats on a schedule, when a limit resets, or when something happens on GitHub.",
+                    t!("No scheduled chats"),
+                    t!("Start chats on a schedule, when a limit resets, or when something happens on GitHub."),
                     cx,
                 )
             } else {
                 div()
                     .flex()
                     .flex_col()
-                    .child(page::counted_head("Jobs", jobs.len(), cx))
+                    .child(page::counted_head(t!("Jobs"), jobs.len(), cx))
                     .children(job_rows)
             });
 
@@ -890,7 +916,9 @@ impl JobDialog {
         let prompt_text = job.prompt.clone();
         let prompt = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder("Review the open PRs in this repo and list which ones need me.")
+                .placeholder(t!(
+                    "Review the open PRs in this repo and list which ones need me."
+                ))
                 .auto_grow(3, 8)
                 .default_value(prompt_text)
         });
@@ -951,25 +979,28 @@ impl JobDialog {
             Kind::Once => {
                 let at = Self::value(&self.at, cx);
                 match parse_local(&chrono::Local, &at) {
-                    None => out.push(("at", "A date and time like 2026-11-13T09:00.".to_string())),
+                    None => out.push((
+                        "at",
+                        t!("A date and time like 2026-11-13T09:00.").to_string(),
+                    )),
                     Some(t) if t <= self.now => {
-                        out.push(("at", "That time has passed.".to_string()))
+                        out.push(("at", t!("That time has passed.").to_string()))
                     }
                     Some(_) => {}
                 }
             }
             Kind::Daily | Kind::Weekly => {
                 if !time_ok(&Self::value(&self.time, cx)) {
-                    out.push(("time", "A time like 09:00 (00:00–23:59).".to_string()));
+                    out.push(("time", t!("A time like 09:00 (00:00–23:59).").to_string()));
                 }
             }
             Kind::Hours => {
                 let every = Self::value(&self.every, cx);
                 if !every.parse::<i64>().is_ok_and(|n| (1..=24).contains(&n)) {
-                    out.push(("every", "A whole number of hours, 1 to 24.".to_string()));
+                    out.push(("every", t!("A whole number of hours, 1 to 24.").to_string()));
                 }
                 if !time_ok(&Self::value(&self.from, cx)) {
-                    out.push(("from", "A time like 09:00 (00:00–23:59).".to_string()));
+                    out.push(("from", t!("A time like 09:00 (00:00–23:59).").to_string()));
                 }
             }
             Kind::Reset => {}
@@ -1354,9 +1385,9 @@ impl Render for JobDialog {
         };
         let bad = |field: &str| problems.iter().any(|(f, _)| *f == field);
         let title = if self.editing {
-            "Edit scheduled job"
+            t!("Edit scheduled job")
         } else {
-            "New scheduled job"
+            t!("New scheduled job")
         };
         let mut cells: Vec<Cell> = vec![];
 
@@ -1368,7 +1399,7 @@ impl Render for JobDialog {
             .position(|w| w.id == self.job.ws_id);
         let projects = self.select(
             "job-ws",
-            "Project",
+            t!("Project"),
             self.config
                 .workspaces
                 .iter()
@@ -1386,7 +1417,7 @@ impl Render for JobDialog {
             cx,
         );
         cells.push(Cell::One(
-            team_f("Project", projects, cx).into_any_element(),
+            team_f(t!("Project"), projects, cx).into_any_element(),
         ));
         let acct_at = self
             .config
@@ -1395,7 +1426,7 @@ impl Render for JobDialog {
             .position(|a| a.id == self.job.account_id);
         let accounts = self.select(
             "job-acct",
-            "Account",
+            t!("Account"),
             self.config
                 .accounts
                 .iter()
@@ -1412,7 +1443,7 @@ impl Render for JobDialog {
             cx,
         );
         cells.push(Cell::One(
-            team_f("Account", accounts, cx).into_any_element(),
+            team_f(t!("Account"), accounts, cx).into_any_element(),
         ));
 
         if needs_folder {
@@ -1428,7 +1459,7 @@ impl Render for JobDialog {
                 .child(
                     btn(
                         "job-folder-choose",
-                        "Choose…",
+                        t!("Choose…"),
                         None,
                         Btn::Ghost,
                         false,
@@ -1438,9 +1469,9 @@ impl Render for JobDialog {
                     .on_click(cx.listener(|this, _, window, cx| this.choose_folder(window, cx))),
                 );
             cells.push(Cell::Wide(
-                team_f("Folder", row, cx)
+                team_f(t!("Folder"), row, cx)
                     .child(job_note(
-                        "This project has no folder. Pick one: the job's chats start there, and it's saved on the project.",
+                        t!("This project has no folder. Pick one: the job's chats start there, and it's saved on the project."),
                         p.warn,
                     ))
                     .into_any_element(),
@@ -1456,15 +1487,17 @@ impl Render for JobDialog {
             .bg(p.fill)
             .text_size(z(13.))
             .child(Textarea::new(&self.prompt).appearance(false));
-        cells.push(Cell::Wide(team_f("Prompt", prompt, cx).into_any_element()));
+        cells.push(Cell::Wide(
+            team_f(t!("Prompt"), prompt, cx).into_any_element(),
+        ));
 
         // `.seg.job-seg`: the five kinds share the width, 12px words.
         let kinds = [
-            (Kind::Once, "Once"),
-            (Kind::Daily, "Daily"),
-            (Kind::Weekly, "Weekly"),
-            (Kind::Hours, "Every N hours"),
-            (Kind::Reset, "Limit resets"),
+            (Kind::Once, t!("Once")),
+            (Kind::Daily, t!("Daily")),
+            (Kind::Weekly, t!("Weekly")),
+            (Kind::Hours, t!("Every N hours")),
+            (Kind::Reset, t!("Limit resets")),
         ]
         .map(|(k, l)| {
             crate::settings::screen::seg_item(format!("job-kind-{l}"), l, self.kind == k, cx)
@@ -1478,11 +1511,13 @@ impl Render for JobDialog {
             .w_full()
             .id("job-when")
             .role(Role::RadioGroup)
-            .aria_label("When")
+            .aria_label(t!("When"))
             .children(kinds);
         let happens = self.event_kinds(cx);
         cells.push(Cell::Wide(
-            team_f("When", seg, cx).child(happens).into_any_element(),
+            team_f(t!("When"), seg, cx)
+                .child(happens)
+                .into_any_element(),
         ));
         if self.kind == Kind::Event {
             cells.extend(self.event_cells(window, cx));
@@ -1490,9 +1525,13 @@ impl Render for JobDialog {
 
         match self.kind {
             Kind::Once => cells.push(Cell::One(
-                team_f("Date and time", Self::input(&self.at, bad("at"), cx), cx)
-                    .children(problem("at"))
-                    .into_any_element(),
+                team_f(
+                    t!("Date and time"),
+                    Self::input(&self.at, bad("at"), cx),
+                    cx,
+                )
+                .children(problem("at"))
+                .into_any_element(),
             )),
             Kind::Weekly => {
                 let days = self.days();
@@ -1502,7 +1541,7 @@ impl Render for JobDialog {
                     let on = days.contains(&i);
                     div()
                         .id(SharedString::from(format!("job-day-{d}")))
-                        .a11y_toggle(d.to_string(), on)
+                        .a11y_toggle(tr(d).to_string(), on)
                         .w(z(34.))
                         .h(z(30.))
                         .flex()
@@ -1513,7 +1552,7 @@ impl Render for JobDialog {
                         .text_color(if on { p.tx } else { p.fa })
                         .text_size(z(12.))
                         .cursor_pointer()
-                        .child(*d)
+                        .child(tr(d))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let mut days = this.days();
                             if let Some(at) = days.iter().position(|x| *x == i) {
@@ -1533,17 +1572,17 @@ impl Render for JobDialog {
                 let row = div()
                     .id("job-days")
                     .role(Role::Group)
-                    .aria_label("Days")
+                    .aria_label(t!("Days"))
                     .flex()
                     .gap(z(4.))
                     .children(buttons);
-                cells.push(Cell::One(team_f("Days", row, cx).into_any_element()));
+                cells.push(Cell::One(team_f(t!("Days"), row, cx).into_any_element()));
             }
             _ => {}
         }
         if matches!(self.kind, Kind::Weekly | Kind::Daily) {
             cells.push(Cell::One(
-                team_f("Time", Self::input(&self.time, bad("time"), cx), cx)
+                team_f(t!("Time"), Self::input(&self.time, bad("time"), cx), cx)
                     .children(problem("time"))
                     .into_any_element(),
             ));
@@ -1551,7 +1590,7 @@ impl Render for JobDialog {
         if self.kind == Kind::Hours {
             cells.push(Cell::One(
                 team_f(
-                    "Every (hours)",
+                    t!("Every (hours)"),
                     Self::input(&self.every, bad("every"), cx),
                     cx,
                 )
@@ -1559,9 +1598,13 @@ impl Render for JobDialog {
                 .into_any_element(),
             ));
             cells.push(Cell::One(
-                team_f("Starting at", Self::input(&self.from, bad("from"), cx), cx)
-                    .children(problem("from"))
-                    .into_any_element(),
+                team_f(
+                    t!("Starting at"),
+                    Self::input(&self.from, bad("from"), cx),
+                    cx,
+                )
+                .children(problem("from"))
+                .into_any_element(),
             ));
         }
         if self.kind == Kind::Reset {
@@ -1571,8 +1614,8 @@ impl Render for JobDialog {
             };
             let limit = self.select(
                 "job-win",
-                "Which limit",
-                vec!["5-hour".into(), "Weekly".into()],
+                t!("Which limit"),
+                vec!["5-hour".into(), t!("Weekly").into()],
                 Some(at),
                 |this, i, cx| {
                     this.job.when = ScheduleWhen::Reset {
@@ -1584,7 +1627,7 @@ impl Render for JobDialog {
                 cx,
             );
             cells.push(Cell::One(
-                team_f("Which limit", limit, cx).into_any_element(),
+                team_f(t!("Which limit"), limit, cx).into_any_element(),
             ));
         }
 
@@ -1610,9 +1653,9 @@ impl Render for JobDialog {
         let ids: Vec<String> = chats.iter().map(|(id, _)| id.clone()).collect();
         let wheres = self.select(
             "job-where",
-            "Where",
-            std::iter::once("New chat in the project".to_string())
-                .chain(chats.iter().map(|(_, t)| format!("Continue “{t}”")))
+            t!("Where"),
+            std::iter::once(t!("New chat in the project").to_string())
+                .chain(chats.iter().map(|(_, t)| t!("Continue “{t}”", t = t)))
                 .collect(),
             target_at,
             move |this, i, cx| {
@@ -1625,7 +1668,9 @@ impl Render for JobDialog {
             window,
             cx,
         );
-        cells.push(Cell::One(team_f("Where", wheres, cx).into_any_element()));
+        cells.push(Cell::One(
+            team_f(t!("Where"), wheres, cx).into_any_element(),
+        ));
 
         // `.team-3`: Model, Effort and Mode, 1 : 0.8 : 1.5.
         let model = Self::value(&self.model, cx);
@@ -1636,7 +1681,7 @@ impl Render for JobDialog {
         };
         let efforts = self.select(
             "job-effort",
-            "Effort",
+            t!("Effort"),
             std::iter::once("default".to_string())
                 .chain(ChatEffort::ALL.iter().map(|e| e.as_str().to_string()))
                 .collect(),
@@ -1653,7 +1698,7 @@ impl Render for JobDialog {
         let mode = self.job.chat_mode.unwrap_or(ChatMode::Default);
         let modes = self.select(
             "job-mode",
-            "Mode",
+            t!("Mode"),
             ChatMode::ALL
                 .iter()
                 .map(|m| mode_label(*m).to_string())
@@ -1671,15 +1716,16 @@ impl Render for JobDialog {
             .flex()
             .gap(z(10.))
             .child(grow(
-                team_f("Model", Self::input(&self.model, model_bad, cx), cx),
+                team_f(t!("Model"), Self::input(&self.model, model_bad, cx), cx),
                 1.,
             ))
-            .child(grow(team_f("Effort", efforts, cx), 0.8))
-            .child(grow(team_f("Mode", modes, cx), 1.5));
+            .child(grow(team_f(t!("Effort"), efforts, cx), 0.8))
+            .child(grow(team_f(t!("Mode"), modes, cx), 1.5));
         cells.push(Cell::Wide(three.into_any_element()));
         if self.job.chat_mode == Some(ChatMode::BypassPermissions) {
             cells.push(Cell::Wide(
-                job_note("Runs every tool without asking, unattended.", p.warn).into_any_element(),
+                job_note(t!("Runs every tool without asking, unattended."), p.warn)
+                    .into_any_element(),
             ));
         }
         if self.kind == Kind::Event {
@@ -1727,7 +1773,7 @@ impl Render for JobDialog {
             div()
                 .id("job-limit")
                 .role(Role::RadioGroup)
-                .aria_label("If the account is at its limit")
+                .aria_label(t!("If the account is at its limit"))
                 .flex()
                 .flex_col()
                 .gap(z(6.))
@@ -1735,13 +1781,15 @@ impl Render for JobDialog {
                     div()
                         .text_size(z(12.))
                         .text_color(p.fa)
-                        .child("If the account is at its limit"),
+                        .child(t!("If the account is at its limit")),
                 )
-                .child(limit("wait", "Wait for the reset", None))
+                .child(limit("wait", t!("Wait for the reset"), None))
                 .child(limit(
                     "switch",
-                    "Let “Switch account at limit” carry it to another account",
-                    Some("Only when that setting is on; never another account otherwise."),
+                    t!("Let “Switch account at limit” carry it to another account"),
+                    Some(t!(
+                        "Only when that setting is on; never another account otherwise."
+                    )),
                 ))
                 .into_any_element(),
         ));
@@ -1751,17 +1799,34 @@ impl Render for JobDialog {
             .collect();
         if !next.is_empty() {
             cells.push(Cell::Wide(
-                job_note(format!("Next runs: {}", next.join(" · ")), p.fa).into_any_element(),
+                job_note(t!("Next runs: {value}", value = next.join(" · ")), p.fa)
+                    .into_any_element(),
             ));
         }
         cells.extend(self.run_list(cx).map(Cell::Wide));
 
-        let save = btn("job-save", "Save job", None, Btn::Primary, false, ready, cx)
-            .when(ready, |d| {
-                d.on_click(cx.listener(|this, _, _, cx| this.save(cx)))
-            });
-        let cancel = btn("job-cancel", "Cancel", None, Btn::Ghost, false, true, cx)
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(JobEvent::Cancel)));
+        let save = btn(
+            "job-save",
+            t!("Save job"),
+            None,
+            Btn::Primary,
+            false,
+            ready,
+            cx,
+        )
+        .when(ready, |d| {
+            d.on_click(cx.listener(|this, _, _, cx| this.save(cx)))
+        });
+        let cancel = btn(
+            "job-cancel",
+            t!("Cancel"),
+            None,
+            Btn::Ghost,
+            false,
+            true,
+            cx,
+        )
+        .on_click(cx.listener(|_, _, _, cx| cx.emit(JobEvent::Cancel)));
         let form = div()
             .id("job-form")
             .track_focus(&self.focus)

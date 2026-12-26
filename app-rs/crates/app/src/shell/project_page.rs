@@ -4,6 +4,7 @@
 //! a CLI's session as a chat that resumes it.
 
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use gpui_kit::*;
 use wraithgrid_core::config::{ProjectAction, WorktreeSetup};
@@ -186,18 +187,18 @@ impl Shell {
         }
         let config = self.config().clone();
         let Some(ws) = config.workspaces.iter().find(|w| w.id == ws_id).cloned() else {
-            return self.cli_session_failed("That project is gone.".into(), cx);
+            return self.cli_session_failed(t!("That project is gone.").into(), cx);
         };
         if ws.machine_id.is_some() {
-            return self.cli_session_failed("Only on this computer for now".into(), cx);
+            return self.cli_session_failed(t!("Only on this computer for now").into(), cx);
         }
         let Some(account) = config.account(&row.account_id).cloned() else {
-            return self.cli_session_failed("That account is gone.".into(), cx);
+            return self.cli_session_failed(t!("That account is gone.").into(), cx);
         };
         let home = home_dir();
         let Some(cli) = cli_account(&account, &home) else {
             return self.cli_session_failed(
-                "Only claude and codex sessions can be opened here.".into(),
+                t!("Only claude and codex sessions can be opened here.").into(),
                 cx,
             );
         };
@@ -218,7 +219,7 @@ impl Shell {
                     }
                 };
                 if !this.config().workspaces.iter().any(|w| w.id == ws_id) {
-                    return this.cli_session_failed("That project is gone.".into(), cx);
+                    return this.cli_session_failed(t!("That project is gone.").into(), cx);
                 }
                 if this.config().active_workspace != ws_id {
                     this.select_workspace(ws_id.clone(), cx);

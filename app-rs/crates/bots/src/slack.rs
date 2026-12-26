@@ -9,6 +9,7 @@
 
 use std::net::{TcpStream, ToSocketAddrs as _};
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use serde_json::{json, Value};
 use tungstenite::stream::MaybeTlsStream;
@@ -505,7 +506,7 @@ impl Messenger for Slack {
                         }
                         "disconnect" if s(&v, "reason") == "link_disabled" => {
                             return Err(Fail::Said(
-                                "Socket Mode is turned off for the app. Turn it on in the app\u{2019}s settings.".into(),
+                                t!("Socket Mode is turned off for the app. Turn it on in the app\u{2019}s settings.").into(),
                             ));
                         }
                         // Slack wants a new connection, as it does every few hours.

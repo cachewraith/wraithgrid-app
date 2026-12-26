@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use wraithgrid_i18n::t;
 
 use serde::{Deserialize, Serialize};
 
@@ -167,14 +168,14 @@ pub fn commit_files(
         return Err(problem.into());
     }
     if files.is_empty() {
-        return Err("Choose a file to commit first.".into());
+        return Err(t!("Choose a file to commit first.").into());
     }
     let changes = list_changes(run, cwd).map_err(|e| e.first_line())?.changes;
     if let Some(gone) = files
         .iter()
         .find(|f| !changes.iter().any(|c| c.path == **f))
     {
-        return Err(format!("{gone} has no changes any more."));
+        return Err(t!("{gone} has no changes any more.", gone = gone));
     }
     let picked: HashSet<&String> = files.iter().collect();
     let chosen: Vec<&GitChange> = changes
@@ -187,7 +188,7 @@ pub fn commit_files(
         .map(|p| literal(p))
         .collect();
     if paths.iter().map(|p| p.len() + 3).sum::<usize>() > PATHS_MAX {
-        return Err("Too many files to choose at once. Commit all, or in two parts.".into());
+        return Err(t!("Too many files to choose at once. Commit all, or in two parts.").into());
     }
     // commit --only takes files git knows: new ones are only named to it, not staged.
     let added: Vec<String> = chosen
@@ -248,31 +249,37 @@ pub fn discard_file(
 ) -> Result<String, String> {
     let l = list_changes(run, cwd).map_err(|e| e.first_line())?;
     let Some(c) = l.changes.iter().find(|c| c.path == file) else {
-        return Err(format!("{file} has no changes any more."));
+        return Err(t!("{file} has no changes any more.", file = file));
     };
     if !plain_path(&l.root, &c.path) || c.from.as_ref().is_some_and(|f| !plain_path(&l.root, f)) {
-        return Err(format!("{file} is not a plain file of this repository."));
+        return Err(t!(
+            "{file} is not a plain file of this repository.",
+            file = file
+        ));
     }
     if c.stamp == "dir" {
-        return Err(format!("{file} is a folder."));
+        return Err(t!("{file} is a folder.", file = file));
     }
     if c.stamp != stamp {
-        return Err(format!("{file} changed just now. Look at it again first."));
+        return Err(t!(
+            "{file} changed just now. Look at it again first.",
+            file = file
+        ));
     }
     if c.status == "?" {
         return std::fs::remove_file(l.root.join(&c.path))
             .map(|()| format!("Deleted {file}"))
-            .map_err(|e| format!("Could not delete {file}: {e}"));
+            .map_err(|e| t!("Could not delete {file}: {e}", file = file, e = e));
     }
     // A file in conflict is listed as modified too, by some gits.
     let unmerged = run
         .run(&["ls-files", "-u", "--", &literal(&c.path)], cwd, false)
         .map_err(|e| e.first_line())?;
     if c.status == "U" || !unmerged.is_empty() {
-        return Err(format!("{file} is in conflict: resolve it first."));
+        return Err(t!("{file} is in conflict: resolve it first.", file = file));
     }
     if l.unborn && c.status == "A" {
-        return Err("There is no commit to go back to yet.".into());
+        return Err(t!("There is no commit to go back to yet.").into());
     }
     // git would write over a file that is on disk where the old one goes back to.
     let back = if c.status == "D" {
@@ -281,7 +288,10 @@ pub fn discard_file(
         c.from.as_ref()
     };
     if let Some(back) = back.filter(|b| file_stamp(&l.root.join(b)) != "gone") {
-        return Err(format!("{back} is on disk again: move it away first."));
+        return Err(t!(
+            "{file} is on disk again: move it away first.",
+            file = back
+        ));
     }
     let spec: Vec<String> = [Some(&c.path), c.from.as_ref()]
         .into_iter()

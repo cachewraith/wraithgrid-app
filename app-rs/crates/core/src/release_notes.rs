@@ -5,6 +5,7 @@
 //! (capped) for after the update, and the version that ran last ("updated from").
 
 use std::path::Path;
+use wraithgrid_i18n::t;
 
 use regex::Regex;
 use serde_json::{json, Value};
@@ -419,8 +420,14 @@ pub fn notice_once(
         json!({ "lastNotified": latest.version }).to_string() + "\n",
     );
     Some((
-        format!("Wraithgrid {} is available", latest.version),
-        format!("You have {current}. Click to update from Settings."),
+        t!(
+            "Wraithgrid {version} is available",
+            version = latest.version
+        ),
+        t!(
+            "You have {current}. Click to update from Settings.",
+            current = current
+        ),
     ))
 }
 

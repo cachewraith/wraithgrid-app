@@ -3,6 +3,7 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
+use wraithgrid_i18n::t;
 
 use crate::agent_cli::AgentCli;
 use crate::config::Config;
@@ -60,7 +61,7 @@ pub fn check_program(cli: AgentCli, path: &Path, os: Os) -> Result<(), String> {
     let bin = cli.spec().bin;
     let shown = path.display();
     if !path.is_file() {
-        return Err(format!("There's no program at {shown}."));
+        return Err(t!("There's no program at {shown}.", shown = shown));
     }
     if os == Os::Windows {
         // npm also leaves an extensionless shell script and a .ps1 beside the .cmd.
@@ -70,8 +71,10 @@ pub fn check_program(cli: AgentCli, path: &Path, os: Os) -> Result<(), String> {
                 .any(|x| e.eq_ignore_ascii_case(x))
         });
         if !runs {
-            return Err(format!(
-                "Windows can't run {shown}. Pick {bin}.exe or {bin}.cmd instead."
+            return Err(t!(
+                "Windows can't run {shown}. Pick {bin}.exe or {bin}.cmd instead.",
+                shown = shown,
+                bin = bin
             ));
         }
     }
@@ -79,8 +82,10 @@ pub fn check_program(cli: AgentCli, path: &Path, os: Os) -> Result<(), String> {
     if os != Os::Windows {
         use std::os::unix::fs::PermissionsExt;
         if std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o111 == 0) {
-            return Err(format!(
-                "{shown} isn't marked as executable. Pick the {bin} program itself."
+            return Err(t!(
+                "{shown} isn't marked as executable. Pick the {bin} program itself.",
+                shown = shown,
+                bin = bin
             ));
         }
     }
@@ -126,9 +131,13 @@ impl fmt::Display for CliProblem {
 
 fn bad_path(cli: AgentCli, why: &str) -> CliProblem {
     CliProblem {
-        title: format!("{}'s path in Settings doesn't work.", cli.spec().label),
-        detail: format!(
-            "{why} Set its path again, or clear it in Settings → Agent CLIs to look on PATH."
+        title: t!(
+            "{label}'s path in Settings doesn't work.",
+            label = cli.spec().label
+        ),
+        detail: t!(
+            "{why} Set its path again, or clear it in Settings → Agent CLIs to look on PATH.",
+            why = why
         ),
     }
 }
@@ -139,16 +148,17 @@ pub fn cli_problem(cli: AgentCli, state: &CliState) -> Option<CliProblem> {
     match state {
         CliState::Found(_) => None,
         CliState::NotInstalled => Some(CliProblem {
-            title: format!("{} isn't installed.", spec.label),
-            detail: format!(
-                "Wraithgrid runs the {} command, which isn't on this computer yet. Install it, \
+            title: t!("{label} isn't installed.", label = spec.label),
+            detail: t!(
+                "Wraithgrid runs the {bin} command, which isn't on this computer yet. Install it, \
                  then try again.",
-                spec.bin
+                bin = spec.bin
             ),
         }),
-        CliState::SetPathMissing(path) => {
-            Some(bad_path(cli, &format!("There's no program at {path}.")))
-        }
+        CliState::SetPathMissing(path) => Some(bad_path(
+            cli,
+            &t!("There's no program at {path}.", path = path),
+        )),
         CliState::SetPathUnrunnable(why) => Some(bad_path(cli, why)),
     }
 }

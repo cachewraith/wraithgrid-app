@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use wraithgrid_git::RepoEvent;
+use wraithgrid_i18n::t;
 
 /// Characters of a webhook's body kept for the prompt.
 pub const BODY_KEPT: usize = 20_000;
@@ -87,8 +88,12 @@ impl Event {
         let s = match (self.action.as_str(), self.number) {
             ("webhook", _) if self.name.is_empty() => "Webhook".into(),
             ("webhook", _) => format!("Webhook · {}", self.name),
-            ("failed", 0) => format!("{} failed on {}", self.check, self.branch),
-            ("failed", n) => format!("{} failed on #{n}", self.check),
+            ("failed", 0) => t!(
+                "{check} failed on {branch}",
+                check = self.check,
+                branch = self.branch
+            ),
+            ("failed", n) => t!("{check} failed on #{n}", check = self.check, n = n),
             (action, n) => format!("#{n} {action}: {}", self.title),
         };
         plain(&s).chars().take(CAUSE_MAX).collect()
@@ -279,7 +284,9 @@ pub fn prompt_problem(prompt: &str) -> Option<&'static str> {
     ["/remember", "/side", "/btw"]
         .iter()
         .any(|c| first.eq_ignore_ascii_case(c))
-        .then_some("/remember, /side and /btw don't work in a job that waits for an event.")
+        .then_some(t!(
+            "/remember, /side and /btw don't work in a job that waits for an event."
+        ))
 }
 
 #[cfg(test)]

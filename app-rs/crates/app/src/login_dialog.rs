@@ -9,6 +9,7 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
+use wraithgrid_i18n::t;
 
 use futures::StreamExt as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -140,7 +141,7 @@ impl LoginDialog {
             env,
             cwd,
         } = spawn;
-        let code = cx.new(|cx| InputState::new(window, cx).placeholder("Code"));
+        let code = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Code")));
         cx.subscribe(&code, |this, _, e: &InputEvent, cx| match e {
             InputEvent::PressEnter { .. } => this.submit(cx),
             InputEvent::Change => cx.notify(),
@@ -246,9 +247,10 @@ impl LoginDialog {
                 });
             }
             Err(e) => {
-                let _ = tx.unbounded_send(Out::Exit(Some(format!(
-                    "Could not run {}: {e}",
-                    self.program.display()
+                let _ = tx.unbounded_send(Out::Exit(Some(t!(
+                    "Could not run {program}: {e}",
+                    program = self.program.display(),
+                    e = e
                 ))));
             }
         }
@@ -314,7 +316,7 @@ impl LoginDialog {
                 } else {
                     this.step = Step::Error(error.unwrap_or_else(|| {
                         if last.is_empty() {
-                            "Sign-in did not finish.".into()
+                            t!("Sign-in did not finish.").into()
                         } else {
                             last
                         }
@@ -409,16 +411,20 @@ impl Render for LoginDialog {
             crate::page::inked(id, label, None, kind, false, true, inks)
         };
         let title = match &self.step {
-            Step::Done(_) => format!("{} is signed in", self.name),
-            _ => format!("Sign in to {} as {}", self.service, self.name),
+            Step::Done(_) => t!("{name} is signed in", name = self.name),
+            _ => t!(
+                "Sign in to {service} as {name}",
+                service = self.service,
+                name = self.name
+            ),
         };
         let mut body: Vec<AnyElement> = vec![];
         let mut actions: Vec<AnyElement> = vec![];
         match &self.step {
             Step::Starting => {
-                body.push(hint("Starting the sign-in…".into()).into_any_element());
+                body.push(hint(t!("Starting the sign-in…").into()).into_any_element());
                 actions.push(
-                    button("login-cancel", "Cancel", Btn::Ghost)
+                    button("login-cancel", t!("Cancel"), Btn::Ghost)
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(LoginEvent::Close)))
                         .into_any_element(),
                 );
@@ -433,10 +439,10 @@ impl Render for LoginDialog {
                     .flex()
                     .gap_2()
                     .child(
-                        button("login-open", "Open sign-in page", Btn::Plain)
+                        button("login-open", t!("Open sign-in page"), Btn::Plain)
                             .on_click(move |_, _, cx| cx.open_url(&open)),
                     )
-                    .child(button("login-copy", "Copy link", Btn::Plain).on_click(
+                    .child(button("login-copy", t!("Copy link"), Btn::Plain).on_click(
                         move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
                         },
@@ -444,8 +450,10 @@ impl Render for LoginDialog {
                 if let Some(code) = device_code {
                     let copy_code = code.clone();
                     body.push(
-                        hint("Open the sign-in page and enter this one-time code there.".into())
-                            .into_any_element(),
+                        hint(
+                            t!("Open the sign-in page and enter this one-time code there.").into(),
+                        )
+                        .into_any_element(),
                     );
                     body.push(
                         // `.login-device`: the code large in a bordered box, 10 from its button.
@@ -465,24 +473,26 @@ impl Render for LoginDialog {
                                     .text_size(z(20.))
                                     .child(code.clone()),
                             )
-                            .child(button("login-copy-code", "Copy code", Btn::Plain).on_click(
-                                move |_, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                        copy_code.clone(),
-                                    ))
-                                },
-                            ))
+                            .child(
+                                button("login-copy-code", t!("Copy code"), Btn::Plain).on_click(
+                                    move |_, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            copy_code.clone(),
+                                        ))
+                                    },
+                                ),
+                            )
                             .into_any_element(),
                     );
                     body.push(link.into_any_element());
                     body.push(
-                        hint("This moves on by itself once you finish in the browser.".into())
+                        hint(t!("This moves on by itself once you finish in the browser.").into())
                             .into_any_element(),
                     );
                 } else {
                     body.push(
                         hint(
-                            "Your browser opens Claude’s sign-in page. If it didn’t, open it here."
+                            t!("Your browser opens Claude’s sign-in page. If it didn’t, open it here.")
                                 .into(),
                         )
                         .into_any_element(),
@@ -494,23 +504,23 @@ impl Render for LoginDialog {
                             .flex()
                             .flex_col()
                             .gap(z(6.))
-                            .child(hint("If the page shows a code, paste it here.".into()))
+                            .child(hint(t!("If the page shows a code, paste it here.").into()))
                             .child(crate::page::soft(Input::new(&self.code), cx))
                             .into_any_element(),
                     );
                     if *sent {
-                        body.push(hint("Checking the code…".into()).into_any_element());
+                        body.push(hint(t!("Checking the code…").into()).into_any_element());
                     }
                 }
                 actions.push(
-                    button("login-cancel", "Cancel", Btn::Ghost)
+                    button("login-cancel", t!("Cancel"), Btn::Ghost)
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(LoginEvent::Close)))
                         .into_any_element(),
                 );
                 if device_code.is_none() {
                     let can = !*sent && !self.code.read(cx).value().trim().is_empty();
                     actions.push(
-                        button("login-continue", "Continue", Btn::Primary)
+                        button("login-continue", t!("Continue"), Btn::Primary)
                             .when(!can, |d| d.opacity(0.5).cursor_default())
                             .when(can, |d| {
                                 d.on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
@@ -521,11 +531,9 @@ impl Render for LoginDialog {
             }
             Step::Done(s) => {
                 let who = [
-                    Some(
-                        s.email
-                            .as_ref()
-                            .map_or("Signed in".to_string(), |e| format!("Signed in as {e}")),
-                    ),
+                    Some(s.email.as_ref().map_or(t!("Signed in").to_string(), |e| {
+                        t!("Signed in as {e}", e = e)
+                    })),
                     s.plan.clone(),
                 ]
                 .into_iter()
@@ -534,7 +542,7 @@ impl Render for LoginDialog {
                 .join(" · ");
                 body.push(hint(format!("{who}.")).into_any_element());
                 actions.push(
-                    button("login-done", "Done", Btn::Primary)
+                    button("login-done", t!("Done"), Btn::Primary)
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(LoginEvent::Close)))
                         .into_any_element(),
                 );
@@ -548,12 +556,12 @@ impl Render for LoginDialog {
                         .into_any_element(),
                 );
                 actions.push(
-                    button("login-terminal", "Use a terminal instead", Btn::Ghost)
+                    button("login-terminal", t!("Use a terminal instead"), Btn::Ghost)
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(LoginEvent::UseTerminal)))
                         .into_any_element(),
                 );
                 actions.push(
-                    button("login-retry", "Try again", Btn::Primary)
+                    button("login-retry", t!("Try again"), Btn::Primary)
                         .on_click(cx.listener(|this, _, window, cx| this.retry(window, cx)))
                         .into_any_element(),
                 );
@@ -566,10 +574,10 @@ impl Render for LoginDialog {
         if self.embedded {
             // Add account's sign-in step (`SignInStep`): Back at the left; Try again, Continue
             // for a pasted code, or a note that it moves on by itself.
-            let back = button("login-back", "Back", Btn::Ghost)
+            let back = button("login-back", t!("Back"), Btn::Ghost)
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(LoginEvent::Close)));
             let next = match &self.step {
-                Step::Error(_) => button("login-retry", "Try again", Btn::Primary)
+                Step::Error(_) => button("login-retry", t!("Try again"), Btn::Primary)
                     .on_click(cx.listener(|this, _, window, cx| this.retry(window, cx)))
                     .into_any_element(),
                 Step::Url {
@@ -578,7 +586,7 @@ impl Render for LoginDialog {
                     ..
                 } => {
                     let can = !*sent && !self.code.read(cx).value().trim().is_empty();
-                    button("login-continue", "Continue", Btn::Primary)
+                    button("login-continue", t!("Continue"), Btn::Primary)
                         .when(!can, |d| d.opacity(0.5).cursor_default())
                         .when(can, |d| {
                             d.on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
@@ -586,7 +594,7 @@ impl Render for LoginDialog {
                         .into_any_element()
                 }
                 // `.dlg-ft > .hint`: 12px.
-                _ => hint("Moves on by itself".into())
+                _ => hint(t!("Moves on by itself").into())
                     .text_size(z(12.))
                     .into_any_element(),
             };

@@ -4,6 +4,7 @@
 
 use crate::tokens::cpx;
 use std::collections::HashMap;
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
@@ -34,9 +35,10 @@ pub struct MachinesRow {
 impl MachinesRow {
     pub fn new(machines: Vec<Machine>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let ssh_host = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("ssh host (from ~/.ssh/config) or user@host")
+            InputState::new(window, cx)
+                .placeholder(t!("ssh host (from ~/.ssh/config) or user@host"))
         });
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Name (optional)"));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Name (optional)")));
         let subs = vec![
             cx.observe(&ssh_host, |_, _, cx| cx.notify()),
             cx.subscribe_in(&name, window, |this, _, e: &InputEvent, window, cx| {
@@ -85,10 +87,10 @@ impl MachinesRow {
             .take(64)
             .collect();
         self.error = if name.is_empty() {
-            Some("Give the machine a name.".into())
+            Some(t!("Give the machine a name.").into())
         } else if !is_ssh_host(&host) || host.len() > 255 {
             Some(
-                "Use a Host from ~/.ssh/config or user@host (no spaces, not starting with -)."
+                t!("Use a Host from ~/.ssh/config or user@host (no spaces, not starting with -).")
                     .into(),
             )
         } else if self
@@ -96,7 +98,7 @@ impl MachinesRow {
             .iter()
             .any(|m| m.name.to_lowercase() == name.to_lowercase())
         {
-            Some(format!("A machine named {name} exists."))
+            Some(t!("A machine named {name} exists.", name = name))
         } else {
             None
         };
@@ -114,7 +116,7 @@ impl MachinesRow {
     }
 
     fn test(&mut self, m: Machine, cx: &mut Context<Self>) {
-        self.tests.insert(m.id.clone(), "Connecting…".into());
+        self.tests.insert(m.id.clone(), t!("Connecting…").into());
         let id = m.id.clone();
         cx.spawn(async move |this, cx| {
             let text = cx
@@ -196,10 +198,10 @@ impl Render for MachinesRow {
                         }),
                 )
                 .child(
-                    button(format!("m-test-{}", m.id), "Test")
+                    button(format!("m-test-{}", m.id), t!("Test"))
                         .on_click(cx.listener(move |this, _, _, cx| this.test(test.clone(), cx))),
                 )
-                .child(button(format!("m-rm-{}", m.id), "Remove").on_click(
+                .child(button(format!("m-rm-{}", m.id), t!("Remove")).on_click(
                     cx.listener(move |_, _, _, cx| cx.emit(MachinesEvent::Remove(remove.clone()))),
                 ))
         });
@@ -232,7 +234,7 @@ impl Render for MachinesRow {
                             .child(crate::page::soft(Input::new(&self.name), cx)),
                     )
                     .child(
-                        button("m-add".into(), "Add machine")
+                        button("m-add".into(), t!("Add machine"))
                             .when(!can_add, |d| d.opacity(0.5))
                             .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
                     ),

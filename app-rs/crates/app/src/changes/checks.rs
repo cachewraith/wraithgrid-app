@@ -3,6 +3,7 @@
 //! and puts the message in the box of the chat on this folder; the user sends it.
 
 use gpui_kit::*;
+use wraithgrid_i18n::t;
 
 use wraithgrid_git::{fix_checks, CheckState, GitCli, PrCheck, PrView, LOG_BUFFER};
 
@@ -124,17 +125,17 @@ impl ChangesPanel {
     fn fix_button(&self, which: Which, p: &Pal, cx: &mut Context<Self>) -> Stateful<Div> {
         let busy = self.review.fix.busy;
         let (id, label, kind) = match which {
-            Which::All => ("gr-fix".into(), "Fix failing checks", Btn::Plain),
-            Which::Row(i) => (format!("gr-fix-{i}"), "Fix", Btn::Ghost),
+            Which::All => ("gr-fix".into(), t!("Fix failing checks"), Btn::Plain),
+            Which::Row(i) => (format!("gr-fix-{i}"), t!("Fix"), Btn::Ghost),
         };
         let label = if busy == Some(which) {
-            "Reading\u{2026}"
+            t!("Reading\u{2026}")
         } else {
             label
         };
         let b = ui::btn(id, label, kind, busy.is_none(), p).tooltip(|window, cx| {
             crate::tooltip::tip(
-                "Puts what failed and the end of its log in the message box of the chat on this branch, not sent",
+                t!("Puts what failed and the end of its log in the message box of the chat on this branch, not sent"),
             )
             .build(window, cx)
         });
@@ -159,7 +160,7 @@ impl ChangesPanel {
     pub(super) fn fix_all(&self, pr: &PrView, p: &Pal, cx: &mut Context<Self>) -> Div {
         let row = div().flex().flex_col().items_start().gap(z(4.)).mt(z(4.));
         if !pr.checks.iter().any(failed) {
-            return row.child(ui::hint("No failed checks.", false, p));
+            return row.child(ui::hint(t!("No failed checks."), false, p));
         }
         row.child(self.fix_button(Which::All, p, cx)).children(
             self.review

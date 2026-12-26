@@ -5,6 +5,7 @@
 //! send the first message in a worktree of its own).
 
 use std::collections::HashMap;
+use wraithgrid_i18n::t;
 
 use gpui_kit::*;
 use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
@@ -229,7 +230,7 @@ impl Shell {
                 .background_executor()
                 .spawn(async move {
                     let (git, root) = (GitCli::default(), new_worktrees_root(&home, &chosen)?);
-                    let mut last = Err("Could not create the worktree.".to_string());
+                    let mut last = Err(t!("Could not create the worktree.").to_string());
                     for n in 1..=20 {
                         let branch = if n == 1 {
                             format!("chat/{slug}")
@@ -259,7 +260,7 @@ impl Shell {
                                 });
                                 None
                             } else {
-                                Some("This chat already has a message.".to_string())
+                                Some(t!("This chat already has a message.").to_string())
                             }
                         }
                         Err(e) => Some(e),
@@ -306,7 +307,7 @@ impl Shell {
                 .filter(|p| {
                     p.id != pane_id
                         && !p.shell
-                        && p.view != PaneView::Preview
+                        && p.view.runs()
                         && self.pane_status(&p.id).is_some_and(|s| BUSY.contains(&s))
                         && same_folder(&resolve_user_path(&p.cwd, &home), &here)
                 })
@@ -360,8 +361,8 @@ impl Shell {
         let a = c.account(account?)?;
         let lim = self.limits.get(&a.id)?;
         let (word, w) = [
-            ("5-hour", live_window(lim.five_hour, now)),
-            ("weekly", live_window(lim.seven_day, now)),
+            (t!("5-hour"), live_window(lim.five_hour, now)),
+            (t!("weekly"), live_window(lim.seven_day, now)),
         ]
         .into_iter()
         .filter_map(|(word, w)| w.filter(|w| w.utilization >= 1.0).map(|w| (word, w)))

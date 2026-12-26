@@ -311,6 +311,8 @@ fn rows(config: Option<&Config>, live: &[PaneSummary], chats: &Chats) -> Vec<Pan
                 kind: match pane.view {
                     _ if chat => "chat",
                     PaneView::Preview => "preview",
+                    PaneView::File => "file",
+                    PaneView::Diff => "diff",
                     _ => "terminal",
                 },
                 title: pane.title.clone(),

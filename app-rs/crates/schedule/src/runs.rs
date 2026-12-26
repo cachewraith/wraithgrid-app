@@ -4,6 +4,7 @@
 
 use wraithgrid_core::config::{ScheduleRun, ScheduleWhen, ScheduledJob};
 pub use wraithgrid_core::types::{SCHEDULES_MAX, SCHEDULE_RUNS_MAX};
+use wraithgrid_i18n::t;
 
 use crate::live_key;
 
@@ -143,11 +144,11 @@ pub fn settle_of(run: &ScheduleRun, v: &RunView) -> Option<Settle> {
         })
     };
     match v.pane {
-        PaneWhere::Gone => end(RunResult::Failed, "that chat is gone", false),
+        PaneWhere::Gone => end(RunResult::Failed, t!("that chat is gone"), false),
         PaneWhere::History => end(RunResult::Done, &run.note, false),
         PaneWhere::Open if !v.live => end(
             RunResult::Failed,
-            "interrupted: Wraithgrid closed during the run",
+            t!("interrupted: Wraithgrid closed during the run"),
             false,
         ),
         PaneWhere::Open if v.exited => end(RunResult::Failed, &run.note, false),

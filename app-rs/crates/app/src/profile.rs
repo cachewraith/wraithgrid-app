@@ -5,6 +5,7 @@
 use crate::tokens::cpx;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use wraithgrid_i18n::{mark, t, tr};
 
 use crate::switch::Switch;
 use gpui_kit::component::input::{self, Input, InputState, Textarea, TextareaState};
@@ -67,7 +68,7 @@ impl CloudUser {
         match self.plan.as_str() {
             "free" | "" => "Free".into(),
             "pro" => "Pro".into(),
-            "team" => "Team".into(),
+            "team" => t!("Team").into(),
             other => {
                 let mut c = other.chars();
                 c.next()
@@ -79,15 +80,12 @@ impl CloudUser {
 
     /// "Pro plan", with "· payment due" while a payment failed.
     pub fn plan_line(&self) -> String {
-        format!(
-            "{} plan{}",
-            self.plan_label(),
-            if self.status == "past_due" {
-                " · payment due"
-            } else {
-                ""
-            }
-        )
+        let plan = t!("{name} plan", name = self.plan_label());
+        if self.status == "past_due" {
+            format!("{plan} {}", t!("· payment due"))
+        } else {
+            plan
+        }
     }
 
     /// How the account signs in: "Google, Email".
@@ -98,11 +96,11 @@ impl CloudUser {
             .map(|p| match p.as_str() {
                 "google" => "Google",
                 "github" => "GitHub",
-                _ => "Email",
+                _ => t!("Email"),
             })
             .collect();
         if names.is_empty() {
-            "Email".into()
+            t!("Email").into()
         } else {
             names.join(", ")
         }
@@ -119,32 +117,38 @@ impl CloudUser {
 pub fn name_problem(name: &str) -> Option<String> {
     let n = name.trim();
     if n.is_empty() {
-        return Some("Enter your name.".into());
+        return Some(t!("Enter your name.").into());
     }
-    (n.encode_utf16().count() > 100).then(|| "Use at most 100 characters.".into())
+    (n.encode_utf16().count() > 100).then(|| t!("Use at most 100 characters.").into())
 }
 
 /// For a new password: long enough, and the same twice.
 pub fn new_password_problem(password: &str, confirm: &str) -> Option<String> {
     let n = password.encode_utf16().count();
     if n < MIN_PASSWORD {
-        return Some(format!("Use at least {MIN_PASSWORD} characters."));
+        return Some(t!(
+            "Use at least {MIN_PASSWORD} characters.",
+            MIN_PASSWORD = MIN_PASSWORD
+        ));
     }
     if n > MAX_PASSWORD {
-        return Some(format!("Use at most {MAX_PASSWORD} characters."));
+        return Some(t!(
+            "Use at most {MAX_PASSWORD} characters.",
+            MAX_PASSWORD = MAX_PASSWORD
+        ));
     }
-    (confirm != password).then(|| "The passwords don't match.".into())
+    (confirm != password).then(|| t!("The passwords don't match.").into())
 }
 
 /// A picked picture: a PNG, JPEG or WebP image up to 5 MB.
 pub fn photo_problem(kind: Option<&str>, size: u64) -> Option<String> {
     if kind.is_none() {
-        return Some("That file is not a PNG, JPEG or WebP image.".into());
+        return Some(t!("That file is not a PNG, JPEG or WebP image.").into());
     }
     (size > PHOTO_FILE_MAX).then(|| {
-        format!(
-            "That image is {:.1} MB. Choose one up to 5 MB.",
-            size as f64 / 1_048_576.0
+        t!(
+            "That image is {size} MB. Choose one up to 5 MB.",
+            size = wraithgrid_i18n::decimal(size as f64 / 1_048_576.0, 1)
         )
     })
 }
@@ -286,7 +290,7 @@ fn header(
         .child(
             div()
                 .id("dialog-close")
-                .a11y_button("Close (Esc)")
+                .a11y_button(t!("Close (Esc)"))
                 .size(z(26.))
                 .flex()
                 .items_center()
@@ -397,7 +401,7 @@ impl PasswordForm {
             read(&self.confirm, cx),
         );
         self.error = if current.is_empty() {
-            Some("Enter your current password.".into())
+            Some(t!("Enter your current password.").into())
         } else {
             new_password_problem(&next, &confirm)
         };
@@ -405,7 +409,7 @@ impl PasswordForm {
             return cx.notify();
         }
         let Some(token) = self.cloud.token() else {
-            self.error = Some("Not signed in.".into());
+            self.error = Some(t!("Not signed in.").into());
             return cx.notify();
         };
         self.busy = true;
@@ -444,15 +448,15 @@ impl Render for PasswordForm {
         div()
             .id("password-form")
             .role(Role::Form)
-            .aria_label("Change password")
+            .aria_label(t!("Change password"))
             .w_full()
             .max_w(z(360.))
             .flex()
             .flex_col()
             .gap(z(10.))
-            .child(field("Current password", &self.current, cx))
-            .child(field("New password (12+ characters)", &self.next, cx))
-            .child(field("Confirm new password", &self.confirm, cx))
+            .child(field(t!("Current password"), &self.current, cx))
+            .child(field(t!("New password (12+ characters)"), &self.next, cx))
+            .child(field(t!("Confirm new password"), &self.confirm, cx))
             .when_some(self.error.clone(), |d, e| {
                 d.child(alert("password-error", e, cx))
             })
@@ -464,9 +468,9 @@ impl Render for PasswordForm {
                         btn(
                             "password-save",
                             if self.busy {
-                                "Saving…"
+                                t!("Saving…")
                             } else {
-                                "Change password"
+                                t!("Change password")
                             },
                             Btn::Primary,
                             !self.busy,
@@ -475,7 +479,7 @@ impl Render for PasswordForm {
                         .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
                     )
                     .child(
-                        btn("password-cancel", "Cancel", Btn::Ghost, !self.busy, cx)
+                        btn("password-cancel", t!("Cancel"), Btn::Ghost, !self.busy, cx)
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(PasswordEvent::Cancel))),
                     ),
             )
@@ -535,14 +539,14 @@ fn read_photo(path: &Path) -> Result<(Picture, Vec<u8>), String> {
     if size > PHOTO_FILE_MAX {
         return Err(photo_problem(Some("image/png"), size).unwrap_or_default());
     }
-    let bytes = std::fs::read(path).map_err(|e| format!("Could not read it: {e}"))?;
+    let bytes = std::fs::read(path).map_err(|e| t!("Could not read it: {e}", e = e))?;
     if let Some(p) = photo_problem(wraithgrid_cloud::image_kind(&bytes), bytes.len() as u64) {
         return Err(p);
     }
     let picture = Picture::decode(&bytes)?;
     let preview = picture
         .preview_jpeg()
-        .map_err(|_| crop::UNREADABLE.to_string())?;
+        .map_err(|_| tr(crop::UNREADABLE).to_string())?;
     Ok((picture, preview))
 }
 
@@ -621,7 +625,7 @@ impl ProfileDialog {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Choose a photo".into()),
+            prompt: Some(t!("Choose a photo").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = pick.await else {
@@ -742,7 +746,7 @@ impl ProfileDialog {
                             image,
                         };
                     }
-                    Err(_) => this.error_photo = Some(crop::UNREADABLE.into()),
+                    Err(_) => this.error_photo = Some(tr(crop::UNREADABLE).into()),
                 }
                 cx.notify();
             });
@@ -758,7 +762,7 @@ impl ProfileDialog {
             return cx.notify();
         }
         let Some(token) = self.cloud.token() else {
-            self.error_save = Some("Not signed in.".into());
+            self.error_save = Some(t!("Not signed in.").into());
             return cx.notify();
         };
         self.busy = true;
@@ -828,7 +832,7 @@ impl Render for ProfileDialog {
         let changed = self.changed(cx);
         let busy = self.busy;
         let uploads = self.uploads;
-        frame("profile-dialog", "Edit profile", 440., window, cx)
+        frame("profile-dialog", t!("Edit profile"), 440., window, cx)
             .track_focus(&focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 match e.keystroke.key.as_str() {
@@ -839,7 +843,7 @@ impl Render for ProfileDialog {
                 cx.stop_propagation();
             }))
             .child(header(
-                "Edit profile",
+                t!("Edit profile"),
                 cx.listener(|_, _, _, cx| cx.emit(ProfileEvent::Close)),
                 cx,
             ))
@@ -889,9 +893,9 @@ impl Render for ProfileDialog {
                                                 btn(
                                                     "photo-pick",
                                                     if has {
-                                                        "Change photo"
+                                                        t!("Change photo")
                                                     } else {
-                                                        "Upload photo"
+                                                        t!("Upload photo")
                                                     },
                                                     Btn::Plain,
                                                     !busy,
@@ -906,7 +910,7 @@ impl Render for ProfileDialog {
                                             d.child(
                                                 btn(
                                                     "photo-remove",
-                                                    "Remove",
+                                                    t!("Remove"),
                                                     Btn::Ghost,
                                                     !busy,
                                                     cx,
@@ -927,10 +931,10 @@ impl Render for ProfileDialog {
                                         div()
                                             .text_size(z(12.))
                                             .text_color(theme.muted_foreground)
-                                            .child(
+                                            .child(t!(
                                                 "Or drop an image here. PNG, JPEG or WebP, up \
-                                                 to 5 MB.",
-                                            ),
+                                                 to 5 MB."
+                                            )),
                                     )
                                 }),
                         ),
@@ -944,9 +948,9 @@ impl Render for ProfileDialog {
                     .flex()
                     .flex_col()
                     .gap(z(4.))
-                    .child(field_label("Name", cx))
+                    .child(field_label(t!("Name"), cx))
                     .child(crate::page::soft(
-                        Input::new(&self.name).disabled(busy).aria_label("Name"),
+                        Input::new(&self.name).disabled(busy).aria_label(t!("Name")),
                         cx,
                     ))
                     .when_some(self.error_name.clone(), |d, e| {
@@ -958,7 +962,7 @@ impl Render for ProfileDialog {
                     .flex()
                     .flex_col()
                     .gap(z(4.))
-                    .child(field_label("Email", cx))
+                    .child(field_label(t!("Email"), cx))
                     .child(
                         div()
                             .h(z(32.))
@@ -984,12 +988,12 @@ impl Render for ProfileDialog {
                             div()
                                 .flex()
                                 .items_center()
-                                .child(div().flex_1().child("Password"))
+                                .child(div().flex_1().child(t!("Password")))
                                 .when(self.password.is_none(), |d| {
                                     d.child(
                                         btn(
                                             "password-open",
-                                            "Change password",
+                                            t!("Change password"),
                                             Btn::Plain,
                                             !busy,
                                             cx,
@@ -1007,7 +1011,7 @@ impl Render for ProfileDialog {
                                 div()
                                     .text_size(z(13.))
                                     .text_color(theme.muted_foreground)
-                                    .child("Changed. Your other computers were signed out."),
+                                    .child(t!("Changed. Your other computers were signed out.")),
                             )
                         })
                         .children(self.password.clone()),
@@ -1022,13 +1026,13 @@ impl Render for ProfileDialog {
                     .justify_end()
                     .gap(z(8.))
                     .child(
-                        btn("profile-cancel", "Cancel", Btn::Ghost, !busy, cx)
+                        btn("profile-cancel", t!("Cancel"), Btn::Ghost, !busy, cx)
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(ProfileEvent::Close))),
                     )
                     .child(
                         btn(
                             "profile-save",
-                            if busy { "Saving…" } else { "Save" },
+                            if busy { t!("Saving…") } else { t!("Save") },
                             Btn::Primary,
                             changed && !busy,
                             cx,
@@ -1069,7 +1073,7 @@ impl ProfileDialog {
         let picture = div()
             .id("photo-frame")
             .role(Role::Image)
-            .aria_label("Photo position. Drag, or use the arrow keys.")
+            .aria_label(t!("Photo position. Drag, or use the arrow keys."))
             .track_focus(&p.frame)
             .relative()
             .flex_none()
@@ -1151,7 +1155,7 @@ impl ProfileDialog {
                     .border(z(CORNER))
                     .border_color(theme.popover),
             );
-        frame("profile-dialog", "Position photo", 440., window, cx)
+        frame("profile-dialog", t!("Position photo"), 440., window, cx)
             .track_focus(&focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 match e.keystroke.key.as_str() {
@@ -1169,7 +1173,7 @@ impl ProfileDialog {
                     .items_center()
                     .text_size(z(16.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Position photo"),
+                    .child(t!("Position photo")),
             )
             .child(
                 div()
@@ -1185,12 +1189,12 @@ impl ProfileDialog {
                             .items_center()
                             .gap(z(12.))
                             .text_color(theme.muted_foreground)
-                            .child("Zoom")
+                            .child(t!("Zoom"))
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w(px(0.))
-                                    .child(Slider::new(&zoom).accessibility_label("Zoom")),
+                                    .child(Slider::new(&zoom).accessibility_label(t!("Zoom"))),
                             ),
                     ),
             )
@@ -1200,15 +1204,15 @@ impl ProfileDialog {
                     .justify_end()
                     .gap(z(8.))
                     .child(
-                        btn("photo-back", "Back", Btn::Ghost, !using, cx).on_click(cx.listener(
-                            |this, _, _, cx| {
+                        btn("photo-back", t!("Back"), Btn::Ghost, !using, cx).on_click(
+                            cx.listener(|this, _, _, cx| {
                                 this.position = None;
                                 cx.notify();
-                            },
-                        )),
+                            }),
+                        ),
                     )
                     .child(
-                        btn("photo-use", "Use photo", Btn::Primary, !using, cx)
+                        btn("photo-use", t!("Use photo"), Btn::Primary, !using, cx)
                             .on_click(cx.listener(|this, _, _, cx| this.use_position(cx))),
                     ),
             )
@@ -1223,10 +1227,10 @@ pub enum FeedbackEvent {
 }
 
 const FEEDBACK_TYPES: [(&str, &str); 4] = [
-    ("bug", "Bug"),
-    ("ui", "Design"),
-    ("idea", "Idea"),
-    ("other", "Other"),
+    ("bug", mark!("Bug")),
+    ("ui", mark!("Design")),
+    ("idea", mark!("Idea")),
+    ("other", mark!("Other")),
 ];
 
 /// What `POST /v1/feedback` gets (`cloud.feedback`): `rating` (1–5) only when one was given.
@@ -1308,17 +1312,28 @@ pub fn feedback_file_name(name: &str, kind: &str, taken: &[&str]) -> String {
 /// `fileProblem`: why a file can't go with feedback (`count` already attached), or None.
 pub fn file_problem(name: &str, size: u64, count: usize) -> Option<String> {
     if feedback_kind(name).is_none() {
-        let name = if name.is_empty() { "That item" } else { name };
-        return Some(format!("{name} is not a supported type."));
+        let name = if name.is_empty() {
+            t!("That item")
+        } else {
+            name
+        };
+        return Some(t!("{name} is not a supported type.", name = name));
     }
     if size == 0 {
-        return Some(format!("{name} is empty."));
+        return Some(t!("{name} is empty.", name = name));
     }
     if size > FEEDBACK_FILE_BYTES {
-        return Some(format!("{name} is {}. The limit is 5 MB.", size_text(size)));
+        return Some(t!(
+            "{name} is {size}. The limit is 5 MB.",
+            name = name,
+            size = size_text(size)
+        ));
     }
     if count >= FEEDBACK_FILES_MAX {
-        return Some(format!("You can attach up to {FEEDBACK_FILES_MAX} files."));
+        return Some(t!(
+            "You can attach up to {FEEDBACK_FILES_MAX} files.",
+            FEEDBACK_FILES_MAX = FEEDBACK_FILES_MAX
+        ));
     }
     None
 }
@@ -1490,7 +1505,7 @@ impl FeedbackDialog {
                 Incoming::Path(p) => match std::fs::read(&p) {
                     Ok(b) => b,
                     Err(e) => {
-                        problems.push(format!("{name} could not be read ({e})."));
+                        problems.push(t!("{name} could not be read ({e}).", name = name, e = e));
                         continue;
                     }
                 },
@@ -1513,7 +1528,7 @@ impl FeedbackDialog {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Attach".into()),
+            prompt: Some(t!("Attach").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = pick.await else {
@@ -1578,10 +1593,12 @@ impl FeedbackDialog {
         }
         let title = self.title.read(cx).value().trim().to_string();
         let details = self.details.read(cx).value().trim().to_string();
-        self.error_title = title.is_empty().then(|| "Enter a short summary.".into());
+        self.error_title = title
+            .is_empty()
+            .then(|| t!("Enter a short summary.").into());
         self.error_details = details
             .is_empty()
-            .then(|| "Say what happened or what you would like.".into());
+            .then(|| t!("Say what happened or what you would like.").into());
         if self.error_title.is_some() || self.error_details.is_some() {
             return cx.notify();
         }
@@ -1615,9 +1632,9 @@ impl FeedbackDialog {
                 match r {
                     Ok(()) => this.sent = true,
                     Err(e) => {
-                        this.error_send = Some(format!(
-                            "{}. Nothing was sent, and your text is still here.",
-                            e.message.trim_end_matches('.')
+                        this.error_send = Some(t!(
+                            "{e}. Nothing was sent, and your text is still here.",
+                            e = e.message.trim_end_matches('.')
                         ))
                     }
                 }
@@ -1659,7 +1676,7 @@ impl FeedbackDialog {
                         let at = image_at;
                         image_at += 1;
                         thumb
-                            .a11y_button(format!("View {}", f.name))
+                            .a11y_button(t!("View {name}", name = f.name))
                             .cursor_pointer()
                             .child(img(image.clone()).size_full().object_fit(ObjectFit::Cover))
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -1686,7 +1703,7 @@ impl FeedbackDialog {
                     .child(
                         div()
                             .id(SharedString::from(format!("fb-rm-{i}")))
-                            .a11y_button(format!("Remove {}", f.name))
+                            .a11y_button(t!("Remove {name}", name = f.name))
                             .size(z(26.))
                             .flex_none()
                             .flex()
@@ -1726,7 +1743,7 @@ impl FeedbackDialog {
                         // `.btn` with the paperclip before its words.
                         div()
                             .id("fb-attach")
-                            .a11y_button("Attach files")
+                            .a11y_button(t!("Attach files"))
                             .h(z(30.))
                             .px(z(13.))
                             .flex()
@@ -1745,7 +1762,7 @@ impl FeedbackDialog {
                             })
                             .when(busy, |d| d.opacity(0.45))
                             .children(crate::icons::named("Paperclip", z(13.), theme.foreground))
-                            .child("Attach files")
+                            .child(t!("Attach files"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 if !this.busy {
                                     this.pick_files(window, cx)
@@ -1756,7 +1773,7 @@ impl FeedbackDialog {
                         div()
                             .text_size(z(12.))
                             .text_color(theme.muted_foreground)
-                            .child("Or paste or drop them here. Up to 5 files, 5 MB each."),
+                            .child(t!("Or paste or drop them here. Up to 5 files, 5 MB each.")),
                     ),
             )
             .when(!rows.is_empty(), |d| {
@@ -1764,7 +1781,7 @@ impl FeedbackDialog {
                     div()
                         .id("fb-files")
                         .role(Role::List)
-                        .aria_label("Attached files")
+                        .aria_label(t!("Attached files"))
                         .mt(z(2.))
                         .flex()
                         .flex_col()
@@ -1793,14 +1810,14 @@ impl FeedbackDialog {
                     .gap(z(6.))
                     .text_size(z(12.))
                     .text_color(theme.muted_foreground)
-                    .child("How is Wraithgrid so far?")
-                    .child(div().text_color(fa).child("Optional")),
+                    .child(t!("How is Wraithgrid so far?"))
+                    .child(div().text_color(fa).child(t!("Optional"))),
             )
             .child(
                 div()
                     .id("fb-stars")
                     .role(Role::RadioGroup)
-                    .aria_label("Rating")
+                    .aria_label(t!("Rating"))
                     .ml(z(-6.))
                     .flex()
                     .children((1..=5u8).map(|n| {
@@ -1808,7 +1825,7 @@ impl FeedbackDialog {
                         div()
                             .id(SharedString::from(format!("fb-star-{n}")))
                             .role(Role::RadioButton)
-                            .aria_label(format!("{n} of 5"))
+                            .aria_label(t!("{at} of {n}", at = n, n = 5))
                             .aria_toggled(if self.rating == n {
                                 Toggled::True
                             } else {
@@ -1846,7 +1863,7 @@ impl FeedbackDialog {
                 anchored().position(point(px(0.), px(0.))).child(
                     div()
                         .id("fb-viewer")
-                        .a11y_dialog("Image viewer")
+                        .a11y_dialog(t!("Image viewer"))
                         .occlude()
                         .cursor_pointer()
                         .w(size.width)
@@ -1871,10 +1888,10 @@ impl FeedbackDialog {
                             div()
                                 .text_size(rems(0.8125))
                                 .text_color(theme.muted_foreground)
-                                .child(format!(
-                                    "Image {} of {} · ← → · Esc closes",
-                                    at + 1,
-                                    images.len()
+                                .child(t!(
+                                    "Image {at} of {images} · ← → · Esc closes",
+                                    at = at + 1,
+                                    images = images.len()
                                 )),
                         ),
                 ),
@@ -1940,22 +1957,24 @@ impl Render for FeedbackDialog {
         let focus = self.focus.keep(window, cx);
         let theme = cx.theme().clone();
         let uploads = self.uploads;
-        let frame = frame("feedback-dialog", "Send feedback", 520., window, cx)
+        let frame = frame("feedback-dialog", t!("Send feedback"), 520., window, cx)
             .track_focus(&focus)
             .relative()
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.key(e, cx)))
             .child(header(
-                "Send feedback",
+                t!("Send feedback"),
                 cx.listener(|_, _, _, cx| cx.emit(FeedbackEvent::Close)),
                 cx,
             ));
         if self.sent {
-            return frame.child(div().child("Thanks: it reached us.")).child(
-                div().flex().justify_end().child(
-                    btn("feedback-done", "Close", Btn::Primary, true, cx)
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(FeedbackEvent::Close))),
-                ),
-            );
+            return frame
+                .child(div().child(t!("Thanks: it reached us.")))
+                .child(
+                    div().flex().justify_end().child(
+                        btn("feedback-done", t!("Close"), Btn::Primary, true, cx)
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(FeedbackEvent::Close))),
+                    ),
+                );
         }
         let busy = self.busy;
         let attachments = uploads.then(|| self.attachments(cx));
@@ -1970,7 +1989,7 @@ impl Render for FeedbackDialog {
             div()
                 .id(SharedString::from(format!("fb-type-{i}")))
                 .role(Role::RadioButton)
-                .aria_label(*label)
+                .aria_label(tr(label))
                 .aria_toggled(if on { Toggled::True } else { Toggled::False })
                 .flex_1()
                 .h(z(26.))
@@ -1981,7 +2000,7 @@ impl Render for FeedbackDialog {
                 .cursor_pointer()
                 .text_size(z(13.))
                 .when(on, |d| d.bg(fill2).font_weight(FontWeight::MEDIUM))
-                .child(*label)
+                .child(tr(label))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.kind = i;
                     cx.notify();
@@ -2010,7 +2029,7 @@ impl Render for FeedbackDialog {
                 div()
                     .id("fb-type")
                     .role(Role::RadioGroup)
-                    .aria_label("Type")
+                    .aria_label(t!("Type"))
                     .p(z(2.))
                     .flex()
                     .gap(z(2.))
@@ -2023,9 +2042,11 @@ impl Render for FeedbackDialog {
                     .flex()
                     .flex_col()
                     .gap(z(4.))
-                    .child(field_label("Summary", cx))
+                    .child(field_label(t!("Summary"), cx))
                     .child(crate::page::soft(
-                        Input::new(&self.title).disabled(busy).aria_label("Summary"),
+                        Input::new(&self.title)
+                            .disabled(busy)
+                            .aria_label(t!("Summary")),
                         cx,
                     ))
                     .when_some(self.error_title.clone(), |d, e| {
@@ -2037,7 +2058,7 @@ impl Render for FeedbackDialog {
                     .flex()
                     .flex_col()
                     .gap(z(4.))
-                    .child(field_label("Details", cx))
+                    .child(field_label(t!("Details"), cx))
                     .child(Textarea::new(&self.details).disabled(busy))
                     .when_some(self.error_details.clone(), |d, e| {
                         d.child(alert("fb-details-error", e, cx))
@@ -2056,7 +2077,7 @@ impl Render for FeedbackDialog {
                             .flex()
                             .flex_col()
                             .gap(z(4.))
-                            .child("Include system details")
+                            .child(t!("Include system details"))
                             .child(
                                 div()
                                     .font_family(crate::terminal::mono(cx))
@@ -2065,7 +2086,7 @@ impl Render for FeedbackDialog {
                                     .child(if self.system {
                                         system
                                     } else {
-                                        "Not included".into()
+                                        t!("Not included").into()
                                     }),
                             ),
                     )
@@ -2088,13 +2109,17 @@ impl Render for FeedbackDialog {
                     .justify_end()
                     .gap(z(8.))
                     .child(
-                        btn("fb-cancel", "Cancel", Btn::Ghost, !busy, cx)
+                        btn("fb-cancel", t!("Cancel"), Btn::Ghost, !busy, cx)
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(FeedbackEvent::Close))),
                     )
                     .child(
                         btn(
                             "fb-send",
-                            if busy { "Sending…" } else { "Send feedback" },
+                            if busy {
+                                t!("Sending…")
+                            } else {
+                                t!("Send feedback")
+                            },
                             Btn::Primary,
                             !busy,
                             cx,
@@ -2121,7 +2146,7 @@ impl Render for FeedbackDialog {
                         .font_weight(FontWeight::MEDIUM)
                         .opacity(0.)
                         .group_drag_over::<ExternalPaths>("fb", |s| s.opacity(1.))
-                        .child("Drop to attach"),
+                        .child(t!("Drop to attach")),
                 )
             })
             .children(viewer)

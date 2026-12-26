@@ -60,6 +60,7 @@ impl Shell {
         match link {
             SettingsLink::Accounts => self.open_accounts(window, cx),
             SettingsLink::Mods => self.open_mods(window, cx),
+            SettingsLink::Plugins => self.show_plugins_page(window, cx),
             SettingsLink::Usage => self.open_usage(window, cx),
             SettingsLink::EditProfile => self.open_profile(window, cx),
             SettingsLink::Feedback => self.open_feedback(window, cx),

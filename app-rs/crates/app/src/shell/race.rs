@@ -11,6 +11,7 @@ use wraithgrid_core::types::{ChatMode, PaneView};
 use wraithgrid_git::{
     add_worktree_from, discard_runner, head_commit, keep_runner, GitCli, KeepHow, WorktreeFrom,
 };
+use wraithgrid_i18n::t;
 
 use super::{Modal, Shell};
 use crate::a11y::A11y as _;
@@ -126,7 +127,7 @@ impl Shell {
             .any(|t| self.config().account(&t.account).is_none())
         {
             return dialog.update(cx, |d, cx| {
-                d.failed("An account of this race was removed.".into(), cx)
+                d.failed(t!("An account of this race was removed.").into(), cx)
             });
         }
         let home = home_dir();
@@ -556,7 +557,7 @@ impl Shell {
                 .find(|p| p.id == id)
             {
                 p.view = PaneView::Preview;
-                p.title = format!("Preview #{n}");
+                p.title = t!("Preview #{n}", n = n);
             }
         });
     }
@@ -581,12 +582,12 @@ impl Shell {
             (_, None) => {
                 return view.update(cx, |v, cx| {
                     v.kept(
-                    Err(
+                        Err(t!(
                         "The race began on a detached HEAD: keep it as a pane and merge by hand."
-                            .into(),
-                    ),
-                    cx,
-                )
+                    )
+                        .into()),
+                        cx,
+                    )
                 })
             }
             (how, Some(branch)) => {
@@ -621,7 +622,7 @@ impl Shell {
         cx.spawn(async move |_, cx| {
             let done = match job {
                 Some(job) => cx.background_spawn(async move { job() }).await,
-                None => Ok(format!("Kept {branch} as a pane")),
+                None => Ok(t!("Kept {branch} as a pane", branch = branch)),
             };
             let _ = this.update(cx, |this, cx| {
                 if done.is_ok() {
@@ -756,29 +757,29 @@ impl Shell {
                     cpx(14.),
                     theme.muted_foreground,
                 ))
-                .child(div().flex_1().min_w_0().truncate().child(format!(
-                    "Race · {}",
-                    race.prompt.lines().next().unwrap_or("")
+                .child(div().flex_1().min_w_0().truncate().child(t!(
+                    "Race · {lines}",
+                    lines = race.prompt.lines().next().unwrap_or("")
                 )))
                 .child(
                     div()
                         .text_color(theme.muted_foreground)
                         .child(if working > 0 {
-                            format!("{working} of {n} working")
+                            t!("{working} of {n} working", working = working, n = n)
                         } else {
-                            format!("{n} runners")
+                            t!("{n} runners", n = n)
                         }),
                 )
                 .child(
                     div()
                         .id("race-compare")
-                        .a11y_button("Compare")
+                        .a11y_button(t!("Compare"))
                         .px(cpx(10.))
                         .py(cpx(3.))
                         .rounded(crate::tokens::r2())
                         .cursor_pointer()
                         .bg(theme.secondary)
-                        .child("Compare")
+                        .child(t!("Compare"))
                         .on_click(
                             cx.listener(move |this, _, window, cx| this.open_race(&id, window, cx)),
                         ),

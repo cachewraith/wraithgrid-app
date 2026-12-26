@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use crate::switch::Switch;
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
@@ -35,8 +36,9 @@ impl CliRunner for Clis {
     fn run(&self, cli: &str, args: &[String], opts: &RunOptions<'_>) -> Result<String, String> {
         match self.0.iter().find(|(c, _)| *c == cli) {
             Some((_, Some(bin))) => bin.run(args, opts),
-            _ => Err(format!(
-                "{cli} was not found on PATH. Set its path in Settings."
+            _ => Err(t!(
+                "{cli} was not found on PATH. Set its path in Settings.",
+                cli = cli
             )),
         }
     }
@@ -160,16 +162,16 @@ enum Tone {
 /// A status as the screen says it, with its tone (`statusText`).
 fn status_text(s: &McpServer) -> (&'static str, Tone) {
     match s.status.as_deref() {
-        Some("connected") => ("connected", Tone::Ok),
-        Some("failed") => ("failed", Tone::Err),
-        Some("needs-auth") => ("needs sign-in", Tone::Warn),
-        Some("pending") => ("waiting for approval", Tone::Warn),
-        Some("disabled") => ("off", Tone::Plain),
+        Some("connected") => (t!("connected"), Tone::Ok),
+        Some("failed") => (t!("failed"), Tone::Err),
+        Some("needs-auth") => (t!("needs sign-in"), Tone::Warn),
+        Some("pending") => (t!("waiting for approval"), Tone::Warn),
+        Some("disabled") => (t!("off"), Tone::Plain),
         _ => (
             match s.enabled {
-                Some(false) => "off",
-                Some(true) => "on",
-                None => "added",
+                Some(false) => t!("off"),
+                Some(true) => t!("on"),
+                None => t!("added"),
             },
             Tone::Plain,
         ),
@@ -452,14 +454,14 @@ impl McpView {
     fn add_pair(&mut self, header: bool, window: &mut Window, cx: &mut Context<Self>) {
         let key = cx.new(|cx| {
             InputState::new(window, cx).placeholder(if header {
-                "Authorization"
+                t!("Authorization")
             } else {
                 "API_KEY"
             })
         });
         let value = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Value")
+                .placeholder(t!("Value"))
                 .masked(true)
         });
         if let Some(f) = &mut self.adding {
@@ -542,7 +544,7 @@ impl McpView {
             .cloned()
             .collect();
         if chosen.is_empty() {
-            f.error = Some("Pick at least one account.".into());
+            f.error = Some(t!("Pick at least one account.").into());
             return cx.notify();
         }
         f.busy = true;
@@ -672,7 +674,7 @@ impl McpView {
                             d.child(
                                 button(
                                     SharedString::from(format!("mcp-rm1-ok-{ck}")),
-                                    "Remove",
+                                    t!("Remove"),
                                     None,
                                     Btn::Danger,
                                     true,
@@ -697,7 +699,7 @@ impl McpView {
                                 icon_button(
                                     SharedString::from(format!("mcp-rm1-{ck}")),
                                     "Close",
-                                    format!("Remove {} from {}", s.name, a.name),
+                                    t!("Remove {name} from {name2}", name = s.name, name2 = a.name),
                                     22.,
                                     cx,
                                 )
@@ -721,15 +723,18 @@ impl McpView {
         });
         let all_ask = confirm.as_deref() == Some("*");
         let rm_label = if busy {
-            "Working…".to_string()
+            t!("Working…").to_string()
         } else if all_ask {
             if removable.len() > 1 {
-                format!("Remove from {} accounts", removable.len())
+                t!(
+                    "Remove from {removable} accounts",
+                    removable = removable.len()
+                )
             } else {
-                "Click to remove".to_string()
+                t!("Click to remove").to_string()
             }
         } else {
-            "Remove".to_string()
+            t!("Remove").to_string()
         };
         let (k_rm, n_rm, k_sw, n_sw) = (key.clone(), s.name.clone(), key.clone(), s.name.clone());
         div()
@@ -786,7 +791,7 @@ impl McpView {
                     .when(has_agy, |d| {
                         d.child(
                             ui::hint(
-                                "agy keeps one list for every agy account on this computer.",
+                                t!("agy keeps one list for every agy account on this computer."),
                                 cx,
                             )
                             .text_size(z(12.)),
@@ -857,9 +862,9 @@ impl McpView {
         };
         let list = if header { &f.headers } else { &f.env };
         let what = if header {
-            "Header"
+            t!("Header")
         } else {
-            "Environment variable"
+            t!("Environment variable")
         };
         let rows = list.iter().enumerate().map(|(i, (k, v))| {
             div()
@@ -872,7 +877,7 @@ impl McpView {
                     icon_button(
                         SharedString::from(format!("mcp-pair-rm-{header}-{i}")),
                         "Close",
-                        format!("Remove {} {}", what.to_lowercase(), i + 1),
+                        t!("Remove {what} {i}", what = what.to_lowercase(), i = i + 1),
                         28.,
                         cx,
                     )
@@ -897,7 +902,7 @@ impl McpView {
                 div().flex().child(
                     button(
                         SharedString::from(format!("mcp-pair-add-{header}")),
-                        format!("Add {}", what.to_lowercase()),
+                        t!("Add {what}", what = what.to_lowercase()),
                         Some("Plus"),
                         Btn::Ghost,
                         true,
@@ -919,7 +924,7 @@ impl McpView {
         let transport = f.transport;
         let seg = ui::seg_track(cx).children(
             [
-                (Transport::Stdio, "Command (stdio)"),
+                (Transport::Stdio, t!("Command (stdio)")),
                 (Transport::Http, "HTTP"),
                 (Transport::Sse, "SSE"),
             ]
@@ -951,7 +956,7 @@ impl McpView {
                         .flex()
                         .flex_col()
                         .gap(z(6.))
-                        .child(lbl("Command", cx))
+                        .child(lbl(t!("Command"), cx))
                         .child(
                             field(&f.command, None, 36., cx).font_family(crate::terminal::mono(cx)),
                         ),
@@ -962,12 +967,16 @@ impl McpView {
                         .flex_col()
                         .gap(z(6.))
                         .child(
-                            div().flex().gap(z(4.)).child(lbl("Arguments", cx)).child(
-                                div()
-                                    .text_size(z(13.))
-                                    .text_color(fa(cx))
-                                    .child("(one per line)"),
-                            ),
+                            div()
+                                .flex()
+                                .gap(z(4.))
+                                .child(lbl(t!("Arguments"), cx))
+                                .child(
+                                    div()
+                                        .text_size(z(13.))
+                                        .text_color(fa(cx))
+                                        .child(t!("(one per line)")),
+                                ),
                         )
                         .child(
                             div()
@@ -1024,14 +1033,14 @@ impl McpView {
         let mut picks: Vec<AnyElement> = vec![div()
             .id("mcp-pick-all")
             .role(Role::CheckBox)
-            .aria_label("All accounts")
+            .aria_label(t!("All accounts"))
             .aria_toggled(if all { Toggled::True } else { Toggled::False })
             .flex()
             .items_center()
             .gap(z(8.))
             .cursor_pointer()
             .child(check(all, cx))
-            .child("All accounts")
+            .child(t!("All accounts"))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(f) = &mut this.adding {
                     f.picked = if all { vec![] } else { all_able.clone() };
@@ -1085,14 +1094,14 @@ impl McpView {
             .flex()
             .flex_col()
             .gap(z(8.))
-            .child(lbl("Accounts", cx))
+            .child(lbl(t!("Accounts"), cx))
             .map(|d| {
                 if accounts.is_empty() {
-                    d.child(ui::hint("No claude, codex or agy account yet.", cx))
+                    d.child(ui::hint(t!("No claude, codex or agy account yet."), cx))
                 } else {
                     d.children(picks).child(
                         ui::hint(
-                            "Added at user scope, through each account's own mcp add.",
+                            t!("Added at user scope, through each account's own mcp add."),
                             cx,
                         )
                         .text_size(z(12.)),
@@ -1105,7 +1114,7 @@ impl McpView {
                     .flex()
                     .flex_col()
                     .gap(z(6.))
-                    .child(lbl("Name", cx))
+                    .child(lbl(t!("Name"), cx))
                     .child(field(&f.name, None, 36., cx)),
             )
             .child(
@@ -1113,7 +1122,7 @@ impl McpView {
                     .flex()
                     .flex_col()
                     .gap(z(6.))
-                    .child(lbl("Transport", cx))
+                    .child(lbl(t!("Transport"), cx))
                     .child(seg),
             )
             .child(fields)
@@ -1130,7 +1139,7 @@ impl McpView {
             .child(
                 button(
                     "mcp-add-cancel",
-                    "Cancel",
+                    t!("Cancel"),
                     None,
                     Btn::Ghost,
                     false,
@@ -1145,7 +1154,11 @@ impl McpView {
             .child(
                 button(
                     "mcp-add-ok",
-                    if busy { "Adding…" } else { "Add server" },
+                    if busy {
+                        t!("Adding…")
+                    } else {
+                        t!("Add server")
+                    },
                     None,
                     Btn::Solid,
                     false,
@@ -1158,10 +1171,10 @@ impl McpView {
             );
         Some(dialog_layer(
             "mcp-add",
-            "Add MCP server",
+            t!("Add MCP server"),
             600.,
             vec![
-                dialog_head(None, "Add MCP server").into_any_element(),
+                dialog_head(None, t!("Add MCP server")).into_any_element(),
                 body.into_any_element(),
                 foot.into_any_element(),
             ],
@@ -1191,7 +1204,11 @@ impl Render for McpView {
         let acts = vec![
             button(
                 "mcp-refresh",
-                if loading { "Refreshing…" } else { "Refresh" },
+                if loading {
+                    t!("Refreshing…")
+                } else {
+                    t!("Refresh")
+                },
                 Some("Restart"),
                 Btn::Plain,
                 false,
@@ -1204,7 +1221,7 @@ impl Render for McpView {
             .into_any_element(),
             button(
                 "mcp-add",
-                "Add server",
+                t!("Add server"),
                 Some("Plus"),
                 Btn::Solid,
                 false,
@@ -1217,24 +1234,21 @@ impl Render for McpView {
             .into_any_element(),
         ];
         let head = ui::head(
-            "MCP servers",
-            "Tools and data sources your agents can use. Each account's own CLI lists, adds and removes them, so nothing is copied out of its folder.",
+            t!("MCP servers"),
+            t!("Tools and data sources your agents can use. Each account's own CLI lists, adds and removes them, so nothing is copied out of its folder."),
             acts,
             cx,
         )
         .pb(z(18.));
         let title = match accounts.len() {
-            0 => "No account yet".to_string(),
+            0 => t!("No account yet").to_string(),
             1 => accounts[0].name.clone(),
-            n => format!("All {n} accounts"),
+            n => t!("All {n} accounts", n = n),
         };
         let mut servers = ui::srow(
             title,
             Some(
-                format!(
-                    "One list for every {} account, with what each CLI reports about the server. Running chats pick up a change when they restart.",
-                    MCP_CLIS.join(", ")
-                )
+                t!("One list for every {mcp_clis} account, with what each CLI reports about the server. Running chats pick up a change when they restart.", mcp_clis = MCP_CLIS.join(", "))
                 .into(),
             ),
             cx,
@@ -1252,11 +1266,11 @@ impl Render for McpView {
         }
         servers = match &results {
             _ if accounts.is_empty() => servers.child(ui::hint(
-                "Add a claude, codex or agy account to manage its servers.",
+                t!("Add a claude, codex or agy account to manage its servers."),
                 cx,
             )),
             None => servers.child(ui::hint(
-                "Asking each CLI… (claude checks every server, which takes a moment)",
+                t!("Asking each CLI… (claude checks every server, which takes a moment)"),
                 cx,
             )),
             Some(results) => {
@@ -1264,7 +1278,10 @@ impl Render for McpView {
                 let failed = results.iter().filter(|r| r.servers.is_err()).count();
                 if rows.is_empty() {
                     servers.when(failed < results.len(), |d| {
-                        d.child(ui::hint("No MCP servers yet. Add one with Add server.", cx))
+                        d.child(ui::hint(
+                            t!("No MCP servers yet. Add one with Add server."),
+                            cx,
+                        ))
                     })
                 } else {
                     let list: Vec<AnyElement> = rows
@@ -1277,7 +1294,7 @@ impl Render for McpView {
                     servers.child(
                         div()
                             .id("mcp-list")
-                            .aria_label("MCP servers")
+                            .aria_label(t!("MCP servers"))
                             .flex()
                             .flex_col()
                             .children(list),
@@ -1286,11 +1303,8 @@ impl Render for McpView {
             }
         };
         let not_here = (!others.is_empty()).then(|| {
-            ui::srow("Not managed here yet", None, cx).child(ui::hint(
-                format!(
-                    "{}: Wraithgrid only changes MCP servers through a CLI's own mcp command, and these haven't been checked yet. Set their servers up in the CLI itself.",
-                    others.join(", ")
-                ),
+            ui::srow(t!("Not managed here yet"), None, cx).child(ui::hint(
+                t!("{others}: Wraithgrid only changes MCP servers through a CLI's own mcp command, and these haven't been checked yet. Set their servers up in the CLI itself.", others = others.join(", ")),
                 cx,
             ))
         });
@@ -1302,7 +1316,7 @@ impl Render for McpView {
                 .flex()
                 .flex_col()
                 .child(head)
-                .child(ui::group("Servers"))
+                .child(ui::group(t!("Servers")))
                 .child(servers)
                 .children(not_here),
         )

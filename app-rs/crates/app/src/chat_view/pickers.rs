@@ -8,6 +8,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_chat::composer::{model_tabs, tab_of, ModelTab, PopupPlace};
 use wraithgrid_chat::{cycle_modes, effort_label, ChatMode, CHAT_MODES};
+use wraithgrid_i18n::{t, tn};
 
 use super::{ChatView, Picker};
 use crate::a11y::A11y as _;
@@ -16,11 +17,11 @@ use wraithgrid_chat::ChatModel;
 /// What each effort level does (`EFFORT_HINT`).
 fn effort_hint(effort: &str) -> &'static str {
     match effort {
-        "low" => "Quickest answers, least thinking",
-        "medium" => "Balanced",
-        "high" => "Thinks longer on hard problems",
-        "xhigh" => "Even longer",
-        "max" => "As long as it takes",
+        "low" => t!("Quickest answers, least thinking"),
+        "medium" => t!("Balanced"),
+        "high" => t!("Thinks longer on hard problems"),
+        "xhigh" => t!("Even longer"),
+        "max" => t!("As long as it takes"),
         _ => "",
     }
 }
@@ -312,11 +313,11 @@ impl ChatView {
         let frame = pop_frame("model-pop", if tabs.is_some() { 440. } else { 320. }, cx)
             .max_h(px(max_h))
             .role(Role::Dialog)
-            .aria_label("Model");
+            .aria_label(t!("Model"));
         if models.is_empty() {
             return frame
                 .child(foot(
-                    "The model list appears once the chat has started.".into(),
+                    t!("The model list appears once the chat has started.").into(),
                     cx,
                 ))
                 .into_any_element();
@@ -344,7 +345,7 @@ impl ChatView {
                 .flex()
                 .flex_col()
                 .role(Role::ListBox)
-                .aria_label("Models")
+                .aria_label(t!("Models"))
                 .children(models.iter().map(|m| option_of(m, cx)).collect::<Vec<_>>())
                 .into_any_element(),
             Some(tabs) => {
@@ -367,7 +368,7 @@ impl ChatView {
                         div()
                             .id("model-rail")
                             .role(Role::TabList)
-                            .aria_label("Model families")
+                            .aria_label(t!("Model families"))
                             .flex_none()
                             .w(cpx(128.))
                             .flex()
@@ -384,7 +385,7 @@ impl ChatView {
                         div()
                             .id("model-list")
                             .role(Role::ListBox)
-                            .aria_label("Models")
+                            .aria_label(t!("Models"))
                             .flex_1()
                             .min_w_0()
                             .pt(cpx(4.))
@@ -413,7 +414,11 @@ impl ChatView {
         let el = div()
             .id(SharedString::from(format!("model-tab-{}", t.id)))
             .role(Role::Tab)
-            .aria_label(format!("{}, {} models", t.label, t.models.len()))
+            .aria_label(format!(
+                "{}, {}",
+                t.label,
+                tn!(t.models.len(), "{n} model", "{n} models")
+            ))
             .aria_selected(on)
             .relative()
             .flex_none()
@@ -471,7 +476,7 @@ impl ChatView {
                 .child(
                     div()
                         .id("model-several")
-                        .a11y_button("Send to several models…")
+                        .a11y_button(t!("Send to several models…"))
                         .py(cpx(8.))
                         .px(cpx(10.))
                         .flex()
@@ -492,11 +497,11 @@ impl ChatView {
                                     div()
                                         .text_size(cpx(13.))
                                         .font_weight(FontWeight::MEDIUM)
-                                        .child("Send to several models…"),
+                                        .child(t!("Send to several models…")),
                                 )
-                                .child(div().text_size(cpx(12.)).text_color(fa).child(
-                                    "The same message to 2–4 agents, each on its own branch",
-                                )),
+                                .child(div().text_size(cpx(12.)).text_color(fa).child(t!(
+                                    "The same message to 2–4 agents, each on its own branch"
+                                ))),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             let text = this.composer.read(cx).value().trim().to_string();
@@ -515,13 +520,13 @@ impl ChatView {
         pop_frame("effort-pop", 280., cx)
             .max_h(px(max_h))
             .role(Role::Dialog)
-            .aria_label("Effort")
+            .aria_label(t!("Effort"))
             .children(
                 std::iter::once(None)
                     .chain(levels.into_iter().map(Some))
                     .map(|e| {
                         let (name, hint) = match &e {
-                            None => ("Auto".to_string(), "The model's own default"),
+                            None => (t!("Auto").to_string(), t!("The model's own default")),
                             Some(l) => (
                                 effort_label(l).unwrap_or(l.as_str()).to_string(),
                                 effort_hint(l),
@@ -544,9 +549,9 @@ impl ChatView {
             )
             .child(foot(
                 if busy {
-                    "Can change after this turn.".into()
+                    t!("Can change after this turn.").into()
                 } else {
-                    "Changing it restarts the chat; it carries on.".into()
+                    t!("Changing it restarts the chat; it carries on.").into()
                 },
                 cx,
             ))
@@ -565,24 +570,24 @@ impl ChatView {
         pop_frame("mode-pop", 320., cx)
             .max_h(px(max_h))
             .role(Role::Dialog)
-            .aria_label("Mode")
+            .aria_label(t!("Mode"))
             .children(modes.into_iter().map(|m| {
                 let bypass = m == ChatMode::BypassPermissions;
                 let confirming = bypass && self.x.bypass_confirm && current != m;
                 // A CLI that can't ask in a chat refuses what would ask instead.
                 let hint = match m {
                     ChatMode::Default if !asks => {
-                        "Refuses edits and commands that need approval (it can't ask here)"
+                        t!("Refuses edits and commands that need approval (it can't ask here)")
                     }
                     ChatMode::AcceptEdits if !asks => {
-                        "Edits files on its own; refuses commands that need approval"
+                        t!("Edits files on its own; refuses commands that need approval")
                     }
                     _ => m.hint(),
                 };
                 option(
                     format!("mode-{}", m.as_str()),
                     if confirming {
-                        "Click again for full access".into()
+                        t!("Click again for full access").into()
                     } else {
                         m.label().into()
                     },
@@ -602,9 +607,9 @@ impl ChatView {
                 }))
             }))
             .child(foot(
-                format!(
-                    "Shift+Tab switches between the first {}.",
-                    match cycle {
+                t!(
+                    "Shift+Tab switches between the first {n}.",
+                    n = match cycle {
                         1 => "one".to_string(),
                         2 => "two".to_string(),
                         3 => "three".to_string(),
@@ -702,7 +707,7 @@ impl ChatView {
             "pick-model",
             model.clone(),
             Some(short_model_label(&model).into_any_element()),
-            format!("Model: {model}. Change"),
+            t!("Model: {model}. Change", model = model),
             Picker::Model,
             false,
         );
@@ -712,7 +717,7 @@ impl ChatView {
                 .effort
                 .as_deref()
                 .and_then(effort_label)
-                .unwrap_or("Auto effort")
+                .unwrap_or(t!("Auto effort"))
                 .to_string();
             let lit = EFFORTS
                 .iter()
@@ -722,7 +727,7 @@ impl ChatView {
                 "pick-effort",
                 label.clone(),
                 Some(effort_bars(lit, theme.muted_foreground)),
-                format!("Effort: {label}. Change"),
+                t!("Effort: {label}. Change", label = label),
                 Picker::Effort,
                 false,
             )
@@ -745,7 +750,7 @@ impl ChatView {
             "pick-mode",
             mode.label().to_string(),
             Some(super::ic::ic(mode_icon, 14., mode_color)),
-            format!("Mode: {}. Change (Shift+Tab)", mode.label()),
+            t!("Mode: {label}. Change (Shift+Tab)", label = mode.label()),
             Picker::Mode,
             mode == ChatMode::BypassPermissions,
         );

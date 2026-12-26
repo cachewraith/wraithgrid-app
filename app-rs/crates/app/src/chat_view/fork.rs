@@ -5,6 +5,7 @@
 
 use super::ChatView;
 use wraithgrid_chat::{ApprovalDecision, ChatItem};
+use wraithgrid_i18n::t;
 
 pub const FORK_SEED_HEADER: &str = "Earlier in this conversation (this chat was copied from another one to carry on from here; files were not changed):\n\n";
 
@@ -121,7 +122,11 @@ pub fn fork_divider(title: &str, time: &str) -> String {
     } else {
         title.to_string()
     };
-    format!("Forked from “{name}” · new session · {time}")
+    t!(
+        "Forked from “{name}” · new session · {time}",
+        name = name,
+        time = time
+    )
 }
 
 /// A saved view with its seed (`seed` in the view's JSON, as the Tauri app saves it).

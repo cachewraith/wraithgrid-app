@@ -4,6 +4,14 @@
 
 use super::*;
 use crate::tokens::{radius, FILL, FILL2, PRESS, R2, RAIL};
+use wraithgrid_i18n::t;
+
+/// The folded rail closed: no button of it is pointed at any more.
+pub(super) fn let_go() {
+    for place in ["projects", "scheduled", "running", "usage", "settings"] {
+        crate::motion::hover_gone(format!("rail-{place}"));
+    }
+}
 
 /// Which rail button `view` lights.
 fn place_of(view: &str) -> &'static str {
@@ -17,7 +25,39 @@ fn place_of(view: &str) -> &'static str {
     }
 }
 
+/// Under this window width (CSS px) the rail goes too: the menu button opens it with the list.
+const FOLDED_PX: f32 = 620.;
+
 impl Shell {
+    /// The rail's width beside the panes, 0 while it is folded away.
+    pub(in crate::shell) fn rail_width(&self, window: &Window) -> f32 {
+        let width = f32::from(window.viewport_size().width) / self.zoom_scale();
+        if width < FOLDED_PX {
+            0.
+        } else {
+            RAIL
+        }
+    }
+
+    /// The way to the rail and the list while both are folded.
+    pub(in crate::shell) fn menu_button(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if self.rail_width(window) > 0. {
+            return None;
+        }
+        let tip = t!("Menu").to_string();
+        let open = self.sidebar.drawer;
+        Some(
+            self.bar_btn("rail-menu".into(), "List", tip, open, cx)
+                .occlude()
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(true, cx)))
+                .into_any_element(),
+        )
+    }
+
     /// `narrow`: the list opens over the panes; `listed`: it shows now.
     pub(super) fn rail(
         &mut self,
@@ -32,6 +72,8 @@ impl Shell {
         let running = self.running_count(cx);
         let toggle = self.hint(ShortcutId::ToggleSidebar);
         let settings = self.hint(ShortcutId::Settings);
+        let [k_projects, k_scheduled, k_running, k_usage] =
+            super::super::PLACES.map(|id| self.hint(id));
         let keyed = |label: &str, k: &str| {
             if k.is_empty() {
                 label.to_string()
@@ -70,11 +112,11 @@ impl Shell {
             )
         };
         let projects = if here != "projects" {
-            "Projects".to_string()
+            keyed(t!("Projects"), &k_projects)
         } else if listed {
-            keyed("Hide projects", &toggle)
+            keyed(t!("Hide projects"), &toggle)
         } else {
-            keyed("Show projects", &toggle)
+            keyed(t!("Show projects"), &toggle)
         };
         div()
             .flex_none()
@@ -87,7 +129,7 @@ impl Shell {
             .items_center()
             .gap(z(2.))
             .child(
-                item("projects", Glyph::Folder, "Projects", projects).on_click(cx.listener(
+                item("projects", Glyph::Folder, t!("Projects"), projects).on_click(cx.listener(
                     move |this, _, window, cx| {
                         if place_of(this.side_view()) == "projects" {
                             this.toggle_sidebar(narrow, cx);
@@ -104,8 +146,8 @@ impl Shell {
                 item(
                     "scheduled",
                     Glyph::Clock,
-                    "Scheduled",
-                    "Scheduled chats".into(),
+                    t!("Scheduled"),
+                    keyed(t!("Scheduled chats"), &k_scheduled),
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_scheduled(window, cx))),
             )
@@ -113,25 +155,31 @@ impl Shell {
                 item(
                     "running",
                     Glyph::Activity,
-                    "Running",
+                    t!("Running"),
                     if running == 0 {
-                        "Running".into()
+                        keyed(t!("Running"), &k_running)
                     } else {
-                        format!("Running ({running})")
+                        let said = t!("Running ({running})", running = running);
+                        keyed(&said, &k_running)
                     },
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_running(window, cx))),
             )
             .child(
-                item("usage", Glyph::Gauge, "Usage", "Usage".into())
-                    .on_click(cx.listener(|this, _, window, cx| this.open_usage(window, cx))),
+                item(
+                    "usage",
+                    Glyph::Gauge,
+                    t!("Usage"),
+                    keyed(t!("Usage"), &k_usage),
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.open_usage(window, cx))),
             )
             .child(
                 item(
                     "settings",
                     Glyph::Settings,
-                    "Settings",
-                    keyed("Settings", &settings),
+                    t!("Settings"),
+                    keyed(t!("Settings"), &settings),
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx))),
             )
@@ -145,13 +193,13 @@ impl Shell {
         let r2 = radius(R2);
         let ctl = crate::tokens::CTL * crate::theme::density(cx);
         let (new_hint, search_hint) = self.hints();
-        let tip = format!("New chat ({new_hint})");
+        let tip = t!("New chat ({new_hint})", new_hint = new_hint);
         let fa = crate::theme::faint(cx);
         let find = div()
             .id("side-search")
             .group("side-search")
             .tab_ring(p.acct)
-            .a11y_button("Search")
+            .a11y_button(t!("Search"))
             .flex_1()
             .min_w(px(0.))
             .h(z(ctl))
@@ -164,7 +212,7 @@ impl Shell {
             .text_size(z(crate::tokens::TEXT_UI))
             .text_color(fa)
             .child(glyph(Glyph::Search, 14., fa, p.side))
-            .child(div().flex_1().min_w(px(0.)).truncate().child("Search"))
+            .child(div().flex_1().min_w(px(0.)).truncate().child(t!("Search")))
             // The shortcut only while it is pointed at: the row is quiet otherwise.
             .child(
                 div()
@@ -175,7 +223,7 @@ impl Shell {
         let new = div()
             .id("side-new-chat")
             .tab_ring(p.acct)
-            .a11y_button("New chat")
+            .a11y_button(t!("New chat"))
             .flex_none()
             .size(z(ctl))
             .flex()

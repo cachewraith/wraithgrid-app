@@ -12,6 +12,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use crate::adapter::{chat_adapter_for, ArgsOptions};
 use crate::session::{ChatLaunch, ChatSession};
@@ -74,9 +75,9 @@ pub fn ask(
 ) -> Result<Answer, OneOffError> {
     let adapter = chat_adapter_for(cli)
         .filter(|_| supports(cli))
-        .ok_or_else(|| failed(format!("{cli} can't answer without its tools.")))?;
+        .ok_or_else(|| failed(t!("{cli} can't answer without its tools.", cli = cli)))?;
     if prompt.chars().count() > CHAT_TEXT_MAX {
-        return Err(failed("The question is too long to send."));
+        return Err(failed(t!("The question is too long to send.")));
     }
     let model = model.or_else(|| small_model(cli, &[]));
     launch.args.clear();
@@ -108,7 +109,7 @@ pub fn ask(
             return Err(OneOffError::Stopped);
         }
         if begun.elapsed() > ANSWER_WAIT {
-            return Err(failed("The agent took too long to answer."));
+            return Err(failed(t!("The agent took too long to answer.")));
         }
         if !sent && (ready || begun.elapsed() > MODELS_WAIT) {
             // Not taken when the CLI is gone already: its exit, next, says why.
@@ -118,7 +119,7 @@ pub fn ask(
         let event = match events.recv_timeout(TICK) {
             Ok(e) => e,
             Err(RecvTimeoutError::Timeout) => continue,
-            Err(RecvTimeoutError::Disconnected) => return Err(failed("The agent stopped.")),
+            Err(RecvTimeoutError::Disconnected) => return Err(failed(t!("The agent stopped."))),
         };
         match event {
             ChatEvent::Capabilities { models, .. } if !ready && !models.is_empty() => {
@@ -133,10 +134,14 @@ pub fn ask(
             },
             ChatEvent::Approval { req_id, .. } => {
                 session.0.approve(&req_id, ApprovalDecision::Deny, None);
-                return Err(failed("The agent tried to use a tool, so it was stopped."));
+                return Err(failed(t!(
+                    "The agent tried to use a tool, so it was stopped."
+                )));
             }
             ChatEvent::Tool { .. } => {
-                return Err(failed("The agent tried to use a tool, so it was stopped."));
+                return Err(failed(t!(
+                    "The agent tried to use a tool, so it was stopped."
+                )));
             }
             ChatEvent::Notice {
                 level: NoticeLevel::Error,
@@ -159,11 +164,13 @@ pub fn ask(
                 // An exit is said right after the idle it causes, with the reason.
                 return Err(match events.recv_timeout(TICK) {
                     Ok(ChatEvent::Exit { error: Some(e), .. }) => failed(e),
-                    _ => failed("The agent gave no answer."),
+                    _ => failed(t!("The agent gave no answer.")),
                 });
             }
             ChatEvent::Exit { error, .. } => {
-                return Err(failed(error.unwrap_or_else(|| "The agent stopped.".into())))
+                return Err(failed(
+                    error.unwrap_or_else(|| t!("The agent stopped.").into()),
+                ))
             }
             _ => {}
         }

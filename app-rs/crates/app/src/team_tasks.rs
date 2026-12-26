@@ -5,6 +5,7 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use wraithgrid_i18n::t;
 use wraithgrid_team::{Board, End, State, Task};
 
 use crate::a11y::A11y as _;
@@ -29,11 +30,14 @@ fn note_of(b: &Board, t: &Task) -> String {
     let branch = b.worker(&t.agent).map_or("", |w| w.branch.as_str());
     match t.state {
         State::Waiting => b.waits_for(t),
-        State::Answered => format!("{} checks the answer", b.coordinator_role),
+        State::Answered => t!(
+            "{coordinator_role} checks the answer",
+            coordinator_role = b.coordinator_role
+        ),
         State::Done => (b.merged.iter())
             .find(|(m, _)| m == branch)
-            .map_or(format!("on {branch}"), |(_, line)| {
-                format!("{line} from {branch}")
+            .map_or(t!("on {branch}", branch = branch), |(_, line)| {
+                t!("{line} from {branch}", line = line, branch = branch)
             }),
         _ => t.note.replace('\n', " "),
     }
@@ -43,13 +47,13 @@ fn note_of(b: &Board, t: &Task) -> String {
 fn run_line(b: &Board) -> (String, bool) {
     let who = &b.coordinator_role;
     match b.ended {
-        Some(End::Finished) => ("Finished".into(), false),
-        Some(End::Stopped) => ("Stopped".into(), false),
-        Some(End::NoCoordinator) => (format!("Ended: {who}'s chat was closed"), false),
-        Some(End::Quit) => ("Ended: Wraithgrid was closed".into(), false),
+        Some(End::Finished) => (t!("Finished").into(), false),
+        Some(End::Stopped) => (t!("Stopped").into(), false),
+        Some(End::NoCoordinator) => (t!("Ended: {who}'s chat was closed", who = who), false),
+        Some(End::Quit) => (t!("Ended: Wraithgrid was closed").into(), false),
         None if !b.trouble.is_empty() => (format!("{who}: {}", b.trouble), true),
-        None if b.tasks.is_empty() => (format!("{who} is planning"), false),
-        None => (format!("{who} coordinates"), false),
+        None if b.tasks.is_empty() => (t!("{who} is planning", who = who), false),
+        None => (t!("{who} coordinates", who = who), false),
     }
 }
 
@@ -126,7 +130,7 @@ pub fn tasks_view(
                     d.child(
                         btn(
                             SharedString::from(id),
-                            "Merge…",
+                            t!("Merge…"),
                             None,
                             Btn::Ghost,
                             true,
@@ -171,7 +175,10 @@ pub fn tasks_view(
     let open = still(&lead).map(|_| {
         btn(
             "team-lead",
-            format!("Open {}'s chat", b.coordinator_role),
+            t!(
+                "Open {coordinator_role}'s chat",
+                coordinator_role = b.coordinator_role
+            ),
             None,
             Btn::Ghost,
             true,
@@ -187,7 +194,7 @@ pub fn tasks_view(
         .mt(z(18.))
         .flex()
         .flex_col()
-        .child(section_head("Tasks", Some(b.summary()), open, cx))
+        .child(section_head(t!("Tasks"), Some(b.summary()), open, cx))
         .child(
             div()
                 .pb(z(8.))

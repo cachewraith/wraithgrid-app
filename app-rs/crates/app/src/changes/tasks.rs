@@ -12,6 +12,7 @@ use crate::tokens::cpx;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
+use wraithgrid_i18n::{mark, t, tr};
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -33,9 +34,9 @@ use crate::shell::tasks::TaskChat;
 const REST: Duration = Duration::from_millis(400);
 
 const FILTERS: [(Filter, &str); 3] = [
-    (Filter::Open, "Open"),
-    (Filter::Doing, "In progress"),
-    (Filter::Done, "Done"),
+    (Filter::Open, mark!("Open")),
+    (Filter::Doing, mark!("In progress")),
+    (Filter::Done, mark!("Done")),
 ];
 
 /// How often Settings → Integrations changed the connections: the list reads them again.
@@ -84,7 +85,7 @@ pub struct Tasks {
 
 impl Tasks {
     pub fn new(window: &mut Window, cx: &mut Context<ChangesPanel>) -> (Tasks, Vec<Subscription>) {
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search issues"));
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search issues")));
         let sub = cx.subscribe(&query, |this: &mut ChangesPanel, _, e: &InputEvent, cx| {
             if let InputEvent::Change = e {
                 this.search_changed(cx);
@@ -171,27 +172,27 @@ fn nothing_on_github(e: &str) -> bool {
     // As `Fail::say` starts it.
     let e = e.strip_prefix("GitHub: ").unwrap_or(e);
     gh_note(GhState::NotGithub) == Some(e)
-        || e == "This repository has no remote."
+        || e == t!("This repository has no remote.")
         || e.starts_with("fatal: not a git repository")
 }
 
 /// The issue lists' empty line.
 fn none_text(filter: Filter, mine: bool, searched: bool, only: Option<TaskSource>) -> String {
     if only == Some(TaskSource::Github) && filter == Filter::Doing {
-        return "GitHub issues are only open or done.".into();
+        return t!("GitHub issues are only open or done.").into();
     }
     if searched {
-        return "No issue matches.".into();
+        return t!("No issue matches.").into();
     }
     let kind = match filter {
-        Filter::Open => "open issues",
-        Filter::Doing => "issues in progress",
-        Filter::Done => "done issues",
+        Filter::Open => t!("open issues"),
+        Filter::Doing => t!("issues in progress"),
+        Filter::Done => t!("done issues"),
     };
     if mine {
-        format!("No {kind} assigned to you.")
+        t!("No {kind} assigned to you.", kind = kind)
     } else {
-        format!("No {kind}.")
+        t!("No {kind}.", kind = kind)
     }
 }
 
@@ -357,18 +358,25 @@ impl ChangesPanel {
                 this.choose(cx, |t| t.filter = FILTERS[i].0)
             }
         };
-        let states = FILTERS
-            .iter()
-            .enumerate()
-            .map(|(i, (f, label))| (label.to_string(), *f == filter, Rc::new(pick(i)) as Pick));
-        let whose = [(false, "Everyone\u{2019}s"), (true, "Assigned to me")].map(|(on, label)| {
+        let states = FILTERS.iter().enumerate().map(|(i, (f, label))| {
+            (
+                tr(label).to_string(),
+                *f == filter,
+                Rc::new(pick(i)) as Pick,
+            )
+        });
+        let whose = [
+            (false, t!("Everyone\u{2019}s")),
+            (true, t!("Assigned to me")),
+        ]
+        .map(|(on, label)| {
             let run =
                 move |this: &mut Self, cx: &mut Context<Self>| this.choose(cx, |t| t.mine = on);
             (label.to_string(), on == mine, Rc::new(run) as Pick)
         });
         let mut picks = vec![
-            task_chip("tk-states", "Status", states.collect(), p, cx),
-            task_chip("tk-mine", "Whose", whose.to_vec(), p, cx),
+            task_chip("tk-states", t!("Status"), states.collect(), p, cx),
+            task_chip("tk-mine", t!("Whose"), whose.to_vec(), p, cx),
         ];
         let sources = self.tasks.sources();
         if sources.len() > 1 {
@@ -378,10 +386,10 @@ impl ChangesPanel {
                 let run = move |this: &mut Self, cx: &mut Context<Self>| {
                     this.choose(cx, |t| t.source = s)
                 };
-                let label = s.map_or("All sources".to_string(), |s| s.label().to_string());
+                let label = s.map_or(t!("All sources").to_string(), |s| s.label().to_string());
                 (label, s == now, Rc::new(run) as Pick)
             });
-            picks.push(task_chip("tk-source", "Source", rows.collect(), p, cx));
+            picks.push(task_chip("tk-source", t!("Source"), rows.collect(), p, cx));
         }
         picks.extend(self.scope_pick(p, cx));
         div()
@@ -397,7 +405,7 @@ impl ChangesPanel {
                     .gap(z(4.))
                     .child(ui::search(&self.tasks.query, p))
                     .child(
-                        ui::icon_btn("tk-refresh", "Restart", "Refresh", true, p)
+                        ui::icon_btn("tk-refresh", "Restart", t!("Refresh"), true, p)
                             .on_click(cx.listener(|this, _, _, cx| this.bump(cx))),
                     ),
             )
@@ -417,9 +425,9 @@ impl ChangesPanel {
         let source = self.tasks.source.filter(|s| *s != TaskSource::Github)?;
         self.pane.as_ref()?;
         let (what, all) = if source == TaskSource::Linear {
-            ("Team", "All teams")
+            (t!("Team"), t!("All teams"))
         } else {
-            ("Project", "All projects")
+            (t!("Project"), t!("All projects"))
         };
         let now = self.scope_of(source);
         let mut scopes: Vec<TaskScope> = match self.tasks.scopes.get(&source)?.value.as_ref() {
@@ -484,7 +492,7 @@ impl ChangesPanel {
         let none = (empty && errors.is_empty()).then(|| {
             ui::empty(
                 if busy {
-                    "Asking\u{2026}".to_string()
+                    t!("Asking\u{2026}").to_string()
                 } else {
                     none_text(
                         self.tasks.filter,
@@ -499,13 +507,18 @@ impl ChangesPanel {
         let hint = (self.tasks.connections.value.is_some() && self.tasks.connected().is_empty())
             .then(|| {
                 div().pt(z(4.)).child(
-                    ui::btn("tk-connect", "Connect Linear or Jira", Btn::Ghost, true, p).on_click(
-                        cx.listener(|this, _, window, cx| {
-                            this.with_shell_window(window, cx, |s, window, cx| {
-                                s.open_integrations(window, cx)
-                            })
-                        }),
-                    ),
+                    ui::btn(
+                        "tk-connect",
+                        t!("Connect Linear or Jira"),
+                        Btn::Ghost,
+                        true,
+                        p,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.with_shell_window(window, cx, |s, window, cx| {
+                            s.open_integrations(window, cx)
+                        })
+                    })),
                 )
             });
         div()
@@ -528,7 +541,7 @@ impl ChangesPanel {
         let back = div()
             .id("tk-back")
             .role(Role::Button)
-            .aria_label("Tasks")
+            .aria_label(t!("Tasks"))
             .flex()
             .items_center()
             .gap(z(4.))
@@ -541,7 +554,7 @@ impl ChangesPanel {
             .children(crate::icons::named("Chevron", z(14.), mu).map(|s| {
                 s.with_transformation(Transformation::rotate(radians(std::f32::consts::PI)))
             }))
-            .child("Tasks")
+            .child(t!("Tasks"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.choose(cx, |t| {
                     t.open = None;
@@ -557,12 +570,12 @@ impl ChangesPanel {
             .text_size(z(13.))
             .child(div().flex().child(back));
         let t = match &self.tasks.issue.value {
-            None => return frame.child(ui::empty(format!("Loading {key}\u{2026}"), p)),
+            None => return frame.child(ui::empty(t!("Loading {key}\u{2026}", key = key), p)),
             Some(Err(e)) => return frame.child(ui::hint(e.clone(), true, p)),
             Some(Ok(t)) => t.clone(),
         };
         let desc = if t.body.trim().is_empty() {
-            ui::hint("No description.", false, p).into_any_element()
+            ui::hint(t!("No description."), false, p).into_any_element()
         } else {
             self.md(&t.body, cx).into_any_element()
         };
@@ -600,7 +613,7 @@ impl ChangesPanel {
                         d.child(
                             ui::btn(
                                 "tk-open",
-                                format!("Open on {}", source.label()),
+                                t!("Open on {label}", label = source.label()),
                                 Btn::Plain,
                                 true,
                                 p,
@@ -615,8 +628,8 @@ impl ChangesPanel {
             .when_some(self.tasks.start_error.clone(), |d, e| {
                 d.child(ui::hint(e, true, p))
             })
-            .child(section("Description", 0, p).child(desc))
-            .child(section("Comments", t.comments.len(), p).child(comments))
+            .child(section(t!("Description"), 0, p).child(desc))
+            .child(section(t!("Comments"), t.comments.len(), p).child(comments))
     }
 
     /// Start a chat, and On a new branch: a worktree named after the issue, in a git folder.
@@ -666,8 +679,8 @@ impl ChangesPanel {
         };
         let mut out = vec![start(
             "tk-start",
-            "Start a chat",
-            "A new chat in this project with the issue in its box, not sent",
+            t!("Start a chat"),
+            t!("A new chat in this project with the issue in its box, not sent"),
             Btn::Pri,
             None,
         )];
@@ -675,11 +688,11 @@ impl ChangesPanel {
             out.push(start(
                 "tk-branch",
                 if free {
-                    "On a new branch"
+                    t!("On a new branch")
                 } else {
-                    "Making a worktree\u{2026}"
+                    t!("Making a worktree\u{2026}")
                 },
-                "The same in a git worktree, its branch named after the issue",
+                t!("The same in a git worktree, its branch named after the issue"),
                 Btn::Plain,
                 Some(branch(&t.row)),
             ));
@@ -690,7 +703,7 @@ impl ChangesPanel {
     /// "ann · 3h" over each comment's markdown, or "No comments."
     fn task_comments(&mut self, list: &[Comment], p: &Pal, cx: &mut Context<Self>) -> AnyElement {
         if list.is_empty() {
-            return ui::hint("No comments.", false, p).into_any_element();
+            return ui::hint(t!("No comments."), false, p).into_any_element();
         }
         let now = now_ms();
         let items: Vec<AnyElement> = list

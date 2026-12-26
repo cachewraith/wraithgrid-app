@@ -7,6 +7,7 @@ use crate::tokens::cpx;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use wraithgrid_i18n::{t, tr};
 
 use crate::a11y::A11y as _;
 use crate::keymap::{entries, MAC};
@@ -118,7 +119,7 @@ impl Render for ShortcutsSheet {
                     div()
                         .id(SharedString::from(format!("scl-{group}")))
                         .role(Role::Group)
-                        .aria_label(*group)
+                        .aria_label(tr(group))
                         .flex()
                         .flex_col()
                         // `.scl + .scl`: 14px between groups.
@@ -129,7 +130,7 @@ impl Render for ShortcutsSheet {
                                 .text_size(cpx(12.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(fa)
-                                .child(*group),
+                                .child(tr(group)),
                         )
                         .children(rows.into_iter().map(|(label, when, keys)| {
                             div()
@@ -187,12 +188,12 @@ impl Render for ShortcutsSheet {
                             .flex_1()
                             .text_size(cpx(16.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Keyboard shortcuts"),
+                            .child(t!("Keyboard shortcuts")),
                     )
                     .child(
                         div()
                             .id("shortcuts-x")
-                            .a11y_button("Close (Esc)")
+                            .a11y_button(t!("Close (Esc)"))
                             .size(cpx(30.))
                             .flex()
                             .items_center()
@@ -201,7 +202,7 @@ impl Render for ShortcutsSheet {
                             .cursor_pointer()
                             .child(crate::motion::glow(None, p.fill2, crate::tokens::r2()))
                             .tooltip(|window, cx| {
-                                crate::tooltip::tip("Close (Esc)").build(window, cx)
+                                crate::tooltip::tip(t!("Close (Esc)")).build(window, cx)
                             })
                             .children(crate::icons::named(
                                 "Close",
@@ -242,12 +243,12 @@ impl Render for ShortcutsSheet {
                             .flex_1()
                             .text_size(cpx(13.))
                             .text_color(theme.muted_foreground.opacity(0.72))
-                            .child("Change them in Settings → Keyboard."),
+                            .child(t!("Change them in Settings → Keyboard.")),
                     )
                     .child(
                         crate::page::btn(
                             "shortcuts-done",
-                            "Done",
+                            t!("Done"),
                             None,
                             crate::page::Btn::Plain,
                             false,

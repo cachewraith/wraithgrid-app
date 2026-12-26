@@ -6,6 +6,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_files::link::Target;
 use wraithgrid_git::{DiffLineKind, DiffStatus, GitChange};
+use wraithgrid_i18n::t;
 
 use super::diff::{FileView, Src};
 use super::ui::{self, z, Pal};
@@ -49,23 +50,30 @@ impl ChangesPanel {
             Some(note.into_any_element())
         };
         if self.followed && self.pane.is_none() {
-            return note("Focus a pane to see its files.");
+            return note(t!("Focus a pane to see its files."));
         }
         if self.is_remote() {
-            return note(
-                "This project is on another machine. Its files can\u{2019}t be shown here yet.",
-            );
+            return note(t!(
+                "This project is on another machine. Its files can\u{2019}t be shown here yet."
+            ));
         }
         // One place for a folder's open files: the window in front has them (#280).
         if !window.is_window_active() && files_view::in_other_window(&self.cwd, window, cx) {
             self.files = None;
-            return note("These files are open in another window.");
+            return note(t!("These files are open in another window."));
         }
         let view = files_view::for_folder(&self.cwd, window, cx);
         if self.files.as_ref().is_none_or(|(v, _)| *v != view) {
             let sub = cx.subscribe_in(&view, window, |this, view, e: &FilesEvent, window, cx| {
                 let path = match e {
                     FilesEvent::Mention(path) => path,
+                    FilesEvent::Tab(path, line) => {
+                        let (cwd, path, line) = (this.folder(), path.clone(), *line);
+                        return this.with_shell_window(window, cx, move |s, window, cx| {
+                            s.open_file_tab(cwd, &path, line, window, cx)
+                        });
+                    }
+                    FilesEvent::Moved(_) | FilesEvent::Closed => return,
                     FilesEvent::Autosave(on) => {
                         let on = *on;
                         this.prefs.autosave = on;
@@ -102,6 +110,12 @@ impl ChangesPanel {
     }
 
     fn open_in_files(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+        if self.own_tab {
+            let cwd = self.folder();
+            return self.with_shell_window(window, cx, move |s, window, cx| {
+                s.open_git_file_tab(cwd, target, window, cx)
+            });
+        }
         let view = files_view::for_folder(&self.cwd, window, cx);
         view.update(cx, |v, cx| v.open_by_git(&target, window, cx));
         self.show_files(cx);
@@ -145,6 +159,27 @@ impl ChangesPanel {
         Some(self.open_mark(target, group, p, cx))
     }
 
+    /// A file's diff, with the others, in a tab.
+    pub(super) fn open_diff_button(
+        &self,
+        src: Src,
+        i: usize,
+        group: &SharedString,
+        p: &Pal,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if self.own_tab || src != Src::Work || self.is_remote() {
+            return None;
+        }
+        let path = self.files_of(src).get(i)?.file.path.clone();
+        let said = t!("Open {path} in a tab", path = path);
+        let mark = self.row_mark("tab", "External", said, t!("Open in a tab"), group, p);
+        let open = cx.listener(move |this, _: &ClickEvent, window, cx| {
+            this.open_tab(Some(path.clone()), window, cx)
+        });
+        Some(mark.on_click(open).into_any_element())
+    }
+
     fn open_mark(
         &self,
         target: Target,
@@ -152,10 +187,28 @@ impl ChangesPanel {
         p: &Pal,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let said = t!("Open {path}", path = target.path);
+        self.row_mark("open", "File", said, t!("Open file"), group, p)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_in_files(target.clone(), window, cx)
+            }))
+            .into_any_element()
+    }
+
+    /// A 24px button of a file's row, seen under the pointer.
+    fn row_mark(
+        &self,
+        id: &str,
+        icon: &'static str,
+        said: String,
+        tip: &'static str,
+        group: &SharedString,
+        p: &Pal,
+    ) -> Stateful<Div> {
         let fill2 = p.fill2;
         div()
-            .id(SharedString::from(format!("df-open-{group}")))
-            .a11y_button(format!("Open {}", target.path))
+            .id(SharedString::from(format!("df-{id}-{group}")))
+            .a11y_button(said)
             .size(z(24.))
             .flex_none()
             .flex()
@@ -166,12 +219,8 @@ impl ChangesPanel {
             .opacity(0.)
             .group_hover(group.clone(), |s| s.opacity(1.))
             .child(crate::motion::glow(None, fill2, crate::tokens::r1()))
-            .tooltip(|window, cx| crate::tooltip::tip("Open file").build(window, cx))
-            .child(ui::icon("File", true, p.mu))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.open_in_files(target.clone(), window, cx)
-            }))
-            .into_any_element()
+            .tooltip(move |window, cx| crate::tooltip::tip(tip).build(window, cx))
+            .child(ui::icon(icon, true, p.mu))
     }
 
     /// Ctrl/Cmd+click on a line of a diff opens the file there.

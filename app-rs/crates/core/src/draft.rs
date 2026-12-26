@@ -5,6 +5,7 @@
 use crate::agent_cli::AgentCli;
 use crate::config::{is_chat_model, Account, Config};
 use crate::prefs::text;
+use wraithgrid_i18n::t;
 
 pub const ACCOUNT_PREF: &str = "draftAccount";
 pub const MODEL_PREF: &str = "draftModel";
@@ -25,7 +26,6 @@ pub fn draft_writer<'a>(
     pane_id: &str,
     can: impl Fn(AgentCli) -> bool,
 ) -> Result<DraftWriter<'a>, String> {
-    const WHERE: &str = "Settings \u{2192} Git and worktrees";
     let prefs = &config.settings.prefs;
     let account = match text(prefs, ACCOUNT_PREF) {
         "" => {
@@ -37,17 +37,20 @@ pub fn draft_writer<'a>(
             pane.and_then(|p| p.account_id.as_deref())
                 .or(config.settings.default_account_id.as_deref())
                 .and_then(|id| config.account(id))
-                .ok_or_else(|| format!("No account to write it with. Choose one in {WHERE}."))?
+                .ok_or_else(|| {
+                    t!(
+                        "No account to write it with. Choose one in Settings \u{2192} Git and worktrees."
+                    )
+                })?
         }
         id => config.account(id).ok_or_else(|| {
-            format!("The account chosen for drafts is gone. Choose another in {WHERE}.")
+            t!(
+                "The account chosen for drafts is gone. Choose another in Settings \u{2192} Git and worktrees."
+            )
         })?,
     };
     if !can(account.cli) {
-        return Err(format!(
-            "{} can\u{2019}t write drafts: it always has its tools. Choose a Claude or Codex account in {WHERE}.",
-            account.cli.spec().label
-        ));
+        return Err(t!("{label} can\u{2019}t write drafts: it always has its tools. Choose a Claude or Codex account in Settings \u{2192} Git and worktrees.", label = account.cli.spec().label));
     }
     // A model's name is one CLI's own, so it goes with a chosen account only: the chat's may be
     // another CLI's after a switch.

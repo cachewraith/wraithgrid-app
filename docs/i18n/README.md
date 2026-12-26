@@ -17,6 +17,10 @@ a note for the translator. A text nobody translated shows in English.
 | `ko` | 한국어 | the system's, else a 9.5 MB download | Beta |
 | `zh-CN` | 简体中文 | the system's, else a 16.9 MB download | Beta |
 
+`FULL` in `crates/i18n/tests/catalog.rs` (`km`, `pt-BR`, `id`) must have every text: the test
+`every_full_language_has_every_text_and_all_keep_the_placeholders` fails when one lacks a text. The
+other seven have 133 texts (settings and the most used words); the rest shows in English there.
+
 A system in any other language, Thai and Traditional Chinese included, gets English.
 
 ## In the code
@@ -35,11 +39,17 @@ A system in any other language, Thai and Traditional Chinese included, gets Engl
 | `crate::lang::fallbacks(div, cx)` | the outermost element of a window (Japanese, Korean, Chinese letters) |
 
 - Whole sentences only: never join translated pieces, never build one from `if` parts.
+- In a text with values write ’ and … themselves, never `\u{2019}`: the braces would read as a value.
+  Never write ` | ` in a text without a count: it separates the two forms.
+- The library crates use the same macros (`wraithgrid-i18n` is their dependency) for what a person
+  reads. Take a fixed width from the longest translation, not from the English.
 - Look the text up when it is drawn. A `String` kept in a view stays in the old language.
 - Never translate, or compare with, a text used as an id, a config value or a match arm.
 - What agents read stays English: prompts, the handoff, project memory, race and review requests.
   So do commands, CLI output, logs, names (Wraithgrid, Claude, Codex, plan names) and
-  `wraithgrid` command-line answers.
+  `wraithgrid` command-line answers, comments posted to GitHub, a team's board and orders, bot
+  replies, tool names, release notes, model descriptions from a CLI, and the details a theme's or
+  plugin's author reads in an error.
 - Take the scan's guess off the list with `// i18n: no` at the end of the line. In a file whose
   const tables are drawn with `tr`, a line `// i18n: tables` leaves out the texts that are in
   `en.json` already; anywhere else a bare text is listed even when another file uses it.

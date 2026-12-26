@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use wraithgrid_cloud::{
     authorize_url, device_name, install_id, platform, server_url, ApiError, Callback, Client,
@@ -139,22 +140,22 @@ impl Cloud {
     /// comes back, `cancel` is set, or 10 minutes pass.
     pub fn sign_in_browser(&self, provider: &str, cancel: &AtomicBool) -> Result<(), String> {
         let pkce = Pkce::new().map_err(|e| e.to_string())?;
-        let listener = Listener::bind().map_err(|e| format!("Couldn't start sign-in: {e}"))?;
+        let listener = Listener::bind().map_err(|e| t!("Couldn't start sign-in: {e}", e = e))?;
         let url = authorize_url(&self.client.server, provider, &listener.redirect_uri, &pkce);
         if !open_url(&url) {
-            return Err("Couldn't open your browser.".into());
+            return Err(t!("Couldn't open your browser.").into());
         }
         let code = match listener.wait(&pkce.state, Instant::now() + SIGN_IN_TIMEOUT, cancel) {
             Callback::Code(code) => code,
             Callback::Error(e) => {
                 return Err(match e.as_str() {
-                    "access_denied" => "Sign-in was canceled or refused.".into(),
-                    "login_required" => "Sign-in didn't finish in the browser.".into(),
-                    other => format!("Sign-in failed ({other})."),
+                    "access_denied" => t!("Sign-in was canceled or refused.").into(),
+                    "login_required" => t!("Sign-in didn't finish in the browser.").into(),
+                    other => t!("Sign-in failed ({other}).", other = other),
                 })
             }
-            Callback::TimedOut => return Err("Sign-in timed out. Try again.".into()),
-            Callback::Cancelled => return Err("Sign-in canceled.".into()),
+            Callback::TimedOut => return Err(t!("Sign-in timed out. Try again.").into()),
+            Callback::Cancelled => return Err(t!("Sign-in canceled.").into()),
         };
         let grant = self
             .client
@@ -247,7 +248,8 @@ pub fn open_url(url: &str) -> bool {
     let (cmd, args): (&str, Vec<&str>) = if cfg!(target_os = "macos") {
         ("open", vec![url])
     } else if cfg!(windows) {
-        ("cmd", vec!["/c", "start", "", url])
+        // Not `cmd /c start`: cmd reads `&` and `^` in the address as its own.
+        ("rundll32", vec!["url.dll,FileProtocolHandler", url])
     } else {
         ("xdg-open", vec![url])
     };

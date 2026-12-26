@@ -14,6 +14,7 @@
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
+use wraithgrid_i18n::t;
 
 use crate::git::{
     check_worktree, current_branch, is_own_worktree, remove_worktree, worktree_git_dir,
@@ -50,13 +51,13 @@ pub fn cleanup_keep_reason(
 ) -> Option<String> {
     let real = |p: &Path| dunce_like(p);
     let (Some(dir), Some(root)) = (real(dir), real(root)) else {
-        return Some("not there".into());
+        return Some(t!("not there").into());
     };
     if dir == root || !dir.starts_with(&root) {
-        return Some("outside the worktree folder".into());
+        return Some(t!("outside the worktree folder").into());
     }
     if !is_own_worktree(&dir) {
-        return Some("not made by Wraithgrid".into());
+        return Some(t!("not made by Wraithgrid").into());
     }
     let check = match check_worktree(run, &dir) {
         Ok(c) => c,
@@ -74,7 +75,7 @@ pub fn cleanup_keep_reason(
         false,
     ) {
         Ok(out) if out.trim().is_empty() && check.changed == 0 => {}
-        Ok(_) => return Some("uncommitted or untracked changes".into()),
+        Ok(_) => return Some(t!("uncommitted or untracked changes").into()),
         Err(e) => return Some(e.first_line()),
     }
     // HEAD's commits must be on some other ref: another branch, or one pushed to a remote.
@@ -100,15 +101,15 @@ pub fn cleanup_keep_reason(
                 .map(str::trim)
                 .any(|r| !r.is_empty() && Some(r) != own.as_deref() && !r.ends_with("/HEAD"));
             if !elsewhere {
-                return Some("commits not pushed or on another branch".into());
+                return Some(t!("commits not pushed or on another branch").into());
             }
         }
         Err(e) => return Some(e.first_line()),
     }
     match last_git_touch(&dir) {
         Some(t) if now - t >= idle_ms => None,
-        Some(_) => Some("used recently".into()),
-        None => Some("not readable".into()),
+        Some(_) => Some(t!("used recently").into()),
+        None => Some(t!("not readable").into()),
     }
 }
 
@@ -138,6 +139,6 @@ pub fn cleanup_worktree(
     if let Some(why) = cleanup_keep_reason(run, dir, root, idle_ms, now) {
         return Err(why);
     }
-    let real = dunce_like(dir).ok_or("not there")?;
+    let real = dunce_like(dir).ok_or(t!("not there"))?;
     remove_worktree(run, &real, false).map(|_| ())
 }

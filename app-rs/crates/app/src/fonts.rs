@@ -7,14 +7,21 @@
 
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use wraithgrid_i18n::mark;
 
 use gpui_kit::*;
 
 /// What Appearance offers for each, the bundled one first; the rest are the system's.
-const UI: [&str; 5] = ["Geist", "System", "Inter", "IBM Plex Sans", "Noto Sans"];
+const UI: [&str; 5] = [
+    "Geist",
+    mark!("System"),
+    "Inter",
+    "IBM Plex Sans",
+    "Noto Sans",
+];
 const MONO: [&str; 5] = [
     "JetBrains Mono",
-    "System",
+    mark!("System"),
     "IBM Plex Mono",
     "Fira Code",
     "Cascadia Code",
@@ -85,6 +92,33 @@ pub fn load(cx: &mut App) {
     }
 }
 
+/// How wide `text` is in the interface's font at `size` CSS px, in CSS px.
+pub fn width(
+    text: &str,
+    size: f32,
+    weight: gpui_kit::FontWeight,
+    window: &gpui_kit::Window,
+) -> f32 {
+    let run = gpui_kit::TextRun {
+        len: text.len(),
+        font: gpui_kit::Font {
+            weight,
+            ..gpui_kit::font(ui())
+        },
+        color: Default::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line = (window.text_system()).shape_line(
+        text.to_string().into(),
+        crate::tokens::cpx(size),
+        &[run],
+        None,
+    );
+    f32::from(line.width) / crate::tokens::zoom()
+}
+
 #[cfg(test)]
 mod tests {
     use core::prelude::v1::test;
@@ -129,8 +163,8 @@ mod tests {
                 let file = area.unwrap().path().join(format!("{}.json", lang.code()));
                 text.push_str(&std::fs::read_to_string(file).unwrap());
             }
-            // Key signs come from a font of the system, as they always have.
-            text.retain(|c| !"⌘⌥⇧⌃↵".contains(c));
+            // Key signs and arrows come from a font of the system, as they always have.
+            text.retain(|c| !"⌘⌥⇧⌃↵←→●✓".contains(c));
             for font in [
                 &include_bytes!("../assets/fonts/Geist-400.ttf")[..],
                 include_bytes!("../assets/fonts/Geist-500.ttf"),

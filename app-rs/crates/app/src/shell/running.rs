@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::time::Duration;
+use wraithgrid_i18n::{t, tn};
 
 use gpui_kit::*;
 use wraithgrid_chat::ChatItem;
@@ -368,7 +369,7 @@ impl Shell {
                     let screen = cx
                         .background_spawn(async move {
                             host.read_existing(&id)
-                                .map_err(|_| "Its screen could not be read.".to_string())
+                                .map_err(|_| t!("Its screen could not be read.").to_string())
                         })
                         .await;
                     let _ = this.update(cx, |this, cx| {
@@ -405,10 +406,7 @@ fn chat_peek(c: &crate::chat_view::ChatView) -> Peek {
         .enumerate()
         .filter_map(|(ix, it)| match it {
             ChatItem::User { text, images, .. } => Some(PeekLine::User(if *images > 0 {
-                format!(
-                    "{text} ({images} {})",
-                    if *images == 1 { "image" } else { "images" }
-                )
+                format!("{text} ({})", tn!(*images, "{n} image", "{n} images"))
             } else {
                 text.clone()
             })),
@@ -435,8 +433,8 @@ fn chat_peek(c: &crate::chat_view::ChatView) -> Peek {
                     full: words.full,
                     waiting: state == ToolState::Waiting,
                     ended: match state {
-                        ToolState::Denied => Some("denied"),
-                        ToolState::Stopped => Some("stopped"),
+                        ToolState::Denied => Some(t!("denied")),
+                        ToolState::Stopped => Some(t!("stopped")),
                         _ => None,
                     },
                 })
@@ -467,14 +465,14 @@ fn chat_peek(c: &crate::chat_view::ChatView) -> Peek {
                 .as_ref()
                 .is_some_and(|a| a.questions.as_ref().is_some_and(|q| !q.is_empty()))
             {
-                "it asks a question.".to_string()
+                t!("it asks a question.").to_string()
             } else {
                 let what = if t.subtitle.is_empty() {
                     &t.name
                 } else {
                     &t.subtitle
                 };
-                format!("approve “{what}”.")
+                t!("approve “{what}”.", what = what)
             }
         });
     Peek::Chat {

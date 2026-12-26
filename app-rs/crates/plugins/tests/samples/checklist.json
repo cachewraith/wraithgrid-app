@@ -1,0 +1,34 @@
+{
+  "id": "checklist",
+  "name": "Checklist",
+  "description": "Puts a checklist in the message box, for the agent to go through before it says it is done. You can change it, and nothing is sent until you press Send.",
+  "author": "cachewraith",
+  "version": "1.0.0",
+  "api": "1.0",
+  "commands": [
+    {
+      "id": "before-done",
+      "title": "Checklist before done",
+      "description": "Ask the agent to check its own work"
+    },
+    {
+      "id": "review",
+      "title": "Checklist for a review",
+      "description": "Ask the agent to review the changes"
+    }
+  ],
+  "settings": [
+    {
+      "id": "tests",
+      "label": "Ask for the tests to be run",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "id": "extra",
+      "label": "One more point",
+      "description": "Added at the end of every checklist.",
+      "kind": "text"
+    }
+  ]
+}

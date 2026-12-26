@@ -28,7 +28,7 @@ use wraithgrid_core::config::{Config, Settings};
 use wraithgrid_core::paths::{contract_home, home_dir, themes_root};
 use wraithgrid_core::platform::{BinaryCheck, ShellOption};
 use wraithgrid_core::types::*;
-use wraithgrid_i18n::{t, tr};
+use wraithgrid_i18n::{mark, t, tr};
 use wraithgrid_mods::shared_config::SharedReportEntry;
 use wraithgrid_themes::{AppTheme, ThemeProblem};
 
@@ -37,6 +37,7 @@ use crate::accounts_view::AccountsView;
 use crate::machines_row::{MachinesEvent, MachinesRow};
 use crate::mcp_view::McpView;
 use crate::mods_view::ModsView;
+use crate::plugins_view::PluginsView;
 use crate::theme_editor::ThemeEditor;
 use crate::themes_gallery::ThemesGallery;
 
@@ -66,6 +67,7 @@ pub enum SettingsLink {
     /// Pages that are screens of their own, made by the window and drawn here (`show_*`).
     Accounts,
     Mods,
+    Plugins,
     Usage,
     /// The Wraithgrid account (Profile page, About).
     EditProfile,
@@ -113,6 +115,7 @@ enum Field {
 pub(crate) enum Screen {
     Accounts(Entity<AccountsView>),
     Mods(Entity<ModsView>),
+    Plugins(Entity<PluginsView>),
     Mcp(Entity<McpView>),
 }
 
@@ -121,6 +124,7 @@ impl Screen {
         match self {
             Screen::Accounts(_) => PageId::Accounts,
             Screen::Mods(_) => PageId::Mods,
+            Screen::Plugins(_) => PageId::Plugins,
             Screen::Mcp(_) => PageId::Mcp,
         }
     }
@@ -129,6 +133,7 @@ impl Screen {
         match self {
             Screen::Accounts(v) => v.clone().into_any_element(),
             Screen::Mods(v) => v.clone().into_any_element(),
+            Screen::Plugins(v) => v.clone().into_any_element(),
             Screen::Mcp(v) => v.clone().into_any_element(),
         }
     }
@@ -272,12 +277,12 @@ impl SettingsView {
             (
                 Field::ChatModel,
                 s.chat_model.clone().unwrap_or_default(),
-                "Another model, e.g. claude-opus-4-1",
+                t!("Another model, e.g. claude-opus-4-1"),
             ),
             (
                 Field::ClaudePath,
                 config.claude_path.clone(),
-                "Override path (leave empty to use auto-detect)",
+                t!("Override path (leave empty to use auto-detect)"),
             ),
             (
                 Field::ShellPath,
@@ -291,19 +296,19 @@ impl SettingsView {
             (
                 Field::ShellArgs,
                 format_args(&s.shell_args),
-                "Arguments (optional), e.g. --login -i",
+                t!("Arguments (optional), e.g. --login -i"),
             ),
-            (Field::BranchPrefix, text("branchPrefix"), "none"),
+            (Field::BranchPrefix, text("branchPrefix"), t!("none")),
             (
                 Field::WorktreeFolder,
                 text("worktreeFolder"),
                 "~/.wraithgrid/worktrees",
             ),
-            (Field::DraftModel, text("draftModel"), "a small one"),
+            (Field::DraftModel, text("draftModel"), t!("a small one")),
             (
                 Field::DraftStyle,
                 text("draftStyle"),
-                "Conventional Commits, in English",
+                t!("Conventional Commits, in English"),
             ),
             (Field::Snooze, text("snoozePresets"), ""),
             (Field::QuietFrom, text("quietFrom"), "22:00"),
@@ -316,11 +321,11 @@ impl SettingsView {
                 .find(|(c, _)| c == cli)
                 .map(|(_, p)| p.clone())
                 .unwrap_or_default();
-            fields.push((Field::CliPath(*cli), current, "on PATH"));
+            fields.push((Field::CliPath(*cli), current, t!("on PATH")));
         }
         for cli in AgentCli::ALL {
             if let Some(key) = wraithgrid_chat::extra_args::pref_key(cli.as_str()) {
-                fields.push((Field::CliArgs(*cli), text(key), "none"));
+                fields.push((Field::CliArgs(*cli), text(key), t!("none")));
             }
         }
         let mut inputs = Vec::new();
@@ -349,14 +354,14 @@ impl SettingsView {
                 MachinesEvent::Remove(id) => MachinesEvent::Remove(id.clone()),
             }))
         }));
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search settings"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search settings")));
         subs.push(cx.subscribe(&search, |_, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 cx.notify();
             }
         }));
         let key_search =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Search commands and keys"));
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search commands and keys")));
         subs.push(cx.subscribe(&key_search, |_, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 cx.notify();
@@ -503,6 +508,11 @@ impl SettingsView {
         self.show_screen(Screen::Mods(view), cx);
     }
 
+    /// Plugins, made by the window, shown as the Plugins page.
+    pub fn show_plugins(&mut self, view: Entity<PluginsView>, cx: &mut Context<Self>) {
+        self.show_screen(Screen::Plugins(view), cx);
+    }
+
     fn show_screen(&mut self, screen: Screen, cx: &mut Context<Self>) {
         self.flush(cx);
         self.page = screen.page();
@@ -524,7 +534,8 @@ impl SettingsView {
     pub fn title(&self) -> &'static str {
         match &self.screen {
             Some(Screen::Accounts(_)) => t!("Accounts"),
-            Some(Screen::Mods(_)) => t!("Mods"),
+            Some(Screen::Mods(_)) => t!("Claude mods"),
+            Some(Screen::Plugins(_)) => t!("Plugins"),
             Some(Screen::Mcp(_)) => t!("MCP servers"),
             None => t!("Settings"),
         }
@@ -536,7 +547,7 @@ impl SettingsView {
             Some(Screen::Accounts(v)) => v.update(cx, |v, cx| v.sync(config, cx)),
             Some(Screen::Mods(v)) => v.update(cx, |v, cx| v.set_config(config.clone(), cx)),
             Some(Screen::Mcp(v)) => v.update(cx, |v, cx| v.set_config(config.clone(), cx)),
-            None => {}
+            Some(Screen::Plugins(_)) | None => {}
         }
         // A field still waiting to be saved keeps its typed value.
         let mut next = config.clone();
@@ -637,6 +648,7 @@ impl SettingsView {
         let link = match id {
             PageId::Accounts => Some(SettingsLink::Accounts),
             PageId::Mods => Some(SettingsLink::Mods),
+            PageId::Plugins => Some(SettingsLink::Plugins),
             _ => None,
         };
         if let Some(link) = link {
@@ -1545,7 +1557,8 @@ impl SettingsView {
     }
 }
 
-const BAD_MODEL: &str = "A model name is letters, digits and . _ - [ ] only, up to 100 characters.";
+const BAD_MODEL: &str =
+    mark!("A model name is letters, digits and . _ - [ ] only, up to 100 characters.");
 
 /// What a typed value saves, or why it can't be saved.
 fn field_patch(field: Field, value: &str) -> Result<SettingsPatch, String> {
@@ -1572,7 +1585,7 @@ fn field_patch(field: Field, value: &str) -> Result<SettingsPatch, String> {
         Field::DraftModel => {
             let v = value.trim();
             if !v.is_empty() && !wraithgrid_core::config::is_chat_model(v) {
-                return Err(BAD_MODEL.into());
+                return Err(tr(BAD_MODEL).into());
             }
             return pref("draftModel", v.to_string());
         }
@@ -1591,7 +1604,7 @@ fn field_patch(field: Field, value: &str) -> Result<SettingsPatch, String> {
             };
             return match logic::clock_time(value) {
                 Some(t) => pref(key, t),
-                None => Err("Use a time like 22:00.".into()),
+                None => Err(t!("Use a time like 22:00.").into()),
             };
         }
         _ => {}
@@ -1609,7 +1622,7 @@ fn field_patch(field: Field, value: &str) -> Result<SettingsPatch, String> {
         Field::ChatModel if wraithgrid_core::config::is_chat_model(&v) => {
             Arc::new(move |c| c.settings.chat_model = Some(v.clone()))
         }
-        Field::ChatModel => return Err(BAD_MODEL.into()),
+        Field::ChatModel => return Err(tr(BAD_MODEL).into()),
         Field::ClaudePath => Arc::new(move |c| c.claude_path = v.clone()),
         Field::ShellPath => Arc::new(move |c| c.settings.shell_path = v.clone()),
         Field::ShellArgs => {
@@ -1637,19 +1650,19 @@ fn field_patch(field: Field, value: &str) -> Result<SettingsPatch, String> {
 fn field_label(field: Field) -> String {
     match field {
         Field::DefaultCwd => t!("Default working directory").into(),
-        Field::ChatModel => "Model".into(),
-        Field::ClaudePath => "claude binary path".into(),
-        Field::ShellPath => "Shell path".into(),
-        Field::ShellArgs => "Shell arguments".into(),
-        Field::CliPath(c) => format!("{} binary path", c.spec().label),
-        Field::BranchPrefix => "Branch prefix".into(),
-        Field::WorktreeFolder => "Worktree folder".into(),
-        Field::DraftModel => "Draft model".into(),
-        Field::DraftStyle => "Style note".into(),
-        Field::Snooze => "Snooze menu".into(),
-        Field::CliArgs(c) => format!("{} extra arguments", c.spec().label),
-        Field::QuietFrom => "Quiet hours from".into(),
-        Field::QuietTo => "Quiet hours to".into(),
+        Field::ChatModel => t!("Model").into(),
+        Field::ClaudePath => t!("claude binary path").into(),
+        Field::ShellPath => t!("Shell path").into(),
+        Field::ShellArgs => t!("Shell arguments").into(),
+        Field::CliPath(c) => t!("{label} binary path", label = c.spec().label),
+        Field::BranchPrefix => t!("Branch prefix").into(),
+        Field::WorktreeFolder => t!("Worktree folder").into(),
+        Field::DraftModel => t!("Draft model").into(),
+        Field::DraftStyle => t!("Style note").into(),
+        Field::Snooze => t!("Snooze menu").into(),
+        Field::CliArgs(c) => t!("{label} extra arguments", label = c.spec().label),
+        Field::QuietFrom => t!("Quiet hours from").into(),
+        Field::QuietTo => t!("Quiet hours to").into(),
     }
 }
 
@@ -2063,33 +2076,33 @@ fn stepper_el(
 
 fn effort_label(e: ChatEffort) -> &'static str {
     match e {
-        ChatEffort::Low => "Low",
-        ChatEffort::Medium => "Medium",
-        ChatEffort::High => "High",
-        ChatEffort::Xhigh => "Extra high",
-        ChatEffort::Max => "Max",
+        ChatEffort::Low => t!("Low"),
+        ChatEffort::Medium => t!("Medium"),
+        ChatEffort::High => t!("High"),
+        ChatEffort::Xhigh => t!("Extra high"),
+        ChatEffort::Max => t!("Max"),
     }
 }
 
 pub(crate) fn mode_label(m: ChatMode) -> &'static str {
     match m {
-        ChatMode::Default => "Ask before edits",
-        ChatMode::AcceptEdits => "Accept edits",
-        ChatMode::Plan => "Plan",
-        ChatMode::Auto => "Auto",
-        ChatMode::DontAsk => "Don't ask",
-        ChatMode::BypassPermissions => "Full access",
+        ChatMode::Default => t!("Ask before edits"),
+        ChatMode::AcceptEdits => t!("Accept edits"),
+        ChatMode::Plan => t!("Plan"),
+        ChatMode::Auto => t!("Auto"),
+        ChatMode::DontAsk => t!("Don't ask"),
+        ChatMode::BypassPermissions => t!("Full access"),
     }
 }
 
 pub(crate) fn mode_hint(m: ChatMode) -> &'static str {
     match m {
-        ChatMode::Default => "Asks before it edits files or runs commands",
-        ChatMode::AcceptEdits => "Edits files on its own; still asks before commands",
-        ChatMode::Plan => "Reads and plans only; changes nothing",
-        ChatMode::Auto => "Decides on its own what is safe to run",
-        ChatMode::DontAsk => "Refuses anything that is not already allowed",
-        ChatMode::BypassPermissions => "Runs everything without asking",
+        ChatMode::Default => t!("Asks before it edits files or runs commands"),
+        ChatMode::AcceptEdits => t!("Edits files on its own; still asks before commands"),
+        ChatMode::Plan => t!("Reads and plans only; changes nothing"),
+        ChatMode::Auto => t!("Decides on its own what is safe to run"),
+        ChatMode::DontAsk => t!("Refuses anything that is not already allowed"),
+        ChatMode::BypassPermissions => t!("Runs everything without asking"),
     }
 }
 

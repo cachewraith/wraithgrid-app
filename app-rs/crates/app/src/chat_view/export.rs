@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -39,8 +40,8 @@ impl Kind {
     fn label(self) -> &'static str {
         match self {
             Kind::Pdf => "PDF",
-            Kind::Docx => "Word (.docx)",
-            Kind::Markdown => "Markdown (.md)",
+            Kind::Docx => t!("Word (.docx)"),
+            Kind::Markdown => t!("Markdown (.md)"),
         }
     }
 }
@@ -292,7 +293,7 @@ impl ChatView {
             let _ = this.update(cx, |this, cx| match res {
                 Ok(()) => this.show_saved(path, cx),
                 Err(e) => {
-                    this.error = Some(format!("Could not save the document: {e}"));
+                    this.error = Some(t!("Could not save the document: {e}", e = e));
                     cx.notify();
                 }
             });
@@ -382,7 +383,7 @@ impl ChatView {
                     div()
                         .id(SharedString::from(format!("saved-{}", self.pane_id)))
                         .role(Role::Status)
-                        .aria_label(format!("Saved {name}"))
+                        .aria_label(t!("Saved {name}", name = name))
                         .occlude()
                         .flex()
                         .items_center()
@@ -400,17 +401,17 @@ impl ChatView {
                                 .max_w(cpx(260.))
                                 .truncate()
                                 .text_color(theme.muted_foreground)
-                                .child(format!("Saved {name}")),
+                                .child(t!("Saved {name}", name = name)),
                         )
                         .child(
                             div()
                                 .id(SharedString::from(format!("saved-show-{}", self.pane_id)))
-                                .a11y_button("Show in folder")
+                                .a11y_button(t!("Show in folder"))
                                 .px_1()
                                 .rounded(crate::tokens::r1())
                                 .cursor_pointer()
                                 .child(crate::motion::glow(None, theme.secondary, rems(0.25)))
-                                .child("Show in folder")
+                                .child(t!("Show in folder"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.reveal_path(&path);
                                     this.exp.saved = None;
@@ -438,7 +439,7 @@ impl ChatView {
             let md = md.to_string();
             div()
                 .id(SharedString::from(format!("exp-{key}-{}", kind.ext())))
-                .a11y_button(format!("Save as {}", kind.label()))
+                .a11y_button(t!("Save as {label}", label = kind.label()))
                 .px_2()
                 .py_1()
                 .rounded(crate::tokens::r2())
@@ -470,7 +471,7 @@ impl ChatView {
                     .pb(cpx(2.))
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child("Save as"),
+                    .child(t!("Save as")),
             )
             .children(rows);
         div()
@@ -510,7 +511,7 @@ impl ChatView {
             .child(
                 div()
                     .id(SharedString::from(format!("export-{id}")))
-                    .a11y_button("Save answer as a document")
+                    .a11y_button(t!("Save answer as a document"))
                     .aria_expanded(open)
                     .size(cpx(24.))
                     .flex()
@@ -525,7 +526,7 @@ impl ChatView {
                     ))
                     .when(open, |d| d.bg(theme.secondary))
                     .tooltip(|window, cx| {
-                        crate::tooltip::tip("Save as PDF, Word or Markdown").build(window, cx)
+                        crate::tooltip::tip(t!("Save as PDF, Word or Markdown")).build(window, cx)
                     })
                     .child(super::ic::ic("Export", 14., crate::theme::faint(cx)))
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_export(&k, cx))),
@@ -610,7 +611,7 @@ impl ChatView {
             div()
                 .id(SharedString::from(format!("doc-{ix}-{i}")))
                 .role(Role::Group)
-                .aria_label(format!("Document {name}"))
+                .aria_label(t!("Document {name}", name = name))
                 .flex()
                 .items_center()
                 .gap_2()
@@ -637,11 +638,11 @@ impl ChatView {
                         ),
                 )
                 .child(
-                    small(format!("doc-open-{ix}-{i}"), "Open")
+                    small(format!("doc-open-{ix}-{i}"), t!("Open"))
                         .on_click(move |_, _, cx| cx.open_with_system(&open)),
                 )
                 .child(
-                    small(format!("doc-save-{ix}-{i}"), "Save as\u{2026}").on_click(
+                    small(format!("doc-save-{ix}-{i}"), t!("Save as\u{2026}")).on_click(
                         cx.listener(move |this, _, _, cx| this.save_copy(save.clone(), cx)),
                     ),
                 )
@@ -681,7 +682,7 @@ impl ChatView {
             let _ = this.update(cx, |this, cx| match res {
                 Ok(_) => this.show_saved(to, cx),
                 Err(e) => {
-                    this.error = Some(format!("Could not save the document: {e}"));
+                    this.error = Some(t!("Could not save the document: {e}", e = e));
                     cx.notify();
                 }
             });

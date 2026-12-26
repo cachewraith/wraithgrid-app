@@ -33,6 +33,7 @@ use crate::tokens::cpx;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use wraithgrid_i18n::{mark, t, tr};
 
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -131,11 +132,11 @@ pub enum Tab {
 /// The tool panel's tabs (`shell/tool_panel.rs` draws them): what each says, in whole for a
 /// tooltip, and its icon where there is no room for words.
 pub const TABS: [(Tab, &str, &str, &str); 5] = [
-    (Tab::Files, "Files", "Files", "Folder"),
-    (Tab::Changes, "Changes", "Changes", "Diff"),
-    (Tab::History, "History", "History", "Commit"),
-    (Tab::Pr, "PR", "Pull request", "PullRequest"),
-    (Tab::Tasks, "Tasks", "Tasks", "Tasks"),
+    (Tab::Files, mark!("Files"), mark!("Files"), "Folder"),
+    (Tab::Changes, mark!("Changes"), mark!("Changes"), "Diff"),
+    (Tab::History, mark!("History"), mark!("History"), "Commit"),
+    (Tab::Pr, "PR", mark!("Pull request"), "PullRequest"),
+    (Tab::Tasks, mark!("Tasks"), mark!("Tasks"), "Tasks"),
 ];
 
 /// What the Changes tab shows: today's uncommitted files, or one of the read-only sources.
@@ -150,16 +151,24 @@ enum Source {
 const SOURCES: [(Source, &str, &str); 4] = [
     (
         Source::Uncommitted,
-        "Not committed",
-        "Since the last commit",
+        mark!("Not committed"),
+        mark!("Since the last commit"),
     ),
     (
         Source::Turn,
-        "Last turn",
-        "What the chat\u{2019}s last turn changed",
+        mark!("Last turn"),
+        mark!("What the chat\u{2019}s last turn changed"),
     ),
-    (Source::Branch, "Branch", "Since it left the default branch"),
-    (Source::Commit, "One commit", "Picked in History"),
+    (
+        Source::Branch,
+        mark!("Branch"),
+        mark!("Since it left the default branch"),
+    ),
+    (
+        Source::Commit,
+        mark!("One commit"),
+        mark!("Picked in History"),
+    ),
 ];
 
 /// A commit History picked for the Changes tab.
@@ -242,6 +251,12 @@ pub fn now_ms() -> i64 {
 
 pub struct ChangesPanel {
     cwd: PathBuf,
+    /// In a tab of its own (#291): the diff only. The commit box stays in the tool panel.
+    own_tab: bool,
+    /// On screen: a tab behind another one doesn't ask git.
+    seen: bool,
+    /// The file to scroll to once the diff is read.
+    go_to: Option<String>,
     pane: Option<PaneInfo>,
     /// The shell hands the focused pane over (`follow`); until then the panel is on `cwd`.
     followed: bool,
@@ -289,15 +304,51 @@ pub struct ChangesPanel {
 }
 
 impl ChangesPanel {
+    /// The diff in a tab of its own.
+    pub fn new_tab(cwd: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut this = Self::new(cwd, window, cx);
+        this.own_tab = true;
+        this
+    }
+
+    pub fn set_seen(&mut self, seen: bool, cx: &mut Context<Self>) {
+        if seen && !std::mem::replace(&mut self.seen, seen) {
+            self.refresh(cx);
+        }
+        self.seen = seen;
+    }
+
+    /// Opens a file's diff and scrolls to it.
+    pub fn go_to_file(&mut self, path: String, cx: &mut Context<Self>) {
+        self.go_to = Some(path);
+        self.touch();
+        cx.notify();
+    }
+
+    pub fn take_keys(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.comments.take_keys(window, cx);
+    }
+
+    /// The pane followed now.
+    pub fn followed_id(&self) -> Option<&str> {
+        self.pane.as_ref().map(|p| p.id.as_str())
+    }
+
     pub fn new(cwd: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (foot, foot_subs) = footer::Footer::new(window, cx);
         let (tasks, tasks_subs) = tasks::Tasks::new(window, cx);
         let poll = cx.spawn(async move |this, cx| loop {
-            let Ok((cwd, prefs, comments)) = this.update(cx, |this, _| {
-                (this.cwd.clone(), this.prefs, this.comments.to_track())
+            let Ok((seen, cwd, prefs, comments)) = this.update(cx, |this, _| {
+                let comments = this.comments.to_track();
+                (this.seen, this.cwd.clone(), this.prefs, comments)
             }) else {
                 break;
             };
+            let rest = Duration::from_millis(prefs.poll_ms);
+            if !seen {
+                cx.background_executor().timer(rest).await;
+                continue;
+            }
             let snap = cx
                 .background_spawn(async move {
                     snapshot(&cwd, prefs.ignore_ws, prefs.collapsed, &comments)
@@ -306,13 +357,14 @@ impl ChangesPanel {
             if this.update(cx, |this, cx| this.apply(snap, cx)).is_err() {
                 break;
             }
-            cx.background_executor()
-                .timer(Duration::from_millis(prefs.poll_ms))
-                .await;
+            cx.background_executor().timer(rest).await;
         });
         let comments = comments::Comments::new(&cwd, cx);
         ChangesPanel {
             cwd,
+            own_tab: false,
+            seen: true,
+            go_to: None,
             pane: None,
             followed: false,
             shell: None,
@@ -581,7 +633,7 @@ impl ChangesPanel {
                 Box::new(move || {
                     let d = branch_diff(&GitCli::default(), &cwd, plain)?;
                     Ok(SourceData {
-                        what: format!("Since {}, committed and uncommitted", d.base),
+                        what: t!("Since {base}, committed and uncommitted", base = d.base),
                         files: file_views(parse_patch(&d.patch), ListKind::Source, collapsed),
                         truncated: d.truncated,
                     })
@@ -598,12 +650,12 @@ impl ChangesPanel {
                     let d =
                         turn_diff(&GitCli::default(), &cwd, &pane, plain).map_err(|e| match e {
                             Unavailable::NotGit => {
-                                "This folder isn\u{2019}t a git repository.".to_string()
+                                t!("This folder isn\u{2019}t a git repository.").to_string()
                             }
-                            Unavailable::Missing => {
+                            Unavailable::Missing => t!(
                                 "No turn of this chat has a checkpoint yet: send a message first."
-                                    .to_string()
-                            }
+                            )
+                            .to_string(),
                             Unavailable::Failed(e) => e,
                         })?;
                     let at =
@@ -613,13 +665,13 @@ impl ChangesPanel {
                         })
                         .map(|t| t.format("%H:%M:%S").to_string());
                     Ok(SourceData {
-                        what: format!(
-                            "Turn of {}{}",
-                            at.unwrap_or_else(|| "this chat".into()),
-                            if d.live {
-                                " \u{b7} still running, against the files now"
+                        what: t!(
+                            "Turn of {at}{live}",
+                            at = at.unwrap_or_else(|| t!("this chat").into()),
+                            live = if d.live {
+                                format!(" {}", t!("\u{b7} still running, against the files now"))
                             } else {
-                                ""
+                                String::new()
                             }
                         ),
                         files: file_views(parse_patch(&d.patch), ListKind::Source, collapsed),
@@ -652,7 +704,7 @@ impl ChangesPanel {
     /// The commit box belongs to Changes; the Pull request tab has it while there is none yet.
     fn wants_footer(&self) -> bool {
         match self.tab {
-            Tab::Changes => true,
+            Tab::Changes => !self.own_tab,
             Tab::Pr => self.review.none_yet(),
             _ => false,
         }
@@ -929,11 +981,34 @@ impl ChangesPanel {
         rows
     }
 
+    /// The row of the file asked for, its lines open; None until the diff is read.
+    fn take_go_to(&mut self) -> Option<RowKind> {
+        let path = self.go_to.as_ref().filter(|_| self.diff.is_some())?;
+        let kind = if let Some(i) = self.work.iter().position(|f| f.file.path == *path) {
+            self.work[i].open = true;
+            Some(RowKind::Head(Src::Work, i))
+        } else {
+            [
+                (Plain::NotShown, &self.not_shown),
+                (Plain::Untracked, &self.untracked),
+            ]
+            .into_iter()
+            .find_map(|(kind, list)| {
+                let i = list.iter().position(|c| c.path == *path)?;
+                Some(RowKind::PlainItem(kind, i))
+            })
+        };
+        self.go_to = None;
+        self.source = Source::Uncommitted;
+        kind
+    }
+
     fn rebuild(&mut self) {
         if self.built == self.gen {
             return;
         }
         self.built = self.gen;
+        let go_to = self.take_go_to();
         let rows = self.build_rows();
         let rows = self.weave_comments(rows);
         if let Some((at, removed, added)) = diff::splice_of(&self.rows, &rows) {
@@ -946,17 +1021,23 @@ impl ChangesPanel {
         if let Some(ix) = self.comments.take_reveal(&self.rows) {
             self.list.scroll_to_reveal_item(ix);
         }
+        if let Some(ix) = go_to.and_then(|k| self.rows.iter().position(|r| r.kind == k)) {
+            self.list.scroll_to(ListOffset {
+                item_ix: ix,
+                offset_in_item: px(0.),
+            });
+        }
         self.hist.rebuild(self.prefs.split);
     }
 
     fn note_text(&self, n: u8) -> &'static str {
         match n {
             NOTE_TRUNCATED | NOTE_SRC_TRUNCATED => {
-                "The diff is too large; only the first part is shown."
+                t!("The diff is too large; only the first part is shown.")
             }
-            NOTE_NO_TURN => "This turn changed no files.",
-            NOTE_NO_BRANCH => "No changes on this branch.",
-            _ => "No file changes in this commit.",
+            NOTE_NO_TURN => t!("This turn changed no files."),
+            NOTE_NO_BRANCH => t!("No changes on this branch."),
+            _ => t!("No file changes in this commit."),
         }
     }
 }
@@ -986,7 +1067,7 @@ impl Render for ChangesPanel {
         div()
             .id("changes")
             .role(Role::Complementary)
-            .aria_label("Changes")
+            .aria_label(t!("Changes"))
             .size_full()
             .flex()
             .flex_col()
@@ -1053,8 +1134,8 @@ impl ChangesPanel {
             Tab::Files | Tab::Tasks => return None,
             Tab::Changes => {
                 let label = (SOURCES.iter().find(|(s, ..)| *s == self.source))
-                    .map_or("", |(_, label, _)| *label);
-                ui::chip("dp-source", label, "Show the changes of", p, {
+                    .map_or("", |(_, label, _)| tr(label));
+                ui::chip("dp-source", label, t!("Show the changes of"), p, {
                     let this = cx.entity().downgrade();
                     move |at, keys, _, cx| {
                         let _ = this.update(cx, |this, cx| this.offer_sources(at, keys, cx));
@@ -1077,14 +1158,19 @@ impl ChangesPanel {
         let split = self.prefs.split;
         let layout = changes.then(|| {
             let tip = if split {
-                "Show the diff in one column"
+                t!("Show the diff in one column")
             } else {
-                "Show old and new side by side"
+                t!("Show old and new side by side")
             };
             ui::icon_btn("dp-layout", "Preset2", tip, true, p)
                 .aria_toggled(if split { Toggled::True } else { Toggled::False })
                 .when(split, |d| d.bg(p.fill2))
                 .on_click(cx.listener(move |this, _, _, cx| this.set_layout(!split, cx)))
+        });
+        let away = self.pane.as_ref().is_some_and(|p| p.remote);
+        let tab = (changes && !self.own_tab && !away).then(|| {
+            ui::icon_btn("dp-tab", "External", t!("Open in a tab"), true, p)
+                .on_click(cx.listener(|this, _, window, cx| this.open_tab(None, window, cx)))
         });
         let can_refresh = self.pane.is_some()
             && !(self.refreshing && changes && self.source == Source::Uncommitted);
@@ -1094,8 +1180,9 @@ impl ChangesPanel {
                 .child(div().flex_1())
                 .children(counts)
                 .children(layout)
+                .children(tab)
                 .child(
-                    ui::icon_btn("dp-refresh", "Restart", "Refresh", can_refresh, p)
+                    ui::icon_btn("dp-refresh", "Restart", t!("Refresh"), can_refresh, p)
                         .when(can_refresh, |d| {
                             d.on_click(cx.listener(|this, _, _, cx| this.bump(cx)))
                         }),
@@ -1103,17 +1190,31 @@ impl ChangesPanel {
         )
     }
 
+    /// The diff in a tab beside the chats, at this file.
+    fn open_tab(&self, path: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let cwd = self.folder();
+        self.with_shell_window(window, cx, move |s, window, cx| {
+            s.open_diff_tab(cwd, path, window, cx)
+        });
+    }
+
+    /// The folder as the pane followed has it.
+    fn folder(&self) -> String {
+        let own = self.pane.as_ref().map(|p| p.cwd.clone());
+        own.unwrap_or_else(|| self.cwd.display().to_string())
+    }
+
     /// Not committed / Last turn / Branch / One commit.
     fn offer_sources(&mut self, at: Point<Pixels>, keys: bool, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
         let choice = crate::shell::Choice {
-            label: "Show the changes of",
+            label: t!("Show the changes of"),
             items: SOURCES
                 .iter()
                 .map(|(s, label, title)| {
                     (
-                        label.to_string(),
-                        Some(title.to_string()),
+                        tr(label).to_string(),
+                        Some(tr(title).to_string()),
                         *s == self.source,
                     )
                 })
@@ -1159,28 +1260,31 @@ impl ChangesPanel {
                 scopes: vec![],
             })
         }) else {
-            return note("Focus a pane to see its changes.".into());
+            return note(t!("Focus a pane to see its changes.").into());
         };
         if self.loaded && !self.status.repo {
-            return note(format!("{} is not in a git repository.", pane.title));
+            return note(t!(
+                "{title} is not in a git repository.",
+                title = pane.title
+            ));
         }
         if self.source == Source::Uncommitted {
             match &self.diff {
-                None => return note("Loading\u{2026}".into()),
+                None => return note(t!("Loading\u{2026}").into()),
                 Some(Err(e)) => return note(e.clone()),
                 Some(Ok(d))
                     if self.work.is_empty() && d.changes.is_empty() && !self.comments.any() =>
                 {
-                    return note("No changes since the last commit.".into())
+                    return note(t!("No changes since the last commit.").into())
                 }
                 _ => {}
             }
         } else {
             if self.source == Source::Commit && self.picked.is_none() {
-                return note("Open a commit in History and choose View changes.".into());
+                return note(t!("Open a commit in History and choose View changes.").into());
             }
             match self.src.as_ref().and_then(|l| l.value.as_ref()) {
-                None => return note("Loading\u{2026}".into()),
+                None => return note(t!("Loading\u{2026}").into()),
                 Some(Err(e)) => return note(e.clone()),
                 Some(Ok(_)) => {}
             }

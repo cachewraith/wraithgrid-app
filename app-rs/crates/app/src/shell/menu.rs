@@ -5,6 +5,7 @@
 
 use crate::tokens::cpx;
 use std::rc::Rc;
+use wraithgrid_i18n::t;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -103,6 +104,17 @@ impl Shell {
         self.menu_nav.take_focus = true;
         self.menu_nav.lit = None;
         self.menu_nav.keys = keys;
+    }
+
+    pub(super) fn menus_open(&self) -> bool {
+        self.pane_menu.is_some()
+            || self.utility_menu.is_some()
+            || self.git_menu.is_some()
+            || self.actions_menu_open()
+            || self.layout_menu_open()
+            || self.tab_menu_open()
+            || self.sidebar_popup_open()
+            || self.sidebar.drawer
     }
 
     /// Every popup menu closed (pane, ⋯, Git, sidebar); the keyboard goes back to the pane.
@@ -240,7 +252,7 @@ impl Shell {
         let show_lit = self.menu_nav.keys;
         // `.acct-menu` (polish.css): one-line rows sit at 11px with a 15px gap, and the menu
         // scrolls past min(520px, the window less 80px).
-        let acct = label == "Accounts";
+        let acct = label == t!("Accounts");
         let max_h =
             (window.viewport_size().height - cpx(80.)).min(z(520.).to_pixels(window.rem_size()));
         let icons = items.iter().any(|it| it.icon.is_some());
@@ -353,6 +365,8 @@ impl Shell {
                                 div()
                                     .ml_auto()
                                     .min_w(px(0.))
+                                    // A warning is always there to read in full.
+                                    .when(it.note_warn, |d| d.flex_none())
                                     .pl(z(16.))
                                     .truncate()
                                     .text_size(z(12.))

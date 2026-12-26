@@ -9,11 +9,7 @@ use chrono::{
     Timelike,
 };
 use wraithgrid_core::config::ScheduleWhen;
-
-const DAY: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTH: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
+use wraithgrid_i18n::{day, t, weekday};
 
 /// `TIME_PATTERN`: `HH:mm`, 00:00–23:59.
 pub fn is_time(s: &str) -> bool {
@@ -191,11 +187,12 @@ pub fn default_once_at<Tz: TimeZone>(tz: &Tz, now: i64) -> String {
 }
 
 fn day_name(d: i64) -> &'static str {
-    usize::try_from(d)
+    // 20 December 2026 was a Sunday, day 0.
+    u32::try_from(d)
         .ok()
-        .and_then(|d| DAY.get(d))
-        .copied()
-        .unwrap_or("undefined")
+        .filter(|d| *d < 7)
+        .and_then(|d| NaiveDate::from_ymd_opt(2026, 12, 20 + d))
+        .map_or("undefined", |d| weekday(&d))
 }
 
 /// "weekdays 09:00", "daily 18:30", "Mon, Thu 09:00", "every 6 hours", "work limit resets".
@@ -207,8 +204,8 @@ pub fn describe_when<Tz: TimeZone>(
 ) -> String {
     match when {
         ScheduleWhen::Once { at } => match parse_local(tz, at) {
-            Some(t) => format!("once {} {}", fmt_day(tz, t), &at[11..]),
-            None => "once".into(),
+            Some(t) => t!("once {day} {time}", day = fmt_day(tz, t), time = &at[11..]),
+            None => t!("once").into(),
         },
         ScheduleWhen::Weekly { days, time } => {
             // JavaScript's default sort compares as strings.
@@ -216,9 +213,9 @@ pub fn describe_when<Tz: TimeZone>(
             days.sort_by_key(|d| d.to_string());
             let joined: Vec<String> = days.iter().map(i64::to_string).collect();
             if days.len() == 7 {
-                format!("daily {time}")
+                t!("daily {time}", time = time)
             } else if joined.join(",") == "1,2,3,4,5" {
-                format!("weekdays {time}")
+                t!("weekdays {time}", time = time)
             } else {
                 let names: Vec<&str> = days.iter().map(|d| day_name(*d)).collect();
                 format!("{} {time}", names.join(", "))
@@ -226,20 +223,19 @@ pub fn describe_when<Tz: TimeZone>(
         }
         ScheduleWhen::Hours { every, .. } => {
             if *every == 1 {
-                "every hour".into()
+                t!("every hour").into()
             } else {
-                format!("every {every} hours")
+                t!("every {n} hours", n = every)
             }
         }
-        ScheduleWhen::Reset { window } => format!(
-            "{} {} limit resets",
-            account_name.unwrap_or("the account"),
+        ScheduleWhen::Reset { window } => {
+            let account = account_name.unwrap_or(t!("the account"));
             if window == "fiveHour" {
-                "5-hour"
+                t!("{account} 5-hour limit resets", account = account)
             } else {
-                "weekly"
+                t!("{account} weekly limit resets", account = account)
             }
-        ),
+        }
         ScheduleWhen::Event(t) => crate::events::describe(t),
     }
 }
@@ -247,12 +243,7 @@ pub fn describe_when<Tz: TimeZone>(
 /// "Mon 27 Oct".
 pub fn fmt_day<Tz: TimeZone>(tz: &Tz, ms: i64) -> String {
     let d = local_of(tz, ms);
-    format!(
-        "{} {} {}",
-        DAY[d.weekday().num_days_from_sunday() as usize],
-        d.day(),
-        MONTH[d.month0() as usize]
-    )
+    format!("{} {}", weekday(&d), day(&d))
 }
 
 /// "Mon 09:00", or "09:00" when it is today.
@@ -262,6 +253,6 @@ pub fn fmt_when<Tz: TimeZone>(tz: &Tz, ms: i64, now: i64) -> String {
     if local_of(tz, now).date() == d.date() {
         hm
     } else {
-        format!("{} {hm}", DAY[d.weekday().num_days_from_sunday() as usize])
+        format!("{} {hm}", weekday(&d))
     }
 }

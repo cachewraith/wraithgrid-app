@@ -4,6 +4,7 @@
 
 use gpui_kit::*;
 use wraithgrid_core::layout::{empty_slot_ids, Preset};
+use wraithgrid_i18n::t;
 
 use super::icons::z;
 use super::Shell;
@@ -33,7 +34,7 @@ impl Shell {
         });
         let new_chat = btn(
             "empty-new-pane",
-            "New chat",
+            t!("New chat"),
             Some("Plus"),
             Btn::Primary,
             false,
@@ -41,7 +42,7 @@ impl Shell {
             cx,
         )
         .tooltip(move |window, cx| {
-            crate::tooltip::tip(format!("New chat ({hint})")).build(window, cx)
+            crate::tooltip::tip(t!("New chat ({hint})", hint = hint)).build(window, cx)
         })
         .children(kbd)
         .on_click(cx.listener(|this, _, window, cx| {
@@ -83,14 +84,16 @@ impl Shell {
                             .text_size(z(16.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(p.tx)
-                            .child(format!("No chats in {name}")),
+                            .child(t!("No chats in {name}", name = name)),
                     )
                     .child(
                         div()
                             .mb(z(12.))
                             .text_size(z(13.))
                             .text_color(p.fa)
-                            .child("A chat runs an agent in one folder, as the account you pick."),
+                            .child(t!(
+                                "A chat runs an agent in one folder, as the account you pick."
+                            )),
                     )
                     .child(new_chat)
                     .child(
@@ -103,7 +106,7 @@ impl Shell {
                             .gap_y(z(2.))
                             .text_size(z(13.))
                             .text_color(p.fa)
-                            .child(div().mr(z(6.)).child("Or start from a layout"))
+                            .child(div().mr(z(6.)).child(t!("Or start from a layout")))
                             .children(presets),
                     ),
             )

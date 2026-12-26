@@ -11,8 +11,8 @@ use serde_json::Value;
 use super::logic;
 use super::pages::Hand;
 use super::{
-    ghost_button, hint, mode_hint, mode_label, row, set_row, small_button, stepper_el, switch, z,
-    Field, SettingsEvent, SettingsLink, SettingsView,
+    ghost_button, hint, hint_owned, mode_hint, mode_label, row, set_row, small_button, stepper_el,
+    switch, z, Field, SettingsEvent, SettingsLink, SettingsView,
 };
 use crate::a11y::A11y as _;
 use wraithgrid_core::paths::{config_file_path, contract_home, current_user_data_dir, home_dir};
@@ -106,13 +106,13 @@ impl SettingsView {
                 let min = zoom <= UI_ZOOM_STEPS[0] + 1e-6;
                 let max = zoom >= UI_ZOOM_STEPS[UI_ZOOM_STEPS.len() - 1] - 1e-6;
                 set_row(
-                    "Interface size",
-                    Some(format!("{mod_key}+ and {mod_key}- change it anywhere.").into()),
+                    t!("Interface size"),
+                    Some(t!("{mod_key}+ and {mod_key}- change it anywhere.", mod_key = mod_key).into()),
                     false,
                     false,
                     stepper_el(
                         "zoom",
-                        "Interface size",
+                        t!("Interface size"),
                         format!("{}%", (zoom * 100.0).round()),
                         min,
                         max,
@@ -125,8 +125,8 @@ impl SettingsView {
                 )
             }
             Hand::Notify => set_row(
-                "Show notifications",
-                Some("Desktop notifications for chats you aren't looking at. Click one to open it.".into()),
+                t!("Show notifications"),
+                Some(t!("Desktop notifications for chats you aren't looking at. Click one to open it.").into()),
                 false,
                 false,
                 Switch::new("notify-panes")
@@ -140,12 +140,12 @@ impl SettingsView {
             ),
             Hand::Sound => {
                 const SOUNDS: [(&str, &str); 4] =
-                    [("warm", "Warm"), ("soft", "Soft"), ("chime", "Chime"), ("none", "None")];
+                    [("warm", mark!("Warm")), ("soft", mark!("Soft")), ("chime", mark!("Chime")), ("none", mark!("None"))];
                 let now = self.pref("notifySound");
                 let pick = self.select(
                     "pick-sound",
-                    "Sound",
-                    SOUNDS.iter().map(|(_, l)| l.to_string()).collect(),
+                    t!("Sound"),
+                    SOUNDS.iter().map(|(_, l)| tr(l).to_string()).collect(),
                     SOUNDS.iter().position(|(v, _)| now == *v),
                     notify,
                     |this, i, _, cx| {
@@ -157,28 +157,28 @@ impl SettingsView {
                     window,
                     cx,
                 );
-                set_row("Sound", None, !notify, false, pick, cx)
+                set_row(t!("Sound"), None, !notify, false, pick, cx)
             }
             Hand::Volume => {
                 let off = !notify || self.pref("notifySound") == "none";
                 let v = self.volume.read(cx).value().start().round() as i64;
                 set_row(
-                    "Volume",
+                    t!("Volume"),
                     None,
                     off,
                     false,
-                    self.slider_el(self.volume.clone(), "Volume", v, off),
+                    self.slider_el(self.volume.clone(), t!("Volume"), v, off),
                     cx,
                 )
             }
             Hand::Contrast => {
                 let v = self.contrast.read(cx).value().start().round() as i64;
                 set_row(
-                    "Contrast",
-                    Some("Faint text and lines: 100% is the theme's own.".into()),
+                    t!("Contrast"),
+                    Some(t!("Faint text and lines: 100% is the theme's own.").into()),
                     false,
                     false,
-                    self.slider_el(self.contrast.clone(), "Contrast", v, false),
+                    self.slider_el(self.contrast.clone(), t!("Contrast"), v, false),
                     cx,
                 )
             }
@@ -213,8 +213,8 @@ impl SettingsView {
                 let desc = errors
                     .first()
                     .cloned()
-                    .unwrap_or_else(|| "Approvals still come through.".into());
-                set_row("Quiet hours", Some(desc.into()), !notify, false, control, cx)
+                    .unwrap_or_else(|| t!("Approvals still come through.").into());
+                set_row(t!("Quiet hours"), Some(desc.into()), !notify, false, control, cx)
             }
             Hand::Model => {
                 // The default account's own list once one of its chats started (else the
@@ -233,7 +233,7 @@ impl SettingsView {
                 let at = values.iter().position(|v| *v == s.chat_model);
                 let pick = self.select(
                     "pick-model",
-                    "Model",
+                    t!("Model"),
                     labels,
                     at,
                     true,
@@ -245,8 +245,8 @@ impl SettingsView {
                     cx,
                 );
                 set_row(
-                    "Model",
-                    Some("Each chat can switch from its message box.".into()),
+                    t!("Model"),
+                    Some(t!("Each chat can switch from its message box.").into()),
                     false,
                     false,
                     pick,
@@ -259,12 +259,12 @@ impl SettingsView {
                     .collect();
                 let labels = values
                     .iter()
-                    .map(|e| e.map_or("Default", super::effort_label).to_string())
+                    .map(|e| e.map_or(t!("Default"), super::effort_label).to_string())
                     .collect();
                 let at = values.iter().position(|e| *e == s.chat_effort);
                 let pick = self.select(
                     "pick-effort",
-                    "Effort",
+                    t!("Effort"),
                     labels,
                     at,
                     true,
@@ -276,8 +276,8 @@ impl SettingsView {
                     cx,
                 );
                 set_row(
-                    "Effort",
-                    Some("Higher is slower and uses more of your plan.".into()),
+                    t!("Effort"),
+                    Some(t!("Higher is slower and uses more of your plan.").into()),
                     false,
                     false,
                     pick,
@@ -295,7 +295,7 @@ impl SettingsView {
                 let mode = s.chat_mode.unwrap_or(ChatMode::Default);
                 let pick = self.select(
                     "pick-mode",
-                    "Mode",
+                    t!("Mode"),
                     MODES.iter().map(|m| mode_label(*m).to_string()).collect(),
                     MODES.iter().position(|m| *m == mode),
                     true,
@@ -309,8 +309,8 @@ impl SettingsView {
                     cx,
                 );
                 set_row(
-                    "Mode",
-                    Some(format!("{}. Full access is only offered per chat.", mode_hint(mode)).into()),
+                    t!("Mode"),
+                    Some(t!("{hint}. Full access is only offered per chat.", hint = mode_hint(mode)).into()),
                     false,
                     false,
                     pick,
@@ -319,14 +319,14 @@ impl SettingsView {
             }
             Hand::AutoSwitch => {
                 const SWITCH: [(AutoSwitchMode, &str); 3] = [
-                    (AutoSwitchMode::Ask, "Ask first"),
-                    (AutoSwitchMode::Auto, "Automatically"),
-                    (AutoSwitchMode::Off, "Off"),
+                    (AutoSwitchMode::Ask, mark!("Ask first")),
+                    (AutoSwitchMode::Auto, mark!("Automatically")),
+                    (AutoSwitchMode::Off, mark!("Off")),
                 ];
                 let pick = self.select(
                     "pick-autoswitch",
-                    "Switch account",
-                    SWITCH.iter().map(|(_, l)| l.to_string()).collect(),
+                    t!("Switch account"),
+                    SWITCH.iter().map(|(_, l)| tr(l).to_string()).collect(),
                     SWITCH.iter().position(|(m, _)| *m == s.auto_switch_mode),
                     true,
                     |this, i, _, cx| {
@@ -337,8 +337,8 @@ impl SettingsView {
                     cx,
                 );
                 set_row(
-                    "Switch account",
-                    Some("The chat carries on, with the whole conversation, as the next account of the same CLI with room.".into()),
+                    t!("Switch account"),
+                    Some(t!("The chat carries on, with the whole conversation, as the next account of the same CLI with room.").into()),
                     false,
                     false,
                     pick,
@@ -352,7 +352,7 @@ impl SettingsView {
                 at.dedup();
                 let pick = self.select(
                     "pick-switchat",
-                    "Counts as reached at",
+                    t!("Counts as reached at"),
                     at.iter().map(|p| format!("{p}%")).collect(),
                     at.iter().position(|p| *p == s.auto_switch_at),
                     !off,
@@ -363,14 +363,14 @@ impl SettingsView {
                     window,
                     cx,
                 );
-                set_row("Counts as reached at", None, off, false, pick, cx)
+                set_row(t!("Counts as reached at"), None, off, false, pick, cx)
             }
             Hand::UsageLink => set_row(
-                "Limits and spend",
-                Some("Every account's windows, and what chats used.".into()),
+                t!("Limits and spend"),
+                Some(t!("Every account's windows, and what chats used.").into()),
                 false,
                 false,
-                small_button("open-usage", "Open usage", true, cx).on_click(cx.listener(
+                small_button("open-usage", t!("Open usage"), true, cx).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.flush(cx);
                         cx.emit(SettingsEvent::Open(SettingsLink::Usage))
@@ -379,8 +379,8 @@ impl SettingsView {
                 cx,
             ),
             Hand::Gpu => set_row(
-                "Draw with the GPU",
-                Some("Keeps mods that animate all the time smooth.".into()),
+                t!("Draw with the GPU"),
+                Some(t!("Keeps mods that animate all the time smooth.").into()),
                 false,
                 false,
                 Switch::new("gpu-terminal")
@@ -393,8 +393,8 @@ impl SettingsView {
                 cx,
             ),
             Hand::BranchPrefix => set_row(
-                "Branch name prefix",
-                Some("Put before the branch of a new worktree, like feat/.".into()),
+                t!("Branch name prefix"),
+                Some(t!("Put before the branch of a new worktree, like feat/.").into()),
                 false,
                 false,
                 div().w(z(220.)).child(self.field_row(Field::BranchPrefix, None, cx)),
@@ -404,8 +404,8 @@ impl SettingsView {
                 self.draft_row(h, window, cx)
             }
             Hand::WorktreeFolder => set_row(
-                "Worktree folder",
-                Some("Where new worktrees are made. The ones there now stay.".into()),
+                t!("Worktree folder"),
+                Some(t!("Where new worktrees are made. The ones there now stay.").into()),
                 false,
                 false,
                 div()
@@ -417,12 +417,9 @@ impl SettingsView {
                 let text = self.input(Field::Snooze).read(cx).value().to_string();
                 let ignored = logic::snooze_ignored(&text);
                 let desc = if ignored.is_empty() {
-                    format!(
-                        "Comma-separated: 30m, 2h, 18:00, tomorrow 09:00, mon 09:00. Up to {}.",
-                        logic::SNOOZE_PRESETS_MAX
-                    )
+                    t!("Comma-separated: 30m, 2h, 18:00, tomorrow 09:00, mon 09:00. Up to {snooze_presets_max}.", snooze_presets_max = logic::SNOOZE_PRESETS_MAX)
                 } else {
-                    format!("Left out: {}", ignored.join(", "))
+                    t!("Left out: {ignored}", ignored = ignored.join(", "))
                 };
                 let default = logic::pref_default_text("snoozePresets");
                 let control = div()
@@ -431,13 +428,13 @@ impl SettingsView {
                     .gap(z(8.))
                     .child(div().w(z(300.)).child(self.field_row(Field::Snooze, None, cx)))
                     .when(text != default, |d| {
-                        d.child(small_button("snooze-reset", "Reset", true, cx).on_click(
+                        d.child(small_button("snooze-reset", t!("Reset"), true, cx).on_click(
                             cx.listener(move |this, _, window, cx| {
                                 this.set_field(Field::Snooze, default.into(), window, cx)
                             }),
                         ))
                     });
-                set_row("Snooze menu", Some(desc.into()), false, false, control, cx)
+                set_row(t!("Snooze menu"), Some(desc.into()), false, false, control, cx)
             }
             Hand::ReadVoice => {
                 self.list_voices(cx);
@@ -446,7 +443,7 @@ impl SettingsView {
                 // `ReadVoiceRow`: Default, the speech command's voices, and one chosen on
                 // another computer (or not listed) as "(not here)".
                 let mut values = vec![String::new()];
-                let mut labels = vec!["Default".to_string()];
+                let mut labels = vec![t!("Default").to_string()];
                 for v in &voices {
                     values.push(v.value.clone());
                     labels.push(v.label.clone());
@@ -454,7 +451,7 @@ impl SettingsView {
                 if !saved.is_empty() && !values.contains(&saved) {
                     values.push(saved.clone());
                     labels.push(if self.voices.is_some() {
-                        format!("{saved} (not here)")
+                        t!("{saved} (not here)", saved = saved)
                     } else {
                         saved.clone()
                     });
@@ -462,7 +459,7 @@ impl SettingsView {
                 let at = values.iter().position(|v| *v == saved);
                 let pick = self.select(
                     "pick-readvoice",
-                    "Read aloud voice",
+                    t!("Read aloud voice"),
                     labels,
                     at,
                     true,
@@ -475,21 +472,21 @@ impl SettingsView {
                     cx,
                 );
                 let desc = match &self.voices {
-                    None => Some("Looking for the computer's voices…".into()),
+                    None => Some(t!("Looking for the computer's voices…").into()),
                     Some(v) if v.is_empty() => Some(
-                        "No voices to pick here: the computer's speech command reads aloud in its own."
+                        t!("No voices to pick here: the computer's speech command reads aloud in its own.")
                             .into(),
                     ),
                     Some(_) => None,
                 };
-                set_row("Read aloud voice", desc, false, false, pick, cx)
+                set_row(t!("Read aloud voice"), desc, false, false, pick, cx)
             }
             Hand::Feedback => set_row(
-                "Send feedback",
-                Some("Report a bug or share an idea, with files.".into()),
+                t!("Send feedback"),
+                Some(t!("Report a bug or share an idea, with files.").into()),
                 false,
                 false,
-                small_button("send-feedback", "Send feedback", true, cx).on_click(cx.listener(
+                small_button("send-feedback", t!("Send feedback"), true, cx).on_click(cx.listener(
                     |_, _, _, cx| cx.emit(SettingsEvent::Open(SettingsLink::Feedback)),
                 )),
                 cx,
@@ -509,13 +506,13 @@ impl SettingsView {
                 None => div().into_any_element(),
             },
             Hand::SystemDetails => set_row(
-                "System details",
-                Some("For a report you write yourself.".into()),
+                t!("System details"),
+                Some(t!("For a report you write yourself.").into()),
                 false,
                 false,
                 small_button(
                     "copy-details",
-                    if self.copied { "Copied" } else { "Copy details" },
+                    if self.copied { t!("Copied") } else { t!("Copy details") },
                     true,
                     cx,
                 )
@@ -532,7 +529,7 @@ impl SettingsView {
                     .into_owned();
                 let home = home_dir().to_string_lossy().into_owned();
                 set_row(
-                    "Settings file",
+                    t!("Settings file"),
                     Some(contract_home(&path, &home).into()),
                     false,
                     false,
@@ -541,30 +538,30 @@ impl SettingsView {
                 )
             }
             Hand::Export => set_row(
-                "Export settings",
+                t!("Export settings"),
                 Some(
                     self.export_note
                         .clone()
-                        .unwrap_or_else(|| "Looks, options, shortcuts and saved prompts. Never logins.".into())
+                        .unwrap_or_else(|| t!("Looks, options, shortcuts and saved prompts. Never logins.").into())
                         .into(),
                 ),
                 false,
                 false,
-                small_button("export-settings", "Export…", true, cx)
+                small_button("export-settings", t!("Export…"), true, cx)
                     .on_click(cx.listener(|this, _, _, cx| this.export(cx))),
                 cx,
             ),
             Hand::Import => set_row(
-                "Import settings",
+                t!("Import settings"),
                 Some(
                     self.import_note
                         .clone()
-                        .unwrap_or_else(|| "From a file Export made.".into())
+                        .unwrap_or_else(|| t!("From a file Export made.").into())
                         .into(),
                 ),
                 false,
                 false,
-                small_button("import-settings", "Import…", true, cx)
+                small_button("import-settings", t!("Import…"), true, cx)
                     .on_click(cx.listener(|this, _, window, cx| this.import(window, cx))),
                 cx,
             ),
@@ -575,14 +572,14 @@ impl SettingsView {
                     div()
                         .flex()
                         .gap(z(8.))
-                        .child(ghost_button("reset-cancel", "Cancel", cx).on_click(cx.listener(
+                        .child(ghost_button("reset-cancel", t!("Cancel"), cx).on_click(cx.listener(
                             |this, _, _, cx| {
                                 this.reset_asking = false;
                                 cx.notify();
                             },
                         )))
                         .child(
-                            small_button("reset-confirm", "Reset settings", true, cx)
+                            small_button("reset-confirm", t!("Reset settings"), true, cx)
                                 .bg(theme.danger.opacity(0.14))
                                 .text_color(theme.danger)
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -594,7 +591,7 @@ impl SettingsView {
                                 })),
                         )
                 } else {
-                    div().child(small_button("reset-ask", "Reset…", true, cx).on_click(
+                    div().child(small_button("reset-ask", t!("Reset…"), true, cx).on_click(
                         cx.listener(|this, _, _, cx| {
                             this.reset_asking = true;
                             cx.notify();
@@ -602,12 +599,12 @@ impl SettingsView {
                     ))
                 };
                 set_row(
-                    "Reset all settings",
+                    t!("Reset all settings"),
                     Some(
                         if asking {
-                            "Looks, options and shortcuts go back to their defaults."
+                            t!("Looks, options and shortcuts go back to their defaults.")
                         } else {
-                            "Accounts, projects, chats and paths are kept."
+                            t!("Accounts, projects, chats and paths are kept.")
                         }
                         .into(),
                     ),
@@ -618,33 +615,33 @@ impl SettingsView {
                 )
             }
             Hand::Cli => row(
-                "Command line",
-                "Lets the wraithgrid command, and agents in your panes, list panes and chats, read them, send them messages, wait for them and open new ones. Allowing a tool stays with you, in the window. Only your user can connect; nothing listens on the network.",
+                t!("Command line"),
+                t!("Lets the wraithgrid command, and agents in your panes, list panes and chats, read them, send them messages, wait for them and open new ones. Allowing a tool stays with you, in the window. Only your user can connect; nothing listens on the network."),
                 cx,
             )
             .child(switch(
                 "cli",
-                "Allow wraithgrid commands",
+                t!("Allow wraithgrid commands"),
                 s.cli_access,
                 |s, v| s.cli_access = v,
                 cx,
             ))
-            .child(hint(
-                "wraithgrid list, read <pane or chat>, send <pane or chat> <text>, wait <pane or chat> --until idle, new, new --chat <text>, split <pane>, stop. Run wraithgrid help for details.",
+            .child(hint_owned(
+                format!("wraithgrid list, read <pane or chat>, send <pane or chat> <text>, wait <pane or chat> --until idle, new, new --chat <text>, split <pane>, stop. {}", t!("Run wraithgrid help for details.")),
                 cx,
             ))
             .into_any_element(),
             Hand::Computer => {
                 let here = wraithgrid_computer::support::here();
                 row(
-                    "Computer use",
-                    "Agents in chats can ask to see and control another app on this computer: read its window, click, type and scroll. You allow each app by name, for one chat; access ends with the chat or a switch of account. Password managers, system settings, permission prompts, terminals, browsers and Wraithgrid itself are never allowed. A sign shows on the screen meanwhile, moving the mouse or typing interrupts it, and Ctrl+Alt+Esc stops it.",
+                    t!("Computer use"),
+                    t!("Agents in chats can ask to see and control another app on this computer: read its window, click, type and scroll. You allow each app by name, for one chat; access ends with the chat or a switch of account. Password managers, system settings, permission prompts, terminals, browsers and Wraithgrid itself are never allowed. A sign shows on the screen meanwhile, moving the mouse or typing interrupts it, and Ctrl+Alt+Esc stops it."),
                     cx,
                 )
                 .when(here.is_ok() || s.computer_use, |d| {
                     d.child(switch(
                         "computer-use",
-                        "Let agents ask to use other apps",
+                        t!("Let agents ask to use other apps"),
                         s.computer_use,
                         |s, v| s.computer_use = v,
                         cx,
@@ -652,7 +649,7 @@ impl SettingsView {
                 })
                 .child(match here {
                     Ok(()) => hint(
-                        "Works with apps that describe their elements (AT-SPI), as GTK apps do. Chats started from now on have it.",
+                        t!("Works with apps that describe their elements (AT-SPI), as GTK apps do. Chats started from now on have it."),
                         cx,
                     ),
                     Err(why) => hint(why, cx),
@@ -661,8 +658,8 @@ impl SettingsView {
             }
             Hand::Web => self.web_row(window, cx),
             Hand::Integrations => row(
-                "Issue trackers",
-                "GitHub issues need nothing here: they are read through gh. Linear and Jira need a token you make there. It goes to your system keyring, or where there is none, to a file only your user account can read. It is sent only to that tracker, never to Wraithgrid's server, and is left out of exported settings.",
+                t!("Issue trackers"),
+                t!("GitHub issues need nothing here: they are read through gh. Linear and Jira need a token you make there. It goes to your system keyring, or where there is none, to a file only your user account can read. It is sent only to that tracker, never to Wraithgrid's server, and is left out of exported settings."),
                 cx,
             )
             .child(self.integrations.clone())
@@ -670,16 +667,16 @@ impl SettingsView {
             Hand::Bots => {
                 self.bots.update(cx, |b, _| b.sync(&self.config));
                 row(
-                    "Messengers",
-                    "Write to a bot of your own, and a chat here works on it and answers there. Each conversation is one chat in the sidebar; when it is done, fails or waits for you, the bot says so, also when you went on with the chat here. This works while Wraithgrid runs, in the tray too. Messages, answers and files pass through the messenger's servers, where the company can read them: they are not end-to-end encrypted.",
+                    t!("Messengers"),
+                    t!("Write to a bot of your own, and a chat here works on it and answers there. Each conversation is one chat in the sidebar; when it is done, fails or waits for you, the bot says so, also when you went on with the chat here. This works while Wraithgrid runs, in the tray too. Messages, answers and files pass through the messenger's servers, where the company can read them: they are not end-to-end encrypted."),
                     cx,
                 )
                 .child(self.bots.clone())
                 .into_any_element()
             }
             Hand::Machines => row(
-                "Machines",
-                "Run a workspace's panes on another computer over ssh: right-click the workspace, then Run on. Its agents keep running there when you disconnect or quit. The other computer needs Wraithgrid installed (wraithgrid on PATH) and ssh with a key or agent.",
+                t!("Machines"),
+                t!("Run a workspace's panes on another computer over ssh: right-click the workspace, then Run on. Its agents keep running there when you disconnect or quit. The other computer needs Wraithgrid installed (wraithgrid on PATH) and ssh with a key or agent."),
                 cx,
             )
             .child(self.machines.clone())
@@ -807,8 +804,8 @@ impl SettingsView {
                 return;
             };
             let note = match std::fs::write(&path, text) {
-                Ok(()) => "Saved.".to_string(),
-                Err(e) => format!("Could not save it: {e}"),
+                Ok(()) => t!("Saved.").to_string(),
+                Err(e) => t!("Could not save it: {e}", e = e),
             };
             let _ = this.update(cx, |this, cx| {
                 this.export_note = Some(note);
@@ -834,9 +831,11 @@ impl SettingsView {
             };
             let text = match std::fs::metadata(&path) {
                 Ok(m) if m.len() > BACKUP_MAX => {
-                    Err("That file is too large to be a settings backup.".to_string())
+                    Err(t!("That file is too large to be a settings backup.").to_string())
                 }
-                _ => std::fs::read_to_string(&path).map_err(|e| format!("Could not read it: {e}")),
+                _ => {
+                    std::fs::read_to_string(&path).map_err(|e| t!("Could not read it: {e}", e = e))
+                }
             };
             let _ = this.update_in(cx, |this, window, cx| {
                 let result =
@@ -849,7 +848,7 @@ impl SettingsView {
                             }
                         });
                         this.reload_fields(window, cx);
-                        this.import_note = Some("Imported.".into());
+                        this.import_note = Some(t!("Imported.").into());
                     }
                     Err(e) => this.import_note = Some(e),
                 }

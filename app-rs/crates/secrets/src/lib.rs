@@ -11,6 +11,7 @@
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
+use wraithgrid_i18n::t;
 
 mod keyring;
 
@@ -30,13 +31,13 @@ impl Secret {
     pub fn parse(text: &str) -> Result<Secret, String> {
         let t = text.trim();
         if t.is_empty() {
-            return Err("Paste the token first.".into());
+            return Err(t!("Paste the token first.").into());
         }
         if t.len() > SECRET_MAX {
-            return Err("That is too long for a token.".into());
+            return Err(t!("That is too long for a token.").into());
         }
         if !t.bytes().all(|b| b.is_ascii_graphic()) {
-            return Err("A token has no spaces or special characters. Copy it again.".into());
+            return Err(t!("A token has no spaces or special characters. Copy it again.").into());
         }
         Ok(Secret(t.to_string()))
     }
@@ -65,8 +66,8 @@ impl Place {
     /// For the settings page, after a connection.
     pub fn words(self) -> &'static str {
         match self {
-            Place::Keyring => "The token is in your system keyring.",
-            Place::File => "No system keyring was used: the token is in a file only your user account can read, in Wraithgrid\u{2019}s data folder.",
+            Place::Keyring => t!("The token is in your system keyring."),
+            Place::File => t!("No system keyring was used: the token is in a file only your user account can read, in Wraithgrid\u{2019}s data folder."),
         }
     }
 }
@@ -138,13 +139,13 @@ impl Store {
         match fs::read_to_string(self.file(name)?) {
             Ok(text) => return Secret::parse(&text).map(Some),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(format!("Could not read the saved token ({e}).")),
+            Err(e) => return Err(t!("Could not read the saved token ({e}).", e = e)),
         }
         match self.keyring(|k| k.get(name)) {
             Ok(found) => Ok(found),
             Err(KeyringError::Missing) if self.keyring.is_none() => Ok(None),
             Err(KeyringError::Missing) => {
-                Err("The system keyring can\u{2019}t be reached, so the token can\u{2019}t be read. Start it, or connect again.".into())
+                Err(t!("The system keyring can\u{2019}t be reached, so the token can\u{2019}t be read. Start it, or connect again.").into())
             }
             Err(KeyringError::Refused(e)) => Err(refused(&e)),
         }
@@ -158,9 +159,10 @@ impl Store {
         match self.keyring(|k| k.delete(name)) {
             Ok(()) => Ok(()),
             Err(KeyringError::Missing) if in_file || self.keyring.is_none() => Ok(()),
-            Err(KeyringError::Missing) => Err(
-                "The system keyring can\u{2019}t be reached, so the token is still in it.".into(),
-            ),
+            Err(KeyringError::Missing) => Err(t!(
+                "The system keyring can\u{2019}t be reached, so the token is still in it."
+            )
+            .into()),
             Err(KeyringError::Refused(e)) => Err(refused(&e)),
         }
     }
@@ -183,7 +185,7 @@ impl Store {
         if ok {
             Ok(self.dir.join(name))
         } else {
-            Err("Not a valid name for a secret.".into())
+            Err(t!("Not a valid name for a secret.").into())
         }
     }
 
@@ -197,18 +199,21 @@ impl Store {
         }
         dir.create(&self.dir)
             .and_then(|()| wraithgrid_core::store::write_file_atomic(file, secret.expose()))
-            .map_err(|e| format!("Could not save the token ({e})."))
+            .map_err(|e| t!("Could not save the token ({e}).", e = e))
     }
 }
 
 fn refused(e: &str) -> String {
-    format!("The system keyring said no: {e}. Unlock it and try again.")
+    t!(
+        "The system keyring said no: {e}. Unlock it and try again.",
+        e = e
+    )
 }
 
 fn remove(file: &Path) -> Result<(), String> {
     match fs::remove_file(file) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            Err(format!("Could not delete the saved token ({e})."))
+            Err(t!("Could not delete the saved token ({e}).", e = e))
         }
         _ => Ok(()),
     }

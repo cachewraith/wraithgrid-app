@@ -7,6 +7,7 @@ use gpui_kit::component::input::{Textarea, TextareaState};
 use wraithgrid_core::saved::{
     command_input, fill_prompt, placeholders, SavedItem, SavedKind, ShellKind,
 };
+use wraithgrid_i18n::t;
 
 use crate::chat_view::saved::{kind_icon, kind_label};
 use crate::page::{self, pal, z, Btn};
@@ -46,11 +47,11 @@ impl EventEmitter<SavedEvent> for SavedDialog {}
 /// What a list row says a saved item is for.
 fn scope_label(project: Option<&str>, projects: &[(String, String)]) -> String {
     match project {
-        None => "All projects".into(),
+        None => t!("All projects").into(),
         Some(id) => projects
             .iter()
             .find(|(p, _)| p == id)
-            .map_or("A project that isn't here".into(), |(_, n)| n.clone()),
+            .map_or(t!("A project that isn't here").into(), |(_, n)| n.clone()),
     }
 }
 
@@ -61,7 +62,7 @@ fn problem(item: &SavedItem) -> Option<String> {
         return Some(e);
     }
     (!one_line && item.text.trim().contains('\n')).then(|| {
-        "A terminal runs each line it gets. Make it one line, or turn on Run at once.".into()
+        t!("A terminal runs each line it gets. Make it one line, or turn on Run at once.").into()
     })
 }
 
@@ -102,7 +103,7 @@ impl SavedDialog {
     fn edit(&mut self, i: SavedItem, new: bool, window: &mut Window, cx: &mut Context<Self>) {
         let name = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Review this branch")
+                .placeholder(t!("Review this branch"))
                 .default_value(i.name.clone())
         });
         let text = cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 10));
@@ -171,10 +172,10 @@ impl SavedDialog {
                     .py(z(10.))
                     .text_size(z(13.))
                     .text_color(p.mu)
-                    .child(
+                    .child(t!(
                         "Keep a prompt or a command here and use it from the / menu, the palette \
-                         or the button by the message box.",
-                    )
+                         or the button by the message box."
+                    ))
                     .into_any_element(),
             );
         }
@@ -183,7 +184,11 @@ impl SavedDialog {
             out.push(
                 div()
                     .id(SharedString::from(format!("saved-row-{}", i.id)))
-                    .a11y_button(format!("Edit {}, {}", i.name, kind_label(i.kind)))
+                    .a11y_button(t!(
+                        "Edit {name}, {kind}",
+                        name = i.name,
+                        kind = kind_label(i.kind)
+                    ))
                     .flex_none()
                     .h(z(44.))
                     .px(z(10.))
@@ -254,8 +259,12 @@ impl SavedDialog {
             div()
                 .flex_none()
                 .flex()
-                .child(add("saved-add-prompt", "New prompt", SavedKind::Prompt))
-                .child(add("saved-add-command", "New command", SavedKind::Command))
+                .child(add("saved-add-prompt", t!("New prompt"), SavedKind::Prompt))
+                .child(add(
+                    "saved-add-command",
+                    t!("New command"),
+                    SavedKind::Command,
+                ))
                 .into_any_element(),
         );
         out
@@ -272,8 +281,8 @@ impl SavedDialog {
         let ok = wrong.is_none();
         let kind = crate::select::select(
             "saved-kind",
-            "Kind",
-            vec!["Prompt".into(), "Command".into()],
+            t!("Kind"),
+            vec![t!("Prompt").into(), t!("Command").into()],
             Some(command as usize),
             self.open_pick == Some("kind"),
             |this: &mut Self, open, _| this.open_pick = open.then_some("kind"),
@@ -298,7 +307,7 @@ impl SavedDialog {
         let at = scopes.iter().position(|s| *s == f.project);
         let scope = crate::select::select(
             "saved-scope",
-            "For",
+            t!("For"),
             labels,
             at,
             self.open_pick == Some("scope"),
@@ -316,13 +325,13 @@ impl SavedDialog {
         };
         let (title, explain) = if command {
             (
-                "Run at once",
-                "Off: it is typed in the terminal and you press Enter.",
+                t!("Run at once"),
+                t!("Off: it is typed in the terminal and you press Enter."),
             )
         } else {
             (
-                "Send at once",
-                "Off: it is put in the message box and you press Send.",
+                t!("Send at once"),
+                t!("Off: it is put in the message box and you press Send."),
             )
         };
         let id = f.id.clone();
@@ -332,7 +341,7 @@ impl SavedDialog {
                 .flex_col()
                 .gap(z(14.))
                 .child(page::labeled(
-                    "Name",
+                    t!("Name"),
                     None,
                     page::field(&f.name, false, false, cx),
                     cx,
@@ -341,12 +350,12 @@ impl SavedDialog {
                     div()
                         .flex()
                         .gap(z(16.))
-                        .child(half("Kind", kind, cx))
-                        .child(half("For", scope, cx)),
+                        .child(half(t!("Kind"), kind, cx))
+                        .child(half(t!("For"), scope, cx)),
                 )
                 .child(
                     page::labeled(
-                        if command { "Command" } else { "Prompt" },
+                        if command { t!("Command") } else { t!("Prompt") },
                         None,
                         div()
                             .min_h(z(76.))
@@ -361,8 +370,7 @@ impl SavedDialog {
                         cx,
                     )
                     .child(div().text_size(z(12.)).text_color(p.fa).child(
-                        "{{branch}}, {{file}} and {{selection}} are filled in when there is one. \
-                         Any other {{name}} is asked for. \\{{name}} stays as written.",
+                        t!("{branch}, {file} and {selection} are filled in when there is one. Any other {name} is asked for. {kept} stays as written.", branch = "{{branch}}", file = "{{file}}", selection = "{{selection}}", name = "{{name}}", kept = "\\{{name}}"),
                     )),
                 )
                 .child(
@@ -386,7 +394,7 @@ impl SavedDialog {
                             d.child(
                                 page::btn(
                                     "saved-delete",
-                                    "Delete",
+                                    t!("Delete"),
                                     None,
                                     Btn::Ghost,
                                     false,
@@ -403,11 +411,11 @@ impl SavedDialog {
                         })
                         .child(div().flex_1())
                         .child(
-                            page::btn("saved-cancel", "Cancel", None, Btn::Ghost, false, true, cx)
+                            page::btn("saved-cancel", t!("Cancel"), None, Btn::Ghost, false, true, cx)
                                 .on_click(cx.listener(|this, _, _, cx| this.leave_form(cx))),
                         )
                         .child(
-                            page::btn("saved-save", "Save", None, Btn::Primary, false, ok, cx)
+                            page::btn("saved-save", t!("Save"), None, Btn::Primary, false, ok, cx)
                                 .when(ok, |d| {
                                     d.on_click(cx.listener(|this, _, _, cx| this.save(cx)))
                                 }),
@@ -435,12 +443,12 @@ impl Render for SavedDialog {
         let focus = self.focus.keep(window, cx);
         let form = self.form_view(window, cx);
         let title = match &self.form {
-            None => "Saved prompts and commands",
+            None => t!("Saved prompts and commands"),
             Some(f) => match (f.new, f.kind) {
-                (true, SavedKind::Prompt) => "New saved prompt",
-                (true, SavedKind::Command) => "New saved command",
-                (false, SavedKind::Prompt) => "Edit saved prompt",
-                (false, SavedKind::Command) => "Edit saved command",
+                (true, SavedKind::Prompt) => t!("New saved prompt"),
+                (true, SavedKind::Command) => t!("New saved command"),
+                (false, SavedKind::Prompt) => t!("Edit saved prompt"),
+                (false, SavedKind::Command) => t!("Edit saved command"),
             },
         };
         let editing = form.is_some();
@@ -498,7 +506,10 @@ impl Fill {
                 .into_iter()
                 .find(|n| value(n).is_none())
             {
-                Some(n) => Err(format!("{{{{{n}}}}} has no value yet.")),
+                Some(n) => Err(t!(
+                    "{name} has no value yet.",
+                    name = format!("{{{{{n}}}}}")
+                )),
                 None => Ok(fill_prompt(&self.item.text, value)),
             },
         }
@@ -616,9 +627,9 @@ impl Render for SavedFill {
                 .iter()
                 .any(|(_, i)| i.read(cx).value().trim().is_empty());
         let label = match (command, item.send) {
-            (true, true) => "Run",
-            (false, true) => "Send",
-            (_, false) => "Insert",
+            (true, true) => t!("Run"),
+            (false, true) => t!("Send"),
+            (_, false) => t!("Insert"),
         };
         let ok = text.is_ok();
         let title = item.name.clone();
@@ -661,8 +672,16 @@ impl Render for SavedFill {
                     .justify_end()
                     .gap_2()
                     .child(
-                        page::btn("saved-fill-no", "Cancel", None, Btn::Ghost, false, true, cx)
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(FillEvent::Cancel))),
+                        page::btn(
+                            "saved-fill-no",
+                            t!("Cancel"),
+                            None,
+                            Btn::Ghost,
+                            false,
+                            true,
+                            cx,
+                        )
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(FillEvent::Cancel))),
                     )
                     .child(
                         page::btn("saved-fill-go", label, None, Btn::Primary, false, ok, cx)
@@ -697,8 +716,8 @@ fn palette_items(config: &Config) -> Vec<Item> {
     let action = Does::Command(PaletteCommand::Saved);
     out.push(Item {
         group: Group::Commands,
-        label: "Saved prompts and commands…".into(),
-        detail: "add, edit or delete".into(),
+        label: t!("Saved prompts and commands…").into(),
+        detail: t!("add, edit or delete").into(),
         mark: mark_for(&action),
         hint: String::new(),
         action,

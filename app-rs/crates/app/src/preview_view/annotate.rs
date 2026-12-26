@@ -10,6 +10,7 @@
 use crate::tokens::cpx;
 use std::collections::HashMap;
 use std::time::Duration;
+use wraithgrid_i18n::{t, tn};
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -602,7 +603,7 @@ impl PreviewView {
         // `.btn.gh.pv-ann-btn` (`.on`: the selection fill), with `.pv-ann-count`.
         crate::page::btn(
             "annotate",
-            "Annotate",
+            t!("Annotate"),
             Some("Annotate"),
             crate::page::Btn::Ghost,
             false,
@@ -612,16 +613,16 @@ impl PreviewView {
         .aria_toggled(if on { Toggled::True } else { Toggled::False })
         .when(on, |d| d.bg(theme.list_active).text_color(theme.foreground))
         .tooltip(|window, cx| {
-            crate::tooltip::tip(
-                "Click elements of the page to comment on them, then send the notes to the chat",
-            )
+            crate::tooltip::tip(t!(
+                "Click elements of the page to comment on them, then send the notes to the chat"
+            ))
             .build(window, cx)
         })
         .when(n > 0, |d| {
             d.child(
                 div()
                     .id("pv-ann-count")
-                    .aria_label(format!("{n} notes"))
+                    .aria_label(tn!(n, "{n} note", "{n} notes"))
                     .min_w(cpx(16.))
                     .px(cpx(4.))
                     .rounded(crate::tokens::r2())
@@ -648,15 +649,19 @@ impl PreviewView {
         let failed = self.ann.ready == Some(false);
         let status = match self.ann.ready {
             Some(false) => {
-                "Annotate can\u{2019}t reach this page (it may block injected scripts).".to_string()
+                t!("Annotate can\u{2019}t reach this page (it may block injected scripts).")
+                    .to_string()
             }
-            None => "Starting Annotate…".into(),
-            _ if n == 0 => "Click an element to annotate it; Esc stops. Links and buttons \
+            None => t!("Starting Annotate…").into(),
+            _ if n == 0 => t!(
+                "Click an element to annotate it; Esc stops. Links and buttons \
                             don\u{2019}t react meanwhile."
-                .into(),
-            _ => format!(
-                "{n} note{}. Click another element to add one; Esc stops.",
-                if n == 1 { "" } else { "s" }
+            )
+            .into(),
+            _ => tn!(
+                n,
+                "{n} note. Click another element to add one; Esc stops.",
+                "{n} notes. Click another element to add one; Esc stops."
             ),
         };
         let sending = self.ann.sending;
@@ -692,7 +697,7 @@ impl PreviewView {
                     d.child(
                         crate::page::btn(
                             "ann-clear",
-                            "Clear",
+                            t!("Clear"),
                             None,
                             crate::page::Btn::Ghost,
                             false,
@@ -706,9 +711,9 @@ impl PreviewView {
                     crate::page::btn(
                         "ann-send",
                         if sending {
-                            "Sending…"
+                            t!("Sending…")
                         } else {
-                            "Send to chat"
+                            t!("Send to chat")
                         },
                         None,
                         crate::page::Btn::Primary,

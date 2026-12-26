@@ -9,6 +9,7 @@
 
 use std::collections::HashSet;
 use std::sync::LazyLock;
+use wraithgrid_i18n::t;
 
 use regex::Regex;
 
@@ -22,14 +23,17 @@ pub enum SlashGroup {
     Builtin,
     /// The user's saved prompts and commands (#279).
     Saved,
+    /// Commands of the app's plugins (#290): `plugin-id:command`.
+    Plugin,
     File,
 }
 
-const GROUP_ORDER: [SlashGroup; 5] = [
+const GROUP_ORDER: [SlashGroup; 6] = [
     SlashGroup::App,
     SlashGroup::Skill,
     SlashGroup::Builtin,
     SlashGroup::Saved,
+    SlashGroup::Plugin,
     SlashGroup::File,
 ];
 
@@ -38,9 +42,10 @@ impl SlashGroup {
     pub fn label(self) -> &'static str {
         match self {
             SlashGroup::App => "Wraithgrid",
-            SlashGroup::Skill => "Skills and commands",
-            SlashGroup::Builtin => "Built in",
+            SlashGroup::Skill => t!("Skills and commands"),
+            SlashGroup::Builtin => t!("Built in"),
             SlashGroup::Saved => "Saved",
+            SlashGroup::Plugin => "Plugins",
             SlashGroup::File => "Files",
         }
     }
@@ -105,17 +110,21 @@ fn app(name: &str, description: &str, aliases: &[&str]) -> SlashItem {
 /// Handled by Wraithgrid itself; the CLI's commands of the same name are hidden.
 pub fn app_commands() -> Vec<SlashItem> {
     vec![
-        app("new", "Start a new conversation in this chat", &["clear"]),
-        app("model", "Switch the model", &[]),
-        app("effort", "How long it thinks: low to max", &[]),
+        app(
+            "new",
+            t!("Start a new conversation in this chat"),
+            &["clear"],
+        ),
+        app("model", t!("Switch the model"), &[]),
+        app("effort", t!("How long it thinks: low to max"), &[]),
         app(
             "mode",
-            "How much it may do without asking: plan, accept edits, auto…",
+            t!("How much it may do without asking: plan, accept edits, auto…"),
             &["permissions"],
         ),
         app(
             "usage",
-            "Open the usage panel: limits, cost and tokens",
+            t!("Open the usage panel: limits, cost and tokens"),
             &[],
         ),
     ]
@@ -341,7 +350,7 @@ pub fn rank_with_saved(
     if hides {
         let own = SlashItem {
             group: SlashGroup::Builtin,
-            ..app(query, "The CLI's own command, if it has one", &[])
+            ..app(query, t!("The CLI's own command, if it has one"), &[])
         };
         out.insert(0, own);
     }

@@ -59,6 +59,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: cargo test --workspace --locked --no-fail-fast
+      # The network is GitHub's: a push doesn't depend on it.
+      - name: The sample plugins install from the catalog
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        run: cargo test -p wraithgrid-plugins --locked -- --ignored
       # On Windows the smoke test runs the built host over its named pipe with ConPTY panes.
       - name: Host (host-rs) fmt, clippy, test
         if: ${{ !cancelled() }}

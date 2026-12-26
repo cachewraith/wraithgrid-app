@@ -4,6 +4,7 @@
 //! option; it reaches git after `--`.
 
 use std::path::{Path, PathBuf};
+use wraithgrid_i18n::t;
 
 use serde::Serialize;
 use wraithgrid_core::git_url::valid_branch_name;
@@ -54,14 +55,14 @@ pub struct Cloned {
 fn explain_clone_error(e: &GitError) -> String {
     let l = format!("{}\n{}", e.stderr, e.message).to_ascii_lowercase();
     if l.contains("could not read username") || l.contains("terminal prompts disabled") {
-        "This repository needs a sign-in. Set up a git credential helper (or use its SSH URL) and try again.".into()
+        t!("This repository needs a sign-in. Set up a git credential helper (or use its SSH URL) and try again.").into()
     } else if l.contains("host key verification failed") {
-        "SSH doesn’t know this host yet. Connect to it once with ssh in a terminal, then try again."
+        t!("SSH doesn’t know this host yet. Connect to it once with ssh in a terminal, then try again.")
             .into()
     } else if l.contains("permission denied (publickey") {
-        "The SSH server refused your key. Check that it is added to your account there.".into()
+        t!("The SSH server refused your key. Check that it is added to your account there.").into()
     } else if l.contains("repository") && l.contains("not found") {
-        "Repository not found. Check the URL, or that you have access to it.".into()
+        t!("Repository not found. Check the URL, or that you have access to it.").into()
     } else {
         e.first_line()
     }
@@ -78,11 +79,11 @@ pub fn clone_repo(
 ) -> Result<Cloned, String> {
     let url = url.trim();
     if !valid_clone_url(url) {
-        return Err("Use an https:// or SSH address of a Git repository.".into());
+        return Err(t!("Use an https:// or SSH address of a Git repository.").into());
     }
     if let Some(b) = branch {
         if !valid_branch_name(b) {
-            return Err("Not a valid branch name.".into());
+            return Err(t!("Not a valid branch name.").into());
         }
     }
     if !parent.is_dir() {
@@ -102,9 +103,10 @@ pub fn clone_repo(
                 }
             }
         }
-        return Err(format!(
-            "{name} already exists in {}. Pick another folder.",
-            parent.display()
+        return Err(t!(
+            "{name} already exists in {parent}. Pick another folder.",
+            name = name,
+            parent = parent.display()
         ));
     }
     let d = dir.to_string_lossy();

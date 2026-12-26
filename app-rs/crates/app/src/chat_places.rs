@@ -9,6 +9,7 @@
 
 use chrono::{Datelike, TimeZone, Timelike};
 use wraithgrid_core::config::Pane;
+use wraithgrid_i18n::{mark, t, tn, tr};
 
 // ---- Snooze presets (Settings → Chats → Snooze presets) ---------------------------------
 
@@ -18,13 +19,13 @@ pub const SNOOZE_PRESETS_MAX: usize = 8;
 
 const DAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const DAY_NAMES: [&str; 7] = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
+    mark!("Sunday"),
+    mark!("Monday"),
+    mark!("Tuesday"),
+    mark!("Wednesday"),
+    mark!("Thursday"),
+    mark!("Friday"),
+    mark!("Saturday"),
 ];
 
 /// One preset: after a while, or at a time today, tomorrow or on the next such weekday.
@@ -135,18 +136,21 @@ fn local_at<Tz: TimeZone>(tz: &Tz, now: i64, days: i64, h: u32, m: u32) -> i64 {
 
 /// What the menu calls a preset; the wake time itself is shown beside it.
 pub fn snooze_label(p: SnoozePreset) -> String {
-    let plural = |n: i64, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
     match p {
         SnoozePreset::After { n, minutes, .. } => {
-            plural(n, if minutes { "minute" } else { "hour" })
+            if minutes {
+                tn!(n, "{n} minute", "{n} minutes")
+            } else {
+                tn!(n, "{n} hour", "{n} hours")
+            }
         }
-        SnoozePreset::Today { h, .. } if h >= 17 => "This evening".into(),
-        SnoozePreset::Today { h, .. } if h >= 12 => "This afternoon".into(),
-        SnoozePreset::Today { .. } => "This morning".into(),
-        SnoozePreset::Tomorrow { .. } => "Tomorrow".into(),
+        SnoozePreset::Today { h, .. } if h >= 17 => t!("This evening").into(),
+        SnoozePreset::Today { h, .. } if h >= 12 => t!("This afternoon").into(),
+        SnoozePreset::Today { .. } => t!("This morning").into(),
+        SnoozePreset::Tomorrow { .. } => t!("Tomorrow").into(),
         // Monday starts the next week.
-        SnoozePreset::Day { day: 1, .. } => "Next week".into(),
-        SnoozePreset::Day { day, .. } => DAY_NAMES[day as usize % 7].into(),
+        SnoozePreset::Day { day: 1, .. } => t!("Next week").into(),
+        SnoozePreset::Day { day, .. } => tr(DAY_NAMES[day as usize % 7]).into(),
     }
 }
 
@@ -207,7 +211,7 @@ where
         .round() as i64;
     match days {
         ..=0 => time,
-        1 => format!("Tomorrow {time}"),
+        1 => t!("Tomorrow {time}", time = time),
         2..=6 => format!("{} {time}", d.format("%a")),
         _ => format!("{} {time}", d.format("%-d %b")),
     }
@@ -372,13 +376,13 @@ pub struct RowState {
 pub fn row_state(status: Option<&str>, exit_code: Option<i64>) -> Option<RowState> {
     let s = |word, tone, icon| Some(RowState { word, tone, icon });
     match status? {
-        "running" | "starting" => s("Working", RowTone::Working, None),
-        "background" => s("Background", RowTone::Working, None),
-        "approval" => s("Needs you", RowTone::Warn, Some(RowIcon::Approve)),
-        "login" => s("Sign in", RowTone::Warn, Some(RowIcon::Login)),
-        "done" => s("Done", RowTone::Done, Some(RowIcon::Done)),
-        "exited" if exit_code == Some(0) => s("Stopped", RowTone::Done, None),
-        "exited" => s("Failed", RowTone::Bad, Some(RowIcon::Failed)),
+        "running" | "starting" => s(t!("Working"), RowTone::Working, None),
+        "background" => s(t!("Background"), RowTone::Working, None),
+        "approval" => s(t!("Needs you"), RowTone::Warn, Some(RowIcon::Approve)),
+        "login" => s(t!("Sign in"), RowTone::Warn, Some(RowIcon::Login)),
+        "done" => s(t!("Done"), RowTone::Done, Some(RowIcon::Done)),
+        "exited" if exit_code == Some(0) => s(t!("Stopped"), RowTone::Done, None),
+        "exited" => s(t!("Failed"), RowTone::Bad, Some(RowIcon::Failed)),
         _ => None,
     }
 }
@@ -442,7 +446,7 @@ pub const CARD_STATE_WORD_W: f32 = 150.;
 /// Whether a card's line 1 spells the state out. Narrow, the states with an icon drop the
 /// word, and so does the long "Background"; "Working" and "Stopped" are short and stay.
 pub fn card_state_word(row_px: f32, state: &RowState) -> bool {
-    row_px >= CARD_STATE_WORD_W || (state.icon.is_none() && state.word != "Background")
+    row_px >= CARD_STATE_WORD_W || (state.icon.is_none() && state.word != t!("Background"))
 }
 
 /// How many of its `all` hover buttons a card shows: a narrow one fewer, so its details stay
@@ -494,6 +498,7 @@ pub(crate) mod tests {
             snooze_until: None,
             last_turn_at: None,
             task: None,
+            file: None,
             extra: Default::default(),
         }
     }

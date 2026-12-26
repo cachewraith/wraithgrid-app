@@ -7,6 +7,7 @@
 //! links are kept only when they are https (pull request and issue pages: github.com only).
 
 use std::path::Path;
+use wraithgrid_i18n::{t, tr};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -38,7 +39,9 @@ pub fn branch_diff(
 ) -> Result<SourceDiff, String> {
     let diff = || -> Result<Result<SourceDiff, String>, GitError> {
         let Some(remote) = pick_remote(run, cwd)? else {
-            return Ok(Err("This repository has no remote to compare with.".into()));
+            return Ok(Err(
+                t!("This repository has no remote to compare with.").into()
+            ));
         };
         let refs = format!("refs/remotes/{remote}");
         let listed = run.run(&["for-each-ref", "--format=%(refname)", &refs], cwd, false)?;
@@ -49,16 +52,19 @@ pub fn branch_diff(
             .unwrap_or_default();
         let base = default_base(&symbolic, &remote, &branches);
         if !branches.contains(&base) {
-            return Ok(Err(format!(
-                "{remote} has no default branch to compare with yet. Fetch it first."
+            return Ok(Err(t!(
+                "{remote} has no default branch to compare with yet. Fetch it first.",
+                remote = remote
             )));
         }
         let target = format!("refs/remotes/{remote}/{base}");
         let fork = match run.run(&["merge-base", "HEAD", &target], cwd, false) {
             Ok(sha) => sha.trim().to_string(),
             Err(_) => {
-                return Ok(Err(format!(
-                    "This branch has no commit in common with {remote}/{base}."
+                return Ok(Err(t!(
+                    "This branch has no commit in common with {remote}/{base}.",
+                    remote = remote,
+                    base = base
                 )))
             }
         };
@@ -328,8 +334,10 @@ fn was_replaced(c: &Value, all: &Value) -> bool {
 
 /// `gh pr view --json …` output.
 pub fn parse_pr_view(json: &str) -> Result<PrView, String> {
-    let v: Value = serde_json::from_str(json).map_err(|_| "gh's answer could not be read.")?;
-    let number = v["number"].as_u64().ok_or("gh's answer has no number.")?;
+    let v: Value = serde_json::from_str(json).map_err(|_| t!("gh's answer could not be read."))?;
+    let number = v["number"]
+        .as_u64()
+        .ok_or(t!("gh's answer has no number."))?;
     let state = match text(&v, "state") {
         "MERGED" => PrState::Merged,
         "CLOSED" => PrState::Closed,
@@ -371,8 +379,8 @@ pub fn parse_pr_view(json: &str) -> Result<PrView, String> {
 
 /// `gh issue list --json …` output; rows without a number are dropped.
 pub fn parse_issue_list(json: &str) -> Result<Vec<IssueRow>, String> {
-    let v: Value = serde_json::from_str(json).map_err(|_| "gh's answer could not be read.")?;
-    let rows = v.as_array().ok_or("gh's answer is not a list.")?;
+    let v: Value = serde_json::from_str(json).map_err(|_| t!("gh's answer could not be read."))?;
+    let rows = v.as_array().ok_or(t!("gh's answer is not a list."))?;
     Ok(rows
         .iter()
         .take(ISSUES_LIMIT)
@@ -391,9 +399,11 @@ pub fn parse_issue_list(json: &str) -> Result<Vec<IssueRow>, String> {
 
 /// `gh issue view N --json …` output.
 pub fn parse_issue_view(json: &str) -> Result<IssueView, String> {
-    let v: Value = serde_json::from_str(json).map_err(|_| "gh's answer could not be read.")?;
+    let v: Value = serde_json::from_str(json).map_err(|_| t!("gh's answer could not be read."))?;
     Ok(IssueView {
-        number: v["number"].as_u64().ok_or("gh's answer has no number.")?,
+        number: v["number"]
+            .as_u64()
+            .ok_or(t!("gh's answer has no number."))?,
         title: line(text(&v, "title"), GH_TITLE_MAX),
         body: clean(text(&v, "body"), GH_BODY_MAX),
         author: login(&v),
@@ -417,7 +427,7 @@ pub fn github_repo(remote_url: &str) -> Option<String> {
 /// gh's error as one line: its last line says what failed (earlier ones are warnings).
 pub(crate) fn gh_error(e: &GitError) -> String {
     if e.spawn_failed() {
-        return "gh is not installed.".into();
+        return t!("gh is not installed.").into();
     }
     let text = if e.stderr.trim().is_empty() {
         &e.message
@@ -428,7 +438,7 @@ pub(crate) fn gh_error(e: &GitError) -> String {
         .lines()
         .map(str::trim)
         .rfind(|l| !l.is_empty())
-        .unwrap_or("gh failed");
+        .unwrap_or(t!("gh failed"));
     line.chars().take(300).collect()
 }
 
@@ -439,7 +449,7 @@ pub(crate) fn gh_repo(
     cwd: &Path,
 ) -> Result<Result<String, GhState>, String> {
     let Some(remote) = pick_remote(run, cwd).map_err(|e| e.first_line())? else {
-        return Err("This repository has no remote.".into());
+        return Err(t!("This repository has no remote.").into());
     };
     let url = run
         .run(&["remote", "get-url", &remote], cwd, false)
@@ -460,7 +470,7 @@ pub(crate) fn gh_repo(
 pub fn pr_view(run: &dyn GitRunner, gh: &dyn GitRunner, cwd: &Path) -> Result<PrLookup, String> {
     let branch = current_branch(run, cwd)
         .map_err(|e| e.first_line())?
-        .ok_or(DETACHED)?;
+        .ok_or(tr(DETACHED))?;
     let repo = match gh_repo(run, gh, cwd)? {
         Ok(repo) => repo,
         Err(state) => {
@@ -530,13 +540,13 @@ pub fn issue_view(
     number: u64,
 ) -> Result<IssueView, String> {
     if number == 0 {
-        return Err("Not an issue number.".into());
+        return Err(t!("Not an issue number.").into());
     }
     let repo = match gh_repo(run, gh, cwd)? {
         Ok(repo) => repo,
-        Err(GhState::Missing) => return Err("gh is not installed.".into()),
-        Err(GhState::SignedOut) => return Err("gh is not signed in.".into()),
-        Err(_) => return Err("Issues are read from GitHub remotes only.".into()),
+        Err(GhState::Missing) => return Err(t!("gh is not installed.").into()),
+        Err(GhState::SignedOut) => return Err(t!("gh is not signed in.").into()),
+        Err(_) => return Err(t!("Issues are read from GitHub remotes only.").into()),
     };
     issue_view_in(gh, cwd, &repo, number)
 }

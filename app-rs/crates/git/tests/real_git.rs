@@ -1092,7 +1092,7 @@ fn a_new_worktree_can_start_from_the_fetched_remote_default_branch_untracked() {
     assert!(off.dir.join("local.txt").is_file());
     let note = off.note.unwrap();
     assert!(
-        note.starts_with("Couldn\u{2019}t fetch origin") && note.contains("this folder's commit"),
+        note.contains("couldn\u{2019}t fetch origin") && note.contains("this folder's commit"),
         "{note}"
     );
 }
@@ -1111,10 +1111,7 @@ fn without_an_origin_a_worktree_from_the_remote_starts_from_head_with_a_note() {
         FROM_REMOTE,
     )
     .unwrap();
-    assert!(w
-        .note
-        .unwrap()
-        .starts_with("This repo has no origin remote"));
+    assert!(w.note.unwrap().contains("this repo has no origin remote"));
     assert_eq!(
         git_status(&git.cli, &w.dir).branch.as_deref(),
         Some("feat/n")

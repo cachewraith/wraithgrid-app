@@ -5,6 +5,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use crate::decode;
 
@@ -81,8 +82,8 @@ fn answer(mut stream: TcpStream, state: &str) -> Option<Callback> {
         respond(
             &mut stream,
             400,
-            "This sign-in link is old",
-            "Start signing in again from Wraithgrid.",
+            t!("This sign-in link is old"),
+            t!("Start signing in again from Wraithgrid."),
         );
         return None;
     }
@@ -90,8 +91,8 @@ fn answer(mut stream: TcpStream, state: &str) -> Option<Callback> {
         respond(
             &mut stream,
             200,
-            "You're signed in",
-            "You can close this tab and go back to Wraithgrid.",
+            t!("You're signed in"),
+            t!("You can close this tab and go back to Wraithgrid."),
         );
         return Some(Callback::Code(code));
     }
@@ -99,8 +100,8 @@ fn answer(mut stream: TcpStream, state: &str) -> Option<Callback> {
     respond(
         &mut stream,
         200,
-        "Sign-in didn't finish",
-        "Go back to Wraithgrid to try again.",
+        t!("Sign-in didn't finish"),
+        t!("Go back to Wraithgrid to try again."),
     );
     Some(Callback::Error(error))
 }

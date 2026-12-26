@@ -8,6 +8,7 @@ use crate::tokens::cpx;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
+use wraithgrid_i18n::{t, tn};
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -156,7 +157,7 @@ impl Shell {
             let items = self.git_menu_items(&pane, &git, cx);
             let card = self.menu_card(
                 "git-menu",
-                "Git",
+                t!("Git"),
                 items,
                 Some(MENU_W),
                 |this, (pane, action), window, cx| {
@@ -176,18 +177,22 @@ impl Shell {
         });
         let tip = [
             Some(branch.clone()),
-            (git.changed > 0).then(|| format!("{} changed", git.changed)),
-            (git.ahead > 0).then(|| format!("{} ahead", git.ahead)),
-            (git.behind > 0).then(|| format!("{} behind", git.behind)),
+            (git.changed > 0).then(|| t!("{n} changed", n = git.changed)),
+            (git.ahead > 0).then(|| t!("{n} ahead", n = git.ahead)),
+            (git.behind > 0).then(|| t!("{n} behind", n = git.behind)),
         ]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
         .join(" · ");
         let label = if git.changed > 0 {
-            format!("Git: {branch}, {} changed", git.changed)
+            t!(
+                "Git: {branch}, {changed} changed",
+                branch = branch,
+                changed = git.changed
+            )
         } else {
-            format!("Git: {branch}")
+            t!("Git: {branch}", branch = branch)
         };
         let bounds = self.git_bounds.clone();
         Some(
@@ -321,49 +326,49 @@ impl Shell {
         let icon = |g: Glyph| small(g, p.mu, p.panel);
         let has_branch = git.branch.is_some();
         let mut items = vec![
-            item("Show changes".into(), MenuAction::Changes)
+            item(t!("Show changes").into(), MenuAction::Changes)
                 .icon(icon(Glyph::Diff))
                 .kbd(self.hint(ShortcutId::Diff))
                 .sub(if git.changed > 0 {
-                    format!("{} changed", git.changed)
+                    t!("{n} changed", n = git.changed)
                 } else {
-                    "nothing changed".into()
+                    t!("nothing changed").into()
                 }),
             MenuItem {
                 disabled: git.changed == 0,
-                ..item("Commit…".into(), MenuAction::Ask(GitAsk::Commit))
+                ..item(t!("Commit…").into(), MenuAction::Ask(GitAsk::Commit))
             },
             MenuItem {
                 disabled: !has_branch,
                 ..item(
-                    format!("Pull{}", n(git.behind, "behind")),
+                    t!("Pull{behind}", behind = n(git.behind, "behind")),
                     MenuAction::Ask(GitAsk::Pull),
                 )
             },
             MenuItem {
                 disabled: !has_branch,
                 ..item(
-                    format!("Push{}", n(git.ahead, "ahead")),
+                    t!("Push{ahead}", ahead = n(git.ahead, "ahead")),
                     MenuAction::Ask(GitAsk::Push),
                 )
             },
             MenuItem {
                 divider: true,
-                ..item("Switch branch…".into(), MenuAction::Switch).icon(icon(Glyph::Branch))
+                ..item(t!("Switch branch…").into(), MenuAction::Switch).icon(icon(Glyph::Branch))
             },
         ];
         if local {
             items.push(
                 item(
-                    "New pane on a new branch…".into(),
+                    t!("New pane on a new branch…").into(),
                     MenuAction::NewBranchPane,
                 )
                 .icon(icon(Glyph::Plus))
-                .sub("its own folder (git worktree)"),
+                .sub(t!("its own folder (git worktree)")),
             );
             items.push(
                 item(
-                    "Open a branch in a new pane…".into(),
+                    t!("Open a branch in a new pane…").into(),
                     MenuAction::OpenBranch,
                 )
                 .icon(icon(Glyph::Plus)),
@@ -763,7 +768,7 @@ impl RemoveWorktreeDialog {
         cx.spawn(async move |this, cx| {
             let check = cx
                 .background_spawn(async move {
-                    let dir = own_worktree(&folder).ok_or("Not a Wraithgrid worktree.")?;
+                    let dir = own_worktree(&folder).ok_or(t!("Not a Wraithgrid worktree."))?;
                     check_worktree(&GitCli::default(), &dir).map(|c| (dir, c))
                 })
                 .await;
@@ -820,23 +825,27 @@ impl Render for RemoveWorktreeDialog {
             Some(Ok((_, c))) => c.changed,
             _ => 0,
         };
-        let files = |n: usize| if n == 1 { "file" } else { "files" };
+
         let text = match &self.check {
-            None => "Checking it for uncommitted work…".to_string(),
+            None => t!("Checking it for uncommitted work…").to_string(),
             Some(Err(e)) => e.clone(),
             Some(Ok((_, c))) => format!(
                 "{}{}",
                 c.branch
                     .as_ref()
-                    .map(|b| format!("Branch {b} and its commits stay in the repository. "))
+                    .map(|b| format!(
+                        "{} ",
+                        t!("Branch {b} and its commits stay in the repository.", b = b)
+                    ))
                     .unwrap_or_default(),
                 if dirty > 0 {
-                    format!(
-                        "{dirty} {} not committed and will be lost.",
-                        if dirty == 1 { "file is" } else { "files are" }
+                    tn!(
+                        dirty,
+                        "{n} file is not committed and will be lost.",
+                        "{n} files are not committed and will be lost."
                     )
                 } else {
-                    "Everything in it is committed.".into()
+                    t!("Everything in it is committed.").into()
                 }
             ),
         };
@@ -844,9 +853,13 @@ impl Render for RemoveWorktreeDialog {
         // `.dlg.w4`: 440px, the edge shadow; header 24 24 8, body 16 24 24, footer 4 24 18.
         let fa = theme.muted_foreground.opacity(0.89);
         let remove_label = if dirty > 0 {
-            format!("Remove and lose {dirty} {}", files(dirty))
+            tn!(
+                dirty,
+                "Remove and lose {n} file",
+                "Remove and lose {n} files"
+            )
         } else {
-            "Remove worktree".into()
+            t!("Remove worktree").into()
         };
         div()
             .w(cpx(440.))
@@ -868,7 +881,7 @@ impl Render for RemoveWorktreeDialog {
                     .pb(cpx(8.))
                     .text_size(cpx(16.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("Remove the worktree of “{}”?", self.title)),
+                    .child(t!("Remove the worktree of “{title}”?", title = self.title)),
             )
             .child(
                 div()
@@ -908,7 +921,7 @@ impl Render for RemoveWorktreeDialog {
                     .child(
                         crate::page::btn(
                             "rmwt-keep",
-                            "Keep it",
+                            t!("Keep it"),
                             None,
                             crate::page::Btn::Ghost,
                             false,

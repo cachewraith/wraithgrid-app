@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
+use wraithgrid_i18n::t;
 
 use regex::Regex;
 
@@ -25,8 +26,8 @@ impl LimitWindow {
     /// As the UI says it: "5-hour" or "weekly".
     pub fn label(self) -> &'static str {
         match self {
-            Self::FiveHour => "5-hour",
-            Self::Weekly => "weekly",
+            Self::FiveHour => t!("5-hour"),
+            Self::Weekly => t!("weekly"),
         }
     }
 }
@@ -201,12 +202,12 @@ pub fn decide_switch_in<'a>(
     let hit_error = is_limit_error(error);
     let peak = peak_use(limits.get(&from.id), now);
     let reason = match (hit_error, peak) {
-        (true, _) => format!("{} hit its usage limit", from.name),
-        (false, Some(p)) if p.pct >= threshold => format!(
-            "{} reached {}% of its {} limit",
-            from.name,
-            p.pct,
-            p.window.label()
+        (true, _) => t!("{account} hit its usage limit", account = from.name),
+        (false, Some(p)) if p.pct >= threshold => t!(
+            "{account} reached {n}% of its {limit} limit",
+            account = from.name,
+            n = p.pct,
+            limit = p.window.label()
         ),
         _ => return SwitchDecision::Stay,
     };

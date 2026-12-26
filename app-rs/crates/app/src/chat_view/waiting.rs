@@ -6,6 +6,7 @@
 
 use crate::tokens::cpx;
 use std::sync::Arc;
+use wraithgrid_i18n::{t, tn};
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -239,13 +240,13 @@ impl ChatView {
                 let id = w.id;
                 let text = if w.text.is_empty() {
                     let n = w.images.len();
-                    format!("{n} image{}", if n == 1 { "" } else { "s" })
+                    tn!(n, "{n} image", "{n} images")
                 } else {
                     w.text.clone()
                 };
                 let cancel = btn(
                     SharedString::from(format!("wait-x-{}-{id}", self.pane_id)),
-                    "Cancel",
+                    t!("Cancel"),
                     None,
                     Btn::Ghost,
                     true,
@@ -259,7 +260,7 @@ impl ChatView {
                 }));
                 let now = btn(
                     SharedString::from(format!("wait-go-{}-{id}", self.pane_id)),
-                    "Send now",
+                    t!("Send now"),
                     None,
                     Btn::Plain,
                     true,
@@ -271,12 +272,12 @@ impl ChatView {
                 });
                 cqueue_row(
                     SharedString::from(format!("wait-{}-{id}", self.pane_id)),
-                    "Queued message",
+                    t!("Queued message"),
                     text,
                     if busy && !w.held {
-                        "after this turn"
+                        t!("after this turn")
                     } else {
-                        "not sent"
+                        t!("not sent")
                     }
                     .into(),
                     vec![cancel.into_any_element(), now.into_any_element()],

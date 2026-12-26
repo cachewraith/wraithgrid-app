@@ -12,6 +12,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use wraithgrid_i18n::{mark, t, tr};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -38,8 +39,8 @@ pub const TRANSCRIPT_ENTRIES_MAX: usize = 1200;
 const CLAUDE_NAME_MAX: usize = 200;
 const CACHE_TTL: Duration = Duration::from_secs(30);
 
-const NOT_FOUND: &str = "This conversation’s file was not found.";
-const UNREADABLE: &str = "This conversation’s file could not be read.";
+const NOT_FOUND: &str = mark!("This conversation’s file was not found.");
+const UNREADABLE: &str = mark!("This conversation’s file could not be read.");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -812,15 +813,15 @@ pub fn read_transcript(
     id: &str,
 ) -> Result<(Vec<TranscriptEntry>, String), String> {
     if !is_valid_session_id(id) {
-        return Err(NOT_FOUND.into());
+        return Err(tr(NOT_FOUND).into());
     }
-    let root = canonical_root(&account.dir).ok_or(NOT_FOUND)?;
+    let root = canonical_root(&account.dir).ok_or(tr(NOT_FOUND))?;
     let found = match account.cli {
         SessionCli::Claude => find_claude(&root, folders, id),
         SessionCli::Codex => find_codex(&root, folders, id),
     };
-    let (path, folder) = found.ok_or(NOT_FOUND)?;
-    let (text, cut) = read_tail(&path, TRANSCRIPT_BYTES).map_err(|_| UNREADABLE.to_string())?;
+    let (path, folder) = found.ok_or(tr(NOT_FOUND))?;
+    let (text, cut) = read_tail(&path, TRANSCRIPT_BYTES).map_err(|_| tr(UNREADABLE).to_string())?;
     let mut entries = match account.cli {
         SessionCli::Claude => claude_entries(&text),
         SessionCli::Codex => codex_entries(&text),
@@ -834,7 +835,7 @@ pub fn read_transcript(
                 at: None,
                 event: ChatEvent::Notice {
                     level: NoticeLevel::Info,
-                    text: "Older messages of this conversation are not shown here.".into(),
+                    text: t!("Older messages of this conversation are not shown here.").into(),
                 },
             },
         );

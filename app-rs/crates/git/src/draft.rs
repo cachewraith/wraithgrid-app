@@ -8,6 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Read as _;
 use std::path::Path;
+use wraithgrid_i18n::{mark, t, tr};
 
 use crate::files::{list_changes, literal, parse_name_status, plain_path, GitChange};
 use crate::git::{cut, diff_args, pick_remote, COMMIT_MESSAGE_MAX};
@@ -153,20 +154,23 @@ impl DraftInput {
     pub fn note(&self) -> Option<String> {
         let mut parts = Vec::new();
         if self.shortened {
-            parts.push("Large diff: the agent got the file list and the main parts.".to_string());
+            parts.push(
+                t!("Large diff: the agent got the file list and the main parts.").to_string(),
+            );
         }
         match self.withheld.as_slice() {
             [] => {}
-            [one] => parts.push(format!("Not sent, it may hold secrets: {one}.")),
+            [one] => parts.push(t!("Not sent, it may hold secrets: {one}.", one = one)),
             many => {
-                let more = match many.len() - many.len().min(3) {
-                    0 => String::new(),
-                    n => format!(" and {n} more"),
-                };
-                parts.push(format!(
-                    "Not sent, they may hold secrets: {}{more}.",
-                    many[..many.len().min(3)].join(", ")
-                ));
+                let list = many[..many.len().min(3)].join(", ");
+                parts.push(match many.len() - many.len().min(3) {
+                    0 => t!("Not sent, they may hold secrets: {list}.", list = list),
+                    n => t!(
+                        "Not sent, they may hold secrets: {list} and {n} more.",
+                        list = list,
+                        n = n
+                    ),
+                });
             }
         }
         (!parts.is_empty()).then(|| parts.join(" "))
@@ -174,7 +178,7 @@ impl DraftInput {
 }
 
 const ONLY_SECRETS: &str =
-    "Every file here may hold secrets, so nothing was sent to the agent. Write it yourself.";
+    mark!("Every file here may hold secrets, so nothing was sent to the agent. Write it yourself.");
 
 /// What the next commit takes, as [`crate::commit_files`] (or, with None, [`crate::commit_all`])
 /// will: files left out are not read.
@@ -206,7 +210,7 @@ pub fn commit_input(
             .filter(|c| files.is_none_or(|f| f.contains(&c.path)))
             .collect();
         if changes.is_empty() {
-            return Ok(Err("Nothing to commit.".into()));
+            return Ok(Err(t!("Nothing to commit.").into()));
         }
         build(run, &listed.root, &[&base], changes, &gone, "")
     };
@@ -218,12 +222,14 @@ pub fn commit_input(
 pub fn pr_input(run: &dyn GitRunner, cwd: &Path, base: &str) -> Result<DraftInput, String> {
     let read = || -> Result<Result<DraftInput, String>, GitError> {
         let Some(remote) = pick_remote(run, cwd)? else {
-            return Ok(Err("This repository has no remote.".into()));
+            return Ok(Err(t!("This repository has no remote.").into()));
         };
         let target = format!("refs/remotes/{remote}/{base}");
         let Ok(fork) = run.run(&["merge-base", "HEAD", &target], cwd, false) else {
-            return Ok(Err(format!(
-                "This branch has no commit in common with {remote}/{base}."
+            return Ok(Err(t!(
+                "This branch has no commit in common with {remote}/{base}.",
+                remote = remote,
+                base = base
             )));
         };
         let fork = fork.trim();
@@ -231,7 +237,10 @@ pub fn pr_input(run: &dyn GitRunner, cwd: &Path, base: &str) -> Result<DraftInpu
         let names = ["diff", fork, "HEAD", "--name-status", "-z", "-M"];
         let changes = parse_name_status(&run.run(&names, cwd, false)?);
         if changes.is_empty() {
-            return Ok(Err(format!("This branch changes nothing {base} lacks.")));
+            return Ok(Err(t!(
+                "This branch changes nothing {base} lacks.",
+                base = base
+            )));
         }
         let max = format!("--max-count={PR_COMMITS_MAX}");
         let range = format!("{fork}..HEAD");
@@ -361,7 +370,7 @@ fn build(
         named.push(c);
     }
     if named.is_empty() {
-        return Ok(Err(ONLY_SECRETS.into()));
+        return Ok(Err(tr(ONLY_SECRETS).into()));
     }
     let share = fair_share(&diffs.iter().map(String::len).collect::<Vec<_>>(), DIFF_MAX);
     let mut text = format!("{head}Files:\n");

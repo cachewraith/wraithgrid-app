@@ -155,7 +155,7 @@ impl PageWindow {
         _: impl Fn() + 'static,
         _: &mut gpui_kit::App,
     ) -> Result<PageWindow, String> {
-        Err("The page opens in the pane.".into())
+        Err(wraithgrid_i18n::t!("The page opens in the pane.").into())
     }
 
     pub fn raw(&self) -> Option<&wry::WebView> {

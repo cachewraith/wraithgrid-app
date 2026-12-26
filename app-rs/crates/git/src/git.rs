@@ -7,6 +7,7 @@
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
+use wraithgrid_i18n::{mark, t, tn, tr};
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -356,18 +357,15 @@ static CHECKED_OUT: LazyLock<Regex> = LazyLock::new(|| {
 /// git refusing a branch that another folder has checked out, said plainly (#162).
 pub fn explain_worktree_error(line: &str, branch: &str) -> String {
     match CHECKED_OUT.captures(line) {
-        Some(m) => format!(
-            "{branch} is already checked out in {}. A branch can be open in one folder at a time: open that folder, or pick another branch.",
-            &m[1]
-        ),
+        Some(m) => t!("{branch} is already checked out in {folder}. A branch can be open in one folder at a time: open that folder, or pick another branch.", branch = branch, folder = &m[1]),
         None => line.to_string(),
     }
 }
 
-const NOT_VALID: &str = "Not a valid branch name.";
+const NOT_VALID: &str = mark!("Not a valid branch name.");
 
 fn gone(name: &str) -> String {
-    format!("No branch {name} here any more.")
+    t!("No branch {name} here any more.", name = name)
 }
 
 /// Makes the worktree folder for `branch` and returns it. `reuse`: use the folder if it is
@@ -416,11 +414,15 @@ pub fn add_worktree_from(
 /// Where a new branch from the remote starts: `origin/<its default branch>`, fetched first
 /// (quietly, that branch only when known). Err: the line saying why it starts from HEAD.
 fn remote_start(run: &dyn GitRunner, root: &Path) -> Result<String, String> {
-    let from_head =
-        |why: &str| format!("{why}, so the new branch starts from this folder's commit.");
+    let from_head = |why: &str| {
+        t!(
+            "The new branch starts from this folder's commit: {why}.",
+            why = why
+        )
+    };
     let remotes = run.run(&["remote"], root, false).unwrap_or_default();
     if !remotes.lines().any(|r| r.trim() == "origin") {
-        return Err(from_head("This repo has no origin remote"));
+        return Err(from_head(t!("this repo has no origin remote")));
     }
     let head = || {
         run.run(
@@ -446,9 +448,9 @@ fn remote_start(run: &dyn GitRunner, root: &Path) -> Result<String, String> {
     ];
     fetch.extend(known.as_deref());
     if let Err(e) = run.run(&fetch, root, true) {
-        return Err(from_head(&format!(
-            "Couldn\u{2019}t fetch origin ({})",
-            e.first_line()
+        return Err(from_head(&t!(
+            "couldn’t fetch origin ({why})",
+            why = e.first_line()
         )));
     }
     let has = |b: &str| {
@@ -470,7 +472,7 @@ fn remote_start(run: &dyn GitRunner, root: &Path) -> Result<String, String> {
         .chain(["main".to_string(), "master".to_string()])
         .find(|b| has(b))
         .map(|b| format!("origin/{b}"))
-        .ok_or_else(|| from_head("origin has no default branch here"))
+        .ok_or_else(|| from_head(t!("origin has no default branch here")))
 }
 
 /// Checks out the new worktree's submodules; Err: the line to show (the worktree stays).
@@ -482,9 +484,12 @@ fn init_submodules(run: &dyn GitRunner, dir: &Path, how: Submodules) -> Result<(
     if how == Submodules::Recursive {
         args.push("--recursive");
     }
-    run.run(&args, dir, true)
-        .map(|_| ())
-        .map_err(|e| format!("Submodules weren\u{2019}t checked out: {}", e.first_line()))
+    run.run(&args, dir, true).map(|_| ()).map_err(|e| {
+        t!(
+            "Submodules weren’t checked out: {why}",
+            why = e.first_line()
+        )
+    })
 }
 
 /// `add_worktree_from` with the settings' options: a new branch from the remote's default
@@ -501,10 +506,10 @@ pub fn add_worktree_with(
     opts: WorktreeOptions,
 ) -> Result<NewWorktree, String> {
     if !valid_branch_name(branch) {
-        return Err(NOT_VALID.into());
+        return Err(tr(NOT_VALID).into());
     }
     if base.is_some_and(|b| !valid_commit_id(b) || from != WorktreeFrom::New) {
-        return Err("Not a commit to start from.".into());
+        return Err(t!("Not a commit to start from.").into());
     }
     let root = main_checkout(run, cwd)
         .and_then(|root| {
@@ -528,7 +533,7 @@ pub fn add_worktree_with(
             local = &branch[branch.find('/').map_or(0, |i| i + 1)..];
         }
         if !valid_branch_name(local) {
-            return Err(NOT_VALID.into());
+            return Err(tr(NOT_VALID).into());
         }
     }
     let dir = worktree_dir(worktrees_root, &root, local);
@@ -536,7 +541,7 @@ pub fn add_worktree_with(
     let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     if dir.parent().is_some_and(|p| real(p) == real(&root)) {
         return Err(
-            "The worktree folder in Settings holds this project. Pick another folder.".into(),
+            t!("The worktree folder in Settings holds this project. Pick another folder.").into(),
         );
     }
     let has_git = dir.join(".git").exists();
@@ -547,7 +552,11 @@ pub fn add_worktree_with(
     if from != WorktreeFrom::New && has_git {
         let there = current_branch(run, &dir).ok().flatten();
         if there.as_deref() == Some(local) {
-            let line = format!("'{local}' is already checked out at '{}'", dir.display());
+            let line = t!(
+                "'{local}' is already checked out at '{dir}'",
+                dir = dir.display(),
+                local = local
+            );
             return Err(explain_worktree_error(&line, local));
         }
     }
@@ -602,10 +611,10 @@ pub fn add_worktree_with(
 /// Why git would not take this commit message, or None.
 pub(crate) fn message_problem(msg: &str) -> Option<&'static str> {
     if msg.is_empty() {
-        return Some("Write a commit message first.");
+        return Some(t!("Write a commit message first."));
     }
     // UTF-16 units, as the UI counts them.
-    (msg.encode_utf16().count() > COMMIT_MESSAGE_MAX).then_some("The message is too long.")
+    (msg.encode_utf16().count() > COMMIT_MESSAGE_MAX).then_some(t!("The message is too long."))
 }
 
 /// Stages everything in the pane's folder and commits it with the user's message.
@@ -701,7 +710,7 @@ pub fn switch_branch(run: &dyn GitRunner, cwd: &Path, to: &SwitchTarget) -> Resu
     let (args, name): (Vec<&str>, &str) = match to {
         SwitchTarget::Create(name) => {
             if !valid_branch_name(name) {
-                return Err(NOT_VALID.into());
+                return Err(tr(NOT_VALID).into());
             }
             (vec!["switch", "-c", name], name)
         }
@@ -717,7 +726,7 @@ pub fn switch_branch(run: &dyn GitRunner, cwd: &Path, to: &SwitchTarget) -> Resu
                 return Err(gone(name));
             }
             if local && list.current.as_ref() == Some(name) {
-                return Ok(format!("Already on {name}"));
+                return Ok(t!("Already on {name}", name = name));
             }
             if local {
                 (vec!["switch", name], name)
@@ -733,7 +742,10 @@ pub fn switch_branch(run: &dyn GitRunner, cwd: &Path, to: &SwitchTarget) -> Resu
         // Slow: post-checkout hooks and big trees take longer than the status poll's timeout.
         run.run(&args, cwd, true)?;
         let now = current_branch(run, cwd)?;
-        Ok(format!("Switched to {}", now.as_deref().unwrap_or(name)))
+        Ok(t!(
+            "Switched to {name}",
+            name = now.as_deref().unwrap_or(name)
+        ))
     };
     switch().map_err(|e| e.first_line())
 }
@@ -760,7 +772,7 @@ pub(crate) fn pick_remote(run: &dyn GitRunner, cwd: &Path) -> Result<Option<Stri
     })
 }
 
-pub(crate) const DETACHED: &str = "Not on a branch (detached HEAD).";
+pub(crate) const DETACHED: &str = mark!("Not on a branch (detached HEAD).");
 pub(crate) const UPSTREAM_ARGS: [&str; 4] =
     ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"];
 
@@ -768,17 +780,21 @@ pub(crate) const UPSTREAM_ARGS: [&str; 4] =
 pub fn push_branch(run: &dyn GitRunner, cwd: &Path) -> Result<String, String> {
     let push = || -> Result<Result<String, String>, GitError> {
         let Some(branch) = current_branch(run, cwd)? else {
-            return Ok(Err(DETACHED.into()));
+            return Ok(Err(tr(DETACHED).into()));
         };
         if run.run(&UPSTREAM_ARGS, cwd, false).is_ok() {
             run.run(&["push"], cwd, true)?;
             return Ok(Ok(format!("Pushed {branch}")));
         }
         let Some(remote) = pick_remote(run, cwd)? else {
-            return Ok(Err("This repository has no remote to push to.".into()));
+            return Ok(Err(t!("This repository has no remote to push to.").into()));
         };
         run.run(&["push", "--set-upstream", &remote, &branch], cwd, true)?;
-        Ok(Ok(format!("Pushed {branch} to {remote}")))
+        Ok(Ok(t!(
+            "Pushed {branch} to {remote}",
+            branch = branch,
+            remote = remote
+        )))
     };
     push().unwrap_or_else(|e| Err(e.first_line()))
 }
@@ -799,41 +815,47 @@ pub(crate) fn ahead_behind(run: &dyn GitRunner, cwd: &Path) -> Result<(usize, us
     Ok((ahead, behind))
 }
 
-/// `1 commit`, `2 commits`.
-fn plural(k: usize, one: &str) -> String {
-    format!("{k} {one}{}", if k == 1 { "" } else { "s" })
-}
-
 /// Pulls the current branch from its upstream (git's own pull settings: merge or rebase),
 /// never forced. Says what happened: up to date, how many commits came in, or git's error
 /// (conflicts, local changes in the way, diverged branches).
 pub fn pull_branch(run: &dyn GitRunner, cwd: &Path) -> Result<String, String> {
     let pull = || -> Result<Result<String, String>, GitError> {
         let Some(branch) = current_branch(run, cwd)? else {
-            return Ok(Err(DETACHED.into()));
+            return Ok(Err(tr(DETACHED).into()));
         };
         if run.run(&UPSTREAM_ARGS, cwd, false).is_err() {
-            return Ok(Err(format!(
-                "{branch} has no upstream branch to pull from. Push it first."
+            return Ok(Err(t!(
+                "{branch} has no upstream branch to pull from. Push it first.",
+                branch = branch
             )));
         }
         run.run(&["fetch", "--quiet"], cwd, true)?;
         let (ahead, behind) = ahead_behind(run, cwd)?;
         if behind == 0 {
             return Ok(Ok(if ahead > 0 {
-                format!("Up to date · {} to push", plural(ahead, "commit"))
+                tn!(
+                    ahead,
+                    "Up to date · {n} commit to push",
+                    "Up to date · {n} commits to push"
+                )
             } else {
-                "Up to date".into()
+                t!("Up to date").into()
             }));
         }
         run.run(&["pull", "--no-edit"], cwd, true)?;
         let (after, _) = ahead_behind(run, cwd)?;
         let to_push = if after > 0 {
-            format!(" · {} to push", plural(after, "commit"))
+            format!(
+                " · {}",
+                tn!(after, "{n} commit to push", "{n} commits to push")
+            )
         } else {
             String::new()
         };
-        Ok(Ok(format!("Pulled {}{to_push}", plural(behind, "commit"))))
+        Ok(Ok(format!(
+            "{}{to_push}",
+            tn!(behind, "Pulled {n} commit", "Pulled {n} commits")
+        )))
     };
     pull().unwrap_or_else(|e| Err(e.first_line()))
 }
@@ -878,14 +900,14 @@ fn encode_uri_component(s: &str) -> String {
 pub fn pull_request_link(run: &dyn GitRunner, cwd: &Path) -> Result<String, String> {
     let link = || -> Result<Result<String, String>, GitError> {
         let Some(branch) = current_branch(run, cwd)? else {
-            return Ok(Err(DETACHED.into()));
+            return Ok(Err(tr(DETACHED).into()));
         };
         let Some(remote) = pick_remote(run, cwd)? else {
-            return Ok(Err("This repository has no remote.".into()));
+            return Ok(Err(t!("This repository has no remote.").into()));
         };
         let url = run.run(&["remote", "get-url", &remote], cwd, false)?;
         Ok(pull_request_url(&url, &branch)
-            .ok_or_else(|| "Pull requests open for GitHub and GitLab remotes only.".into()))
+            .ok_or_else(|| t!("Pull requests open for GitHub and GitLab remotes only.").into()))
     };
     link().unwrap_or_else(|e| Err(e.first_line()))
 }
@@ -908,7 +930,7 @@ pub fn check_worktree(run: &dyn GitRunner, dir: &Path) -> Result<WorktreeCheck, 
         let git_dir = lines.next().unwrap_or_default();
         let common_dir = lines.next().unwrap_or_default();
         if git_dir.is_empty() || common_dir.is_empty() || resolve(git_dir) == resolve(common_dir) {
-            return Ok(Err("Not a linked worktree.".into()));
+            return Ok(Err(t!("Not a linked worktree.").into()));
         }
         let st = parse_status(&run.run(&STATUS_ARGS, dir, false)?);
         let common = resolve(common_dir);
@@ -928,9 +950,9 @@ pub fn check_worktree(run: &dyn GitRunner, dir: &Path) -> Result<WorktreeCheck, 
 pub fn remove_worktree(run: &dyn GitRunner, dir: &Path, force: bool) -> Result<String, String> {
     let check = check_worktree(run, dir)?;
     if check.changed > 0 && !force {
-        return Err(format!(
-            "{} uncommitted files; remove anyway to lose them.",
-            check.changed
+        return Err(t!(
+            "{changed} uncommitted files; remove anyway to lose them.",
+            changed = check.changed
         ));
     }
     let d = dir.to_string_lossy();
@@ -942,7 +964,7 @@ pub fn remove_worktree(run: &dyn GitRunner, dir: &Path, force: bool) -> Result<S
     run.run(&args, &check.main_root, false)
         .map_err(|e| e.first_line())?;
     Ok(match check.branch {
-        Some(b) => format!("Kept branch {b}"),
+        Some(b) => t!("Kept branch {b}", b = b),
         None => "Removed".into(),
     })
 }

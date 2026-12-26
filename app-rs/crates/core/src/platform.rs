@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use crate::pane_env::Os;
 
@@ -224,8 +225,9 @@ pub fn resolve_pane_shell(
             file: f,
             args: pick_args.to_vec(),
         }),
-        _ => Err(format!(
-            "Shell not found: {pick_path}. Pick another in Settings → General."
+        _ => Err(t!(
+            "Shell not found: {path}. Pick another in Settings → General.",
+            path = pick_path
         )),
     }
 }
@@ -345,7 +347,7 @@ pub fn check_binary(
             path: None,
             overridden,
             version: None,
-            error: Some(format!("{name} was not found on PATH")),
+            error: Some(t!("{name} was not found on PATH", name = name)),
         };
     };
     if !is_executable_file(&bin) {
@@ -353,7 +355,7 @@ pub fn check_binary(
             path: Some(bin),
             overridden,
             version: None,
-            error: Some("Not an executable file".into()),
+            error: Some(t!("Not an executable file").into()),
         };
     }
     let (version, error) = match run_version(&bin, os, env("ComSpec").as_deref()) {
@@ -413,7 +415,7 @@ fn run_version(bin: &Path, os: Os, comspec: Option<&str>) -> Result<String, Stri
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("`--version` timed out after 3 s".into());
+                return Err(t!("`--version` timed out after 3 s").into());
             }
             Err(_) => return Err("`--version` failed".into()),
         }
@@ -492,9 +494,7 @@ pub fn spawn_command_for(
         .find(|a| unsafe_char(a))
     {
         let base = file.rsplit(['\\', '/']).next().unwrap_or(file);
-        return Err(format!(
-            "\"{bad}\" contains characters that cannot pass through {base}. Remove them or install the native claude.exe."
-        ));
+        return Err(t!("\"{bad}\" contains characters that cannot pass through {base}. Remove them or install the native claude.exe.", bad = bad, base = base));
     }
     let quote = |a: &String| {
         if a.is_empty() || a.chars().any(char::is_whitespace) {

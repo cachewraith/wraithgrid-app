@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
@@ -56,7 +57,7 @@ pub fn download_model(progress: impl FnMut(u64, u64)) -> Result<(), String> {
 }
 
 fn unsaved(e: std::io::Error) -> String {
-    format!("Couldn't save the speech model: {e}")
+    t!("Couldn't save the speech model: {e}", e = e)
 }
 
 fn fetch(
@@ -67,7 +68,8 @@ fn fetch(
     mut progress: impl FnMut(u64, u64),
 ) -> Result<(), String> {
     let dir = path.parent().expect("model dir");
-    std::fs::create_dir_all(dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
+    std::fs::create_dir_all(dir)
+        .map_err(|e| t!("Couldn't create {dir}: {e}", dir = dir.display(), e = e))?;
     let part = path.with_extension("bin.part");
     let mut file = std::fs::OpenOptions::new()
         .read(true)
@@ -78,7 +80,7 @@ fn fetch(
         .map_err(unsaved)?;
     // Every user-data dir shares the folder: one app writes the file at a time.
     file.try_lock()
-        .map_err(|_| "Another Wraithgrid is downloading the speech model.".to_string())?;
+        .map_err(|_| t!("Another Wraithgrid is downloading the speech model.").to_string())?;
     // A connection that drops is tried again for as long as each try brings something.
     loop {
         let before = file.seek(SeekFrom::End(0)).map_err(unsaved)?;
@@ -101,7 +103,7 @@ fn fetch(
     drop(file);
     if hex(&hash.finalize()) != sha256 {
         let _ = std::fs::remove_file(&part);
-        return Err("The downloaded speech model is damaged. Try again.".to_string());
+        return Err(t!("The downloaded speech model is damaged. Try again.").to_string());
     }
     std::fs::rename(&part, path).map_err(unsaved)
 }
@@ -129,7 +131,7 @@ fn fetch_rest(
     }
     let res = req
         .call()
-        .map_err(|e| format!("Couldn't download the speech model: {e}"))?;
+        .map_err(|e| t!("Couldn't download the speech model: {e}", e = e))?;
     if done > 0 && res.status().as_u16() != 206 {
         // The server sends it all again.
         file.set_len(0).map_err(unsaved)?;
@@ -143,9 +145,9 @@ fn fetch_rest(
     while done < bytes {
         let n = reader
             .read(&mut buf)
-            .map_err(|e| format!("The speech model's download stopped: {e}"))?;
+            .map_err(|e| t!("The speech model's download stopped: {e}", e = e))?;
         if n == 0 {
-            return Err("The speech model's download stopped early.".to_string());
+            return Err(t!("The speech model's download stopped early.").to_string());
         }
         if let Err(e) = file.write_all(&buf[..n]) {
             // A full disk gets its space back.
@@ -225,7 +227,7 @@ pub fn record(
             let _ = thread.join();
             Err(e)
         }
-        Err(_) => Err("The microphone stopped unexpectedly.".into()),
+        Err(_) => Err(t!("The microphone stopped unexpectedly.").into()),
     }
 }
 
@@ -446,12 +448,12 @@ fn open_input(
     peak: Arc<AtomicU32>,
 ) -> Result<(cpal::Stream, u32), String> {
     let host = cpal::default_host();
-    let device = host
-        .default_input_device()
-        .ok_or("No microphone found. Plug one in or check your sound settings.")?;
+    let device = host.default_input_device().ok_or(t!(
+        "No microphone found. Plug one in or check your sound settings."
+    ))?;
     let config = device
         .default_input_config()
-        .map_err(|e| format!("Couldn't use the microphone: {e}"))?;
+        .map_err(|e| t!("Couldn't use the microphone: {e}", e = e))?;
     let rate = config.sample_rate();
     let channels = config.channels().max(1) as usize;
     let cap = rate as usize * (MAX_SECS as usize + 1);
@@ -464,14 +466,15 @@ fn open_input(
         SampleFormat::U8 => build::<u8>(&device, config.into(), channels, cap, samples, peak),
         SampleFormat::F64 => build::<f64>(&device, config.into(), channels, cap, samples, peak),
         f => {
-            return Err(format!(
-                "The microphone's sample format ({f:?}) isn't supported."
+            return Err(t!(
+                "The microphone's sample format ({f}) isn't supported.",
+                f = format!("{:?}", f)
             ))
         }
     }?;
     stream
         .play()
-        .map_err(|e| format!("Couldn't start the microphone: {e}"))?;
+        .map_err(|e| t!("Couldn't start the microphone: {e}", e = e))?;
     Ok((stream, rate))
 }
 
@@ -507,7 +510,7 @@ where
             |e| eprintln!("wraithgrid: microphone: {e}"),
             None,
         )
-        .map_err(|e| format!("Couldn't open the microphone: {e}"))
+        .map_err(|e| t!("Couldn't open the microphone: {e}", e = e))
 }
 
 /// Linear resampling; plenty for speech going into Whisper.
@@ -577,7 +580,7 @@ pub fn cpu_supported() -> Result<(), String> {
             && is_x86_feature_detected!("bmi2");
         if !ok {
             return Err(
-                "Voice typing needs a processor with AVX2 (most from 2013 on); this one doesn't have it."
+                t!("Voice typing needs a processor with AVX2 (most from 2013 on); this one doesn't have it.")
                     .into(),
             );
         }
@@ -611,12 +614,12 @@ impl Engine {
             return Ok(c.clone());
         }
         if !model_ready() {
-            return Err("The speech model isn't downloaded yet.".into());
+            return Err(t!("The speech model isn't downloaded yet.").into());
         }
         whisper_rs::install_logging_hooks();
         let path = model_path();
         let ctx = WhisperContext::new_with_params(&path, WhisperContextParameters::default())
-            .map_err(|e| format!("Couldn't load the speech model: {e}"))?;
+            .map_err(|e| t!("Couldn't load the speech model: {e}", e = e))?;
         let ctx = Arc::new(ctx);
         *slot = Some(ctx.clone());
         Ok(ctx)
@@ -654,7 +657,7 @@ impl Engine {
         let ctx = self.context()?;
         let mut state = ctx
             .create_state()
-            .map_err(|e| format!("Couldn't start the speech model: {e}"))?;
+            .map_err(|e| t!("Couldn't start the speech model: {e}", e = e))?;
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         params.set_language(Some(lang.unwrap_or("auto")));
         params.set_translate(self.translate.load(Ordering::Relaxed));
@@ -692,7 +695,7 @@ impl Engine {
         };
         state
             .full(params, audio)
-            .map_err(|e| format!("Couldn't turn the speech into text: {e}"))?;
+            .map_err(|e| t!("Couldn't turn the speech into text: {e}", e = e))?;
         let mut text = String::new();
         for i in 0..state.full_n_segments() {
             if let Some(seg) = state.get_segment(i) {

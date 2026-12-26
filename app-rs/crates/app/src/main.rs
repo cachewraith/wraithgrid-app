@@ -40,6 +40,8 @@ mod mods_glue;
 mod mods_view;
 mod motion;
 mod page;
+mod plugin_panel;
+mod plugins_view;
 mod preview_view;
 mod profile;
 mod project_memory;
@@ -189,6 +191,7 @@ fn main() {
             }
             shell.listen_for_commands(cx);
             shell.start_bots(cx);
+            shell.start_plugins(cx);
             shell.listen_for_notice_clicks(cx);
             shell.check_updates_on_launch(cx);
             voice::fetch_on_launch(cx);

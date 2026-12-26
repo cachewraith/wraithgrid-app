@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
+use wraithgrid_i18n::{t, tn};
 
 use serde::{Deserialize, Serialize};
 use wraithgrid_chat::ChatItem;
@@ -201,7 +202,7 @@ pub fn cleanup_rows(
 
 /// `1 file`, `3 files`.
 pub fn files_word(n: usize) -> String {
-    format!("{n} {}", if n == 1 { "file" } else { "files" })
+    tn!(n, "{n} file", "{n} files")
 }
 
 /// Files, lines added and removed (`diffTotals`; binary files count as files only).
@@ -261,21 +262,27 @@ pub fn run_setup_command(command: &str, dir: &Path, port: Option<u16>) -> Option
     });
     let server = match server {
         Ok(s) => s,
-        Err(e) => return Some(format!("{command} did not start: {e}")),
+        Err(e) => return Some(t!("{command} did not start: {e}", command = command, e = e)),
     };
     let last = || tail.lock().unwrap().join("\n");
     match rx.recv_timeout(SETUP_TIMEOUT) {
         Ok((Some(0), _)) => None,
-        Ok((_, Some(error))) => Some(format!("{command} failed: {error}")),
-        Ok((code, None)) => Some(format!(
-            "{command} exited with {}:\n{}",
-            code.map_or("a signal".into(), |c| format!("code {c}")),
-            last()
+        Ok((_, Some(error))) => Some(t!(
+            "{command} failed: {error}",
+            command = command,
+            error = error
+        )),
+        Ok((code, None)) => Some(t!(
+            "{command} exited with {how}:\n{last}",
+            how = code.map_or(t!("a signal").into(), |c| t!("code {c}", c = c)),
+            last = last(),
+            command = command
         )),
         Err(_) => {
             server.stop();
-            Some(format!(
-                "{command} was still running after 15 minutes and was stopped."
+            Some(t!(
+                "{command} was still running after 15 minutes and was stopped.",
+                command = command
             ))
         }
     }
@@ -300,7 +307,7 @@ pub fn setup_worktree(
         .as_deref()
         .and_then(|c| run_setup_command(c, dir, port));
     if let Some(e) = error {
-        return format!("!Could not set up this worktree: {e}");
+        return format!("!{}", t!("Could not set up this worktree: {e}", e = e));
     }
     let mut parts = vec![];
     if !copied.is_empty() {
@@ -315,10 +322,10 @@ pub fn setup_worktree(
     if parts.is_empty() {
         return String::new();
     }
-    format!(
-        "Worktree ready: {} ({}s)",
-        parts.join(" · "),
-        started.elapsed().as_secs()
+    t!(
+        "Worktree ready: {parts} ({secs}s)",
+        parts = parts.join(" · "),
+        secs = started.elapsed().as_secs()
     )
 }
 

@@ -11,6 +11,7 @@ use std::net::TcpStream;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use serde::{Deserialize, Serialize};
 use tungstenite::stream::MaybeTlsStream;
@@ -227,7 +228,7 @@ pub fn connect(
                 Ok((ws, _)) => ws,
                 Err(e) => {
                     let msg = if started.elapsed() >= CONNECT_TIMEOUT {
-                        "Connecting to Wraithgrid timed out.".to_string()
+                        t!("Connecting to Wraithgrid timed out.").to_string()
                     } else {
                         e.to_string()
                     };
@@ -268,7 +269,9 @@ pub fn connect(
                 }
                 if pinged.elapsed() >= PING_EVERY {
                     if heard.elapsed() >= DEAD_AFTER {
-                        return send(SocketEvent::Closed(Some("The relay went silent.".into())));
+                        return send(SocketEvent::Closed(Some(
+                            t!("The relay went silent.").into(),
+                        )));
                     }
                     pinged = Instant::now();
                     if ws.send(Message::Ping(Vec::new().into())).is_err() {
@@ -316,9 +319,9 @@ pub fn web_approve_check(
     now: i64,
 ) -> Result<(), String> {
     if approvals == WebApprovals::Off {
-        return Err("Tool approvals from the web are off on this computer.".into());
+        return Err(t!("Tool approvals from the web are off on this computer.").into());
     }
-    let gone = || "That request isn't waiting any more.".to_string();
+    let gone = || t!("That request isn't waiting any more.").to_string();
     let it = items
         .iter()
         .find_map(|i| match i {
@@ -334,21 +337,22 @@ pub fn web_approve_check(
         .ok_or_else(gone)?;
     let a = it.approval.as_ref().ok_or_else(gone)?;
     if a.questions.as_ref().is_some_and(|q| !q.is_empty()) {
-        return Err("Answer that question with its card.".into());
+        return Err(t!("Answer that question with its card.").into());
     }
     if a.decided.is_some() || !busy {
         return Err(gone());
     }
     if now - at > APPROVE_MAX_AGE_MS {
-        return Err("That request is over an hour old: answer it on the computer.".into());
+        return Err(t!("That request is over an hour old: answer it on the computer.").into());
     }
     if !web_approvable(it, approvals) {
-        return Err(
-            "This computer takes only file reads and edits from the web: answer it there.".into(),
-        );
+        return Err(t!(
+            "This computer takes only file reads and edits from the web: answer it there."
+        )
+        .into());
     }
     if decision == ApprovalDecision::Always && !a.can_always {
-        return Err("Always allow isn't offered for this request.".into());
+        return Err(t!("Always allow isn't offered for this request.").into());
     }
     Ok(())
 }
@@ -380,7 +384,7 @@ pub fn relay_slash(thread: &wraithgrid_chat::ChatThread) -> Vec<wraithgrid_relay
                 G::App => SlashGroup::App,
                 G::Skill => SlashGroup::Skill,
                 // Saved items are this window's own and never in this list.
-                G::Builtin | G::Saved => SlashGroup::Builtin,
+                G::Builtin | G::Saved | G::Plugin => SlashGroup::Builtin,
                 G::File => SlashGroup::File,
             },
             sigil: match c.sigil {

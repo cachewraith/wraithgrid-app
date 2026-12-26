@@ -10,6 +10,7 @@
 
 use crate::tokens::cpx;
 use std::time::Instant;
+use wraithgrid_i18n::t;
 
 use super::*;
 
@@ -372,8 +373,12 @@ impl Shell {
     fn say_moved(&mut self, id: &str, at: usize) {
         let c = self.config();
         if let Some(w) = c.workspaces.iter().find(|w| w.id == id) {
-            self.sidebar.reorder.said =
-                format!("Moved {} to {} of {}", w.name, at + 1, c.workspaces.len());
+            self.sidebar.reorder.said = t!(
+                "Moved {name} to {at} of {workspaces}",
+                name = w.name,
+                at = at + 1,
+                workspaces = c.workspaces.len()
+            );
         }
     }
 

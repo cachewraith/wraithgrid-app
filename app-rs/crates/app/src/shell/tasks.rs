@@ -7,6 +7,7 @@ use wraithgrid_core::config::Config;
 use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
 use wraithgrid_core::task_link::{TaskLink, TaskScope, TaskSource};
 use wraithgrid_git::{add_worktree, GitCli, WorktreeFrom};
+use wraithgrid_i18n::t;
 
 use super::Shell;
 
@@ -70,7 +71,7 @@ impl Shell {
             let made = cx
                 .background_spawn(async move {
                     let (git, root) = (GitCli::default(), new_worktrees_root(&home, &chosen)?);
-                    let mut last = Err("Could not create the worktree.".to_string());
+                    let mut last = Err(t!("Could not create the worktree.").to_string());
                     for n in 1..=20 {
                         let branch = nth(&name, n);
                         last = add_worktree(&git, &dir, &branch, &root, false, WorktreeFrom::New);
@@ -87,7 +88,7 @@ impl Shell {
                     let err = match made {
                         Ok(dir) => this
                             .open_task_chat(&pane_id, Some(dir.clone()), &chat, window, cx)
-                            .map(|e| format!("{e} The worktree is in {dir}.")),
+                            .map(|e| t!("{e} The worktree is in {dir}.", e = e, dir = dir)),
                         Err(e) => Some(e),
                     };
                     done(err, cx);

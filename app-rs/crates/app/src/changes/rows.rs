@@ -4,6 +4,7 @@
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use wraithgrid_i18n::t;
 
 use wraithgrid_git::{DiffLineKind, DiffStatus};
 
@@ -196,7 +197,7 @@ impl ChangesPanel {
             RowKind::FootNote => div()
                 .px(z(2.))
                 .child(ui::hint(
-                    "New files git doesn\u{2019}t track yet are under Uncommitted.",
+                    t!("New files git doesn\u{2019}t track yet are under Uncommitted."),
                     false,
                     p,
                 ))
@@ -214,7 +215,7 @@ impl ChangesPanel {
                         .py(z(10.))
                         .text_size(z(12.))
                         .text_color(p.fa)
-                        .child("Binary file"),
+                        .child(t!("Binary file")),
                 )
                 .into_any_element(),
             // Under a unified body that runs past the card, its sideways scrollbar.
@@ -252,8 +253,8 @@ impl ChangesPanel {
             }
             RowKind::PlainHead(kind) => {
                 let (title, n) = match kind {
-                    Plain::NotShown => ("Not shown", self.not_shown.len()),
-                    Plain::Untracked => ("Untracked", self.untracked.len()),
+                    Plain::NotShown => (t!("Not shown"), self.not_shown.len()),
+                    Plain::Untracked => (t!("Untracked"), self.untracked.len()),
                 };
                 card(row, p)
                     .child(
@@ -494,10 +495,10 @@ impl ChangesPanel {
             None => path.clone(),
         };
         let (letter, what) = match f.file.status {
-            DiffStatus::Modified => ("M", "changed"),
-            DiffStatus::Added => ("A", "added"),
-            DiffStatus::Deleted => ("D", "deleted"),
-            DiffStatus::Renamed => ("R", "renamed"),
+            DiffStatus::Modified => ("M", t!("changed")),
+            DiffStatus::Added => ("A", t!("added")),
+            DiffStatus::Deleted => ("D", t!("deleted")),
+            DiffStatus::Renamed => ("R", t!("renamed")),
         };
         let (added, removed) = (f.file.added, f.file.removed);
         let comments = self.comments_in(src, i, open);
@@ -505,6 +506,7 @@ impl ChangesPanel {
         let tools: Vec<AnyElement> = self
             .open_file_button(src, i, &group, p, cx)
             .into_iter()
+            .chain(self.open_diff_button(src, i, &group, p, cx))
             .chain(
                 change
                     .clone()
@@ -550,14 +552,15 @@ impl ChangesPanel {
             .tooltip(move |window, cx| crate::tooltip::tip(title.clone()).build(window, cx))
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_file(src, i, cx)));
         let on = !self.left_out.contains(&path);
+        // In a tab nothing is committed: no boxes there.
         file_row(&group, p)
-            .when_some(change, |d, c| {
+            .when_some(change.filter(|_| !self.own_tab), |d, c| {
                 let path = c.path.clone();
                 d.child(
                     div().ml(z(8.)).mr(z(2.)).child(
                         ui::checkbox(
                             SharedString::from(format!("df-inc-{i}")),
-                            format!("Include {} in the commit", c.path),
+                            t!("Include {path} in the commit", path = c.path),
                             on,
                             p,
                         )
@@ -582,11 +585,11 @@ impl ChangesPanel {
     ) -> AnyElement {
         let path = c.path.clone();
         let (icon, tip) = if is_new(c) {
-            ("Trash", "Delete file")
+            ("Trash", t!("Delete file"))
         } else {
-            ("Rewind", "Discard changes")
+            ("Rewind", t!("Discard changes"))
         };
-        let label = format!("Discard changes in {}", c.path);
+        let label = t!("Discard changes in {path}", path = c.path);
         let fill2 = p.fill2;
         div()
             .id(SharedString::from(format!("df-x-{}-{i}", group)))
@@ -633,12 +636,12 @@ impl ChangesPanel {
             c.status.as_str()
         };
         file_row(&group, p)
-            .when(editable, |d| {
+            .when(editable && !self.own_tab, |d| {
                 d.child(
                     div().ml(z(8.)).mr(z(2.)).child(
                         ui::checkbox(
                             SharedString::from(format!("dl-inc-{kind:?}-{i}")),
-                            format!("Include {} in the commit", c.path),
+                            t!("Include {path} in the commit", path = c.path),
                             on,
                             p,
                         )
@@ -679,15 +682,15 @@ impl ChangesPanel {
         let c = &d.change;
         let text = match &d.error {
             Some(e) => e.clone(),
-            None if is_new(c) => format!(
-                "Delete {}? It is in no commit, so it cannot be brought back.",
-                c.path
+            None if is_new(c) => t!(
+                "Delete {path}? It is in no commit, so it cannot be brought back.",
+                path = c.path
             ),
-            None => format!(
-                "Discard the changes in {}{}? This cannot be undone.",
-                c.path,
-                if self.prefs.ignore_ws {
-                    ", hidden whitespace changes too"
+            None => t!(
+                "Discard the changes in {path}{ignore_ws}? This cannot be undone.",
+                path = c.path,
+                ignore_ws = if self.prefs.ignore_ws {
+                    t!(", hidden whitespace changes too")
                 } else {
                     ""
                 }
@@ -695,16 +698,16 @@ impl ChangesPanel {
         };
         let err = d.error.is_some();
         let keep = if err {
-            "Close"
+            t!("Close")
         } else if is_new(c) {
-            "Keep file"
+            t!("Keep file")
         } else {
-            "Keep changes"
+            t!("Keep changes")
         };
         let go = if is_new(c) {
-            "Delete file"
+            t!("Delete file")
         } else {
-            "Discard changes"
+            t!("Discard changes")
         };
         let busy = d.busy;
         div()

@@ -5,6 +5,7 @@
 //! folder: a chat, its account or its CLI may change, the comments stay.
 
 use std::collections::HashMap;
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::Sizable as _;
@@ -94,6 +95,10 @@ impl Comments {
         c
     }
 
+    pub fn take_keys(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.focus, cx);
+    }
+
     /// The panel shows `cwd` now: its comments, unless they are open already.
     pub fn open(&mut self, cwd: &std::path::Path, cx: &App) {
         let folder = cwd.to_string_lossy().into_owned();
@@ -127,7 +132,7 @@ impl Comments {
     fn save(&mut self) {
         let r = save(&current_user_data_dir(), &self.folder, &home(), &self.list);
         self.unsaved = r.is_err();
-        self.error = r.err().map(|e| format!("Comments not saved: {e}"));
+        self.error = r.err().map(|e| t!("Comments not saved: {e}", e = e));
     }
 
     /// Everything to look up in the files: the list and a new comment being written.
@@ -454,7 +459,7 @@ impl ChangesPanel {
                         .child(
                             div()
                                 .id(SharedString::from(format!("{id}-add")))
-                                .a11y_button(format!("Comment on {}", lines_label(n, n)))
+                                .a11y_button(t!("Comment on {n}", n = lines_label(n, n)))
                                 .absolute()
                                 .left(z(1.))
                                 .top(z(1.))
@@ -553,7 +558,7 @@ impl ChangesPanel {
         let text = comment.text.clone();
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder("What should change here?")
+                .placeholder(t!("What should change here?"))
                 .auto_grow(2, 10)
                 .default_value(text)
         });
@@ -746,7 +751,9 @@ impl ChangesPanel {
             div()
                 .id("dp-lines")
                 .role(Role::Group)
-                .aria_label("Changed lines. Arrow keys choose lines, Enter comments on them")
+                .aria_label(t!(
+                    "Changed lines. Arrow keys choose lines, Enter comments on them"
+                ))
                 .track_focus(&self.comments.focus)
                 .focus_visible(move |s| s.shadow(crate::a11y::ring_shadow(ring)))
                 .flex_1()
@@ -881,7 +888,7 @@ impl ChangesPanel {
                 let (id, hover) = (id.clone(), p.fill);
                 div()
                     .id(SharedString::from(format!("dc-to-{id}")))
-                    .a11y_button(format!("Send to {title}"))
+                    .a11y_button(t!("Send to {title}", title = title))
                     .tab_ring(ring)
                     .flex_none()
                     .h(z(30.))
@@ -910,10 +917,10 @@ impl ChangesPanel {
                                 .px(z(8.))
                                 .text_size(z(13.))
                                 .text_color(p.mu)
-                                .child("Which chat on this folder?"),
+                                .child(t!("Which chat on this folder?")),
                         )
                         .child(
-                            ui::btn("dc-to-none", "Cancel", Btn::Ghost, true, p)
+                            ui::btn("dc-to-none", t!("Cancel"), Btn::Ghost, true, p)
                                 .tab_ring(ring)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.comments.choose = None;
@@ -925,7 +932,7 @@ impl ChangesPanel {
                     div()
                         .id("dc-to")
                         .role(Role::Group)
-                        .aria_label("Chats on this folder")
+                        .aria_label(t!("Chats on this folder"))
                         .max_h(z(180.))
                         .overflow_y_scroll()
                         .flex()
@@ -936,8 +943,8 @@ impl ChangesPanel {
         }
         let can = open > 0 && !c.busy;
         let label = match open {
-            1 => "Send 1 comment to chat".to_string(),
-            n => format!("Send {n} comments to chat"),
+            1 => t!("Send 1 comment to chat").to_string(),
+            n => t!("Send {n} comments to chat", n = n),
         };
         Some(
             bar.child(
@@ -958,7 +965,7 @@ impl ChangesPanel {
                     })
                     .child(div().flex_1())
                     .when(done > 0, |d| {
-                        let label = format!("Clear {done} sent or resolved");
+                        let label = t!("Clear {done} sent or resolved", done = done);
                         d.child(
                             ui::btn("dc-clear", label, Btn::Ghost, true, p)
                                 .tab_ring(ring)
@@ -985,7 +992,7 @@ impl ChangesPanel {
                 .flex()
                 .items_center()
                 .text_size(z(13.))
-                .child(div().flex_1().child("Comments not in this diff"))
+                .child(div().flex_1().child(t!("Comments not in this diff")))
                 .child(n.to_string())
                 .into_any_element(),
             RowKind::Comment(i) => match self.comments.list.get(i) {
@@ -1016,8 +1023,8 @@ impl ChangesPanel {
         } else {
             let of = match &c.at {
                 At::Work => String::new(),
-                At::Head | At::Before => ", removed".into(),
-                At::Commit { sha, .. } => format!(", commit {}", sha.get(..7).unwrap_or(sha)),
+                At::Head | At::Before => t!(", removed").into(),
+                At::Commit { sha, .. } => t!(", commit {sha}", sha = sha.get(..7).unwrap_or(sha)),
             };
             format!("{path}, {lines}{of}")
         };
@@ -1045,7 +1052,7 @@ impl ChangesPanel {
         div()
             .id(SharedString::from(format!("dc-{}", c.id)))
             .role(Role::Comment)
-            .aria_label(format!("Comment on {place}"))
+            .aria_label(t!("Comment on {place}", place = place))
             .w_full()
             .px(z(12.))
             .py(z(6.))
@@ -1063,12 +1070,18 @@ impl ChangesPanel {
                     .text_size(z(12.))
                     .text_color(p.fa)
                     .child(div().min_w(px(0.)).truncate().child(place))
-                    .when(outdated, |d| d.child(tag("Outdated", p.warn)))
-                    .when(c.state == State::Sent, |d| d.child(tag("In chat", p.mu)))
-                    .when(resolved, |d| d.child(tag("Resolved", p.ok)))
+                    .when(outdated, |d| d.child(tag(t!("Outdated"), p.warn)))
+                    .when(c.state == State::Sent, |d| {
+                        d.child(tag(t!("In chat"), p.mu))
+                    })
+                    .when(resolved, |d| d.child(tag(t!("Resolved"), p.ok)))
                     .child(div().flex_1())
                     .when(c.state != State::Open, |d| {
-                        let label = if resolved { "Reopen" } else { "Send again" };
+                        let label = if resolved {
+                            t!("Reopen")
+                        } else {
+                            t!("Send again")
+                        };
                         d.child(
                             button("again", "Restart", label).on_click(set(Some(State::Open), cx)),
                         )
@@ -1076,16 +1089,16 @@ impl ChangesPanel {
                     .when(!resolved, |d| {
                         let id = c.id.clone();
                         d.child(
-                            button("edit", "Pencil", "Edit comment").on_click(cx.listener(
+                            button("edit", "Pencil", t!("Edit comment")).on_click(cx.listener(
                                 move |this, _, window, cx| this.edit_comment(&id, window, cx),
                             )),
                         )
                         .child(
-                            button("done", "Check", "Mark resolved")
+                            button("done", "Check", t!("Mark resolved"))
                                 .on_click(set(Some(State::Resolved), cx)),
                         )
                     })
-                    .child(button("del", "Trash", "Delete comment").on_click(set(None, cx))),
+                    .child(button("del", "Trash", t!("Delete comment")).on_click(set(None, cx))),
             )
             // Away from its lines, the comment shows what they were.
             .when(!shown && !resolved, |d| {
@@ -1126,9 +1139,13 @@ impl ChangesPanel {
         let can = !text.is_empty();
         let ring = p.tx.opacity(0.5);
         let was = d.comment.text.clone();
-        let save = if d.edit { "Save" } else { "Comment" };
+        let save = if d.edit { t!("Save") } else { t!("Comment") };
         let (path, start, end) = place_of(&d.comment, self.comments.tracks.get(&d.comment.id));
-        let name = format!("Comment on {path}, {}", lines_label(start, end));
+        let name = t!(
+            "Comment on {path}, {end}",
+            path = path,
+            end = lines_label(start, end)
+        );
         div()
             .id("dc-box")
             .w_full()
@@ -1162,7 +1179,7 @@ impl ChangesPanel {
                     .justify_end()
                     .gap(z(6.))
                     .child(
-                        ui::btn("dc-cancel", "Cancel", Btn::Ghost, true, p)
+                        ui::btn("dc-cancel", t!("Cancel"), Btn::Ghost, true, p)
                             .tab_ring(ring)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.end_comment(false, window, cx)

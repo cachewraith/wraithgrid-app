@@ -6,6 +6,7 @@
 
 use std::path::Path;
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -79,23 +80,23 @@ pub(super) fn read_pr(cwd: &Path) -> Result<PrLookup, String> {
 }
 
 fn read_work(cwd: &Path, pr: &PrView) -> Result<PrWork, String> {
-    let repo = pr.repo().ok_or("gh gave no page for it.")?;
+    let repo = pr.repo().ok_or(t!("gh gave no page for it."))?;
     pr_work(&gh(), cwd, repo, pr.number)
 }
 
 fn method_label(m: MergeMethod) -> &'static str {
     match m {
-        MergeMethod::Merge => "Merge commit",
-        MergeMethod::Squash => "Squash",
-        MergeMethod::Rebase => "Rebase",
+        MergeMethod::Merge => t!("Merge commit"),
+        MergeMethod::Squash => t!("Squash"),
+        MergeMethod::Rebase => t!("Rebase"),
     }
 }
 
 fn confirm_label(m: MergeMethod) -> &'static str {
     match m {
-        MergeMethod::Merge => "Merge",
-        MergeMethod::Squash => "Squash and merge",
-        MergeMethod::Rebase => "Rebase and merge",
+        MergeMethod::Merge => t!("Merge"),
+        MergeMethod::Squash => t!("Squash and merge"),
+        MergeMethod::Rebase => t!("Rebase and merge"),
     }
 }
 
@@ -254,15 +255,15 @@ impl ChangesPanel {
         };
         let mut out = vec![];
         if f.open && f.draft && f.can_ready {
-            let words = ("Mark ready for review", "Marking\u{2026}");
+            let words = (t!("Mark ready for review"), t!("Marking\u{2026}"));
             out.push(self.step_button("gr-ready", PrStep::Ready, words, p, cx));
         }
         if f.open && f.can_close {
-            let words = ("Close", "Closing\u{2026}");
+            let words = (t!("Close"), t!("Closing\u{2026}"));
             out.push(self.step_button("gr-close", PrStep::Close, words, p, cx));
         }
         if !f.open && f.can_reopen {
-            let words = ("Reopen", "Reopening\u{2026}");
+            let words = (t!("Reopen"), t!("Reopening\u{2026}"));
             out.push(self.step_button("gr-reopen", PrStep::Reopen, words, p, cx));
         }
         out.into_iter().map(IntoElement::into_any_element).collect()
@@ -274,11 +275,15 @@ impl ChangesPanel {
         let error = m.error.clone().map(|e| ui::hint(e, true, p));
         let w = match m.work.as_ref().and_then(|l| l.value.as_ref()) {
             None => {
-                let wait = ui::hint("Asking GitHub about threads and merging\u{2026}", false, p);
+                let wait = ui::hint(
+                    t!("Asking GitHub about threads and merging\u{2026}"),
+                    false,
+                    p,
+                );
                 return Some(wait);
             }
             Some(Err(e)) => {
-                let why = format!("Its threads and merge state could not be read: {e}");
+                let why = t!("Its threads and merge state could not be read: {e}", e = e);
                 return Some(ui::hint(why, false, p));
             }
             Some(Ok(w)) => w,
@@ -289,7 +294,7 @@ impl ChangesPanel {
         }
         let unresolved = w.threads.iter().filter(|t| !t.resolved).count();
         let block = merge_block(f, unresolved);
-        let mut out = section("Merge", 0, p).gap(z(6.));
+        let mut out = section(t!("Merge"), 0, p).gap(z(6.));
         if let Some(on) = f.auto {
             out = out.child(
                 div()
@@ -298,16 +303,16 @@ impl ChangesPanel {
                     .items_center()
                     .gap(z(6.))
                     .child(ui::hint(
-                        format!(
-                            "Merges by itself with {} when what {} requires has passed.",
-                            on.words(),
-                            f.base
+                        t!(
+                            "Merges by itself with {words} when what {base} requires has passed.",
+                            words = on.words(),
+                            base = f.base
                         ),
                         false,
                         p,
                     ))
                     .when(f.can_stop_auto, |d| {
-                        let words = ("Turn off", "Turning off\u{2026}");
+                        let words = (t!("Turn off"), t!("Turning off\u{2026}"));
                         d.child(self.step_button(
                             "gr-auto-off",
                             PrStep::StopMergeLater,
@@ -319,9 +324,9 @@ impl ChangesPanel {
             );
         }
         if let Some(why) = &block {
-            out = out.child(ui::hint(format!("Merge is off. {why}"), false, p));
+            out = out.child(ui::hint(t!("Merge is off. {why}", why = why), false, p));
         } else if f.status == "UNSTABLE" {
-            let open = "Some checks haven\u{2019}t passed. None of them is required.";
+            let open = t!("Some checks haven\u{2019}t passed. None of them is required.");
             out = out.child(ui::hint(open, false, p));
         }
         let asking = m.asking.as_ref().filter(|s| still_asks(s, f)).cloned();
@@ -350,12 +355,12 @@ impl ChangesPanel {
             ui::chip(
                 "gr-methods",
                 method_label(method),
-                "How to merge",
+                t!("How to merge"),
                 p,
                 move |at, keys, _, cx| {
                     let (all, me) = (all.clone(), this.clone());
                     let choice = crate::shell::Choice {
-                        label: "How to merge",
+                        label: t!("How to merge"),
                         items: all
                             .iter()
                             .map(|m| (method_label(*m).to_string(), None, *m == method))
@@ -372,8 +377,8 @@ impl ChangesPanel {
             )
         });
         let label = match &m.busy {
-            Some(PrStep::Merge(_)) => "Merging\u{2026}",
-            _ => "Merge",
+            Some(PrStep::Merge(_)) => t!("Merging\u{2026}"),
+            _ => t!("Merge"),
         };
         let row = div()
             .flex()
@@ -391,8 +396,8 @@ impl ChangesPanel {
             ))
             .children(later.then(|| {
                 let label = match &m.busy {
-                    Some(PrStep::MergeLater(_)) => "Turning on\u{2026}",
-                    _ => "Merge when checks pass",
+                    Some(PrStep::MergeLater(_)) => t!("Turning on\u{2026}"),
+                    _ => t!("Merge when checks pass"),
                 };
                 let step = PrStep::MergeLater(ask);
                 self.ask_button("gr-merge-later", label, (Btn::Plain, idle), step, p, cx)
@@ -422,7 +427,7 @@ impl ChangesPanel {
     /// The question, naming the branches and the method, with Cancel first.
     fn merge_ask(&self, step: PrStep, p: &Pal, cx: &mut Context<Self>) -> Stateful<Div> {
         let (text, label) = match &step {
-            PrStep::MergeLater(a) => (merge_question(a, true), "Merge when checks pass"),
+            PrStep::MergeLater(a) => (merge_question(a, true), t!("Merge when checks pass")),
             PrStep::Merge(a) => (merge_question(a, false), confirm_label(a.method)),
             _ => (String::new(), ""),
         };
@@ -439,7 +444,7 @@ impl ChangesPanel {
                     .items_center()
                     .gap(z(6.))
                     .child(
-                        ui::btn("gr-merge-no", "Cancel", Btn::Ghost, true, p).on_click(
+                        ui::btn("gr-merge-no", t!("Cancel"), Btn::Ghost, true, p).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.review.merge.asking = None;
                                 cx.notify();

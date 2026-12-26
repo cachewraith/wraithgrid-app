@@ -4,6 +4,7 @@
 
 use serde_json::{json, Value};
 use wraithgrid_core::task_link::{TaskScope, TaskSource};
+use wraithgrid_i18n::t;
 use wraithgrid_secrets::Secret;
 
 use crate::http::{common, Fail, Http, Request, Response};
@@ -65,7 +66,7 @@ fn answer(r: &Response) -> Result<Value, Fail> {
                 Fail::Said(match (shown.is_empty(), message.is_empty()) {
                     (false, _) => shown,
                     (_, false) => message,
-                    _ => "the request failed.".into(),
+                    _ => t!("the request failed.").into(),
                 })
             }
         });
@@ -229,7 +230,7 @@ impl Tracker for Linear {
         let v = self.ask(UPDATE, json!({ "id": checked_key(key)?, "state": to.id }))?;
         match v["issueUpdate"]["success"].as_bool() {
             Some(true) => Ok(()),
-            _ => Err(Fail::Said("the status wasn\u{2019}t changed.".into())),
+            _ => Err(Fail::Said(t!("the status wasn’t changed.").into())),
         }
     }
 }

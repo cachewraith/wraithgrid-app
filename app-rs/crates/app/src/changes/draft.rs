@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use wraithgrid_i18n::t;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -132,7 +133,7 @@ fn write(
     let prompt = draft_prompt(kind, &input, &job.style);
     let answer = one_off::ask(&job.cli, job.launch, job.model, &prompt, stop)?;
     let text = read_draft(kind, &answer.text)
-        .ok_or_else(|| OneOffError::Failed("The agent gave no answer.".into()))?;
+        .ok_or_else(|| OneOffError::Failed(t!("The agent gave no answer.").into()))?;
     Ok(Drafted {
         text,
         note: input.note(),
@@ -230,7 +231,7 @@ impl ChangesPanel {
         cx.spawn(async move |this, cx| {
             let r = rx
                 .await
-                .unwrap_or_else(|_| Err(OneOffError::Failed("The draft failed.".into())));
+                .unwrap_or_else(|_| Err(OneOffError::Failed(t!("The draft failed.").into())));
             let _ = handle.update(cx, |_, window, cx| {
                 let _ = this.update(cx, |this, cx| {
                     if let Ok(Drafted { usage: Some(u), .. }) = &r {
@@ -331,7 +332,7 @@ impl ChangesPanel {
         ui::icon_btn(
             "dp-draft-write",
             "Sparkle",
-            "Write the message with an agent. Nothing is committed.",
+            t!("Write the message with an agent. Nothing is committed."),
             can,
             p,
         )
@@ -361,93 +362,94 @@ impl ChangesPanel {
         };
         let row = div().flex().flex_wrap().items_center().gap(z(6.));
         let words = |text: SharedString| div().flex_1().min_w(px(0.)).text_size(z(13.)).child(text);
-        let row: AnyElement =
-            if let Some(run) = d.run.as_ref().filter(|r| r.kind == kind) {
-                row.child(
-                    div()
-                        .id(id("working"))
-                        .role(Role::Status)
-                        .flex_1()
-                        .min_w(px(0.))
-                        .truncate()
-                        .child(crate::motion::shimmer(
-                            div().text_size(z(13.)),
-                            id("shimmer"),
-                            format!("{} is writing\u{2026}", run.who),
-                            p.fa,
-                            p.tx,
-                        )),
+        let row: AnyElement = if let Some(run) = d.run.as_ref().filter(|r| r.kind == kind) {
+            row.child(
+                div()
+                    .id(id("working"))
+                    .role(Role::Status)
+                    .flex_1()
+                    .min_w(px(0.))
+                    .truncate()
+                    .child(crate::motion::shimmer(
+                        div().text_size(z(13.)),
+                        id("shimmer"),
+                        t!("{who} is writing\u{2026}", who = run.who),
+                        p.fa,
+                        p.tx,
+                    )),
+            )
+            .child(
+                ui::btn(id("stop"), t!("Stop"), Btn::Plain, true, p).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.foot.drafts.stop(kind);
+                        cx.notify();
+                    },
+                )),
+            )
+            .into_any_element()
+        } else if let Some(ask) = d.ask.as_ref().filter(|a| a.kind == kind) {
+            let text = if ask.draft.is_some() {
+                t!("The draft is ready. Replace what you typed?")
+            } else {
+                t!("Replace what you typed with a draft?")
+            };
+            row.id(id("ask"))
+                .role(Role::Alert)
+                .child(words(text.into()))
+                .child(
+                    ui::btn(id("keep"), t!("Keep mine"), Btn::Ghost, true, p).on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.foot.drafts.ask = None;
+                            cx.notify();
+                        }),
+                    ),
                 )
                 .child(
-                    ui::btn(id("stop"), "Stop", Btn::Plain, true, p).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.foot.drafts.stop(kind);
-                            cx.notify();
-                        },
-                    )),
-                )
-                .into_any_element()
-            } else if let Some(ask) = d.ask.as_ref().filter(|a| a.kind == kind) {
-                let text = if ask.draft.is_some() {
-                    "The draft is ready. Replace what you typed?"
-                } else {
-                    "Replace what you typed with a draft?"
-                };
-                row.id(id("ask"))
-                    .role(Role::Alert)
-                    .child(words(text.into()))
-                    .child(
-                        ui::btn(id("keep"), "Keep mine", Btn::Ghost, true, p).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.foot.drafts.ask = None;
-                                cx.notify();
-                            }),
-                        ),
-                    )
-                    .child(
-                        ui::btn(id("replace"), "Replace", Btn::Pri, true, p).on_click(cx.listener(
-                            move |this, _, window, cx| this.replace_typed(kind, window, cx),
-                        )),
-                    )
-                    .into_any_element()
-            } else {
-                let field = match kind {
-                    DraftKind::Commit => &d.commit,
-                    DraftKind::Pr => &d.pr,
-                };
-                let (label, tip) = match kind {
-                    DraftKind::Commit => (
-                        "Write message",
-                        "An agent drafts it from the files to commit. Nothing is committed.",
-                    ),
-                    DraftKind::Pr => (
-                        "Write with agent",
-                        "An agent drafts both from the branch\u{2019}s commits. Nothing is opened.",
-                    ),
-                };
-                let can = can && d.run.is_none() && self.foot.busy.is_none();
-                let step = |part: &str, label: &'static str, redo: bool, cx: &mut Context<Self>| {
-                    ui::btn(id(part), label, Btn::Ghost, true, p).on_click(cx.listener(
-                        move |this, _, window, cx| this.step_draft(kind, redo, window, cx),
-                    ))
-                };
-                row.child(
-                    ui::btn(id("write"), label, Btn::Ghost, can, p)
-                        .tooltip(move |window, cx| crate::tooltip::tip(tip).build(window, cx))
-                        .when(can, |b| {
-                            b.on_click(cx.listener(move |this, _, window, cx| {
-                                this.start_draft(kind, false, window, cx)
-                            }))
+                    ui::btn(id("replace"), t!("Replace"), Btn::Pri, true, p).on_click(
+                        cx.listener(move |this, _, window, cx| {
+                            this.replace_typed(kind, window, cx)
                         }),
+                    ),
                 )
-                .when(field.can_undo(), |r| {
-                    r.child(step("undo", "Undo", false, cx))
-                })
-                .when(field.can_redo(), |r| {
-                    r.child(step("redo", "Redo", true, cx))
-                })
                 .into_any_element()
+        } else {
+            let field = match kind {
+                DraftKind::Commit => &d.commit,
+                DraftKind::Pr => &d.pr,
             };
+            let (label, tip) = match kind {
+                DraftKind::Commit => (
+                    t!("Write message"),
+                    t!("An agent drafts it from the files to commit. Nothing is committed."),
+                ),
+                DraftKind::Pr => (
+                    t!("Write with agent"),
+                    t!("An agent drafts both from the branch\u{2019}s commits. Nothing is opened."),
+                ),
+            };
+            let can = can && d.run.is_none() && self.foot.busy.is_none();
+            let step = |part: &str, label: &'static str, redo: bool, cx: &mut Context<Self>| {
+                ui::btn(id(part), label, Btn::Ghost, true, p).on_click(
+                    cx.listener(move |this, _, window, cx| this.step_draft(kind, redo, window, cx)),
+                )
+            };
+            row.child(
+                ui::btn(id("write"), label, Btn::Ghost, can, p)
+                    .tooltip(move |window, cx| crate::tooltip::tip(tip).build(window, cx))
+                    .when(can, |b| {
+                        b.on_click(cx.listener(move |this, _, window, cx| {
+                            this.start_draft(kind, false, window, cx)
+                        }))
+                    }),
+            )
+            .when(field.can_undo(), |r| {
+                r.child(step("undo", t!("Undo"), false, cx))
+            })
+            .when(field.can_redo(), |r| {
+                r.child(step("redo", t!("Redo"), true, cx))
+            })
+            .into_any_element()
+        };
         div()
             .flex()
             .flex_col()

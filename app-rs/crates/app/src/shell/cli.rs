@@ -11,6 +11,7 @@ use wraithgrid_core::chats::{find, shown_id, ChatRow, Refusal, CHAT_ACTION};
 use wraithgrid_core::config::{Config, Pane, Workspace};
 use wraithgrid_core::paths::{home_dir, resolve_user_path};
 use wraithgrid_core::types::PaneView;
+use wraithgrid_i18n::t;
 
 use super::first::same_folder;
 use super::Shell;
@@ -142,7 +143,10 @@ fn account_for(c: &Config, ws: &Workspace, named: Option<&str>) -> Result<String
         .chain(c.accounts.iter().map(|a| &a.id))
         .find(|id| usable(id))
         .cloned()
-        .ok_or((Refusal::Failed, "Add an account to chat with first.".into()))
+        .ok_or((
+            Refusal::Failed,
+            t!("Add an account to chat with first.").into(),
+        ))
 }
 
 impl Shell {
@@ -211,7 +215,7 @@ impl Shell {
                     }
                 }
             }
-            _ => return Err((Refusal::Failed, "Invalid command".into())),
+            _ => return Err((Refusal::Failed, t!("Invalid command").into())),
         };
         Ok(Answer::Now(reply))
     }
@@ -259,7 +263,7 @@ impl Shell {
             .or_else(|| text(action, "here").map(String::from))
             .ok_or_else(|| fail("That project has no folder."))?;
         if !resolve_user_path(&folder, &home_dir()).is_dir() {
-            return Err(fail(&format!("Folder not found: {folder}")));
+            return Err(fail(&t!("Folder not found: {folder}", folder = folder)));
         }
         let ws = ws.id.clone();
         let (focused, zoomed) = (self.focused.clone(), self.zoomed.clone());
@@ -273,7 +277,7 @@ impl Shell {
         if !words.trim().is_empty() {
             let view = self
                 .web_chat_view(&id, window, cx)
-                .ok_or_else(|| fail("The chat could not be opened."))?;
+                .ok_or_else(|| fail(t!("The chat could not be opened.")))?;
             view.update(cx, |v, cx| v.cli_send(words, cx))
                 .map_err(|e| {
                     let e = format!("Chat {id} is open, but its message was not sent: {e}");

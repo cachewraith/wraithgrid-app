@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use wraithgrid_i18n::t;
 
 use serde::{Deserialize, Serialize};
 use wraithgrid_core::config::{ScheduleRun, ScheduleWhen, ScheduledJob};
@@ -318,7 +319,7 @@ impl Engine {
                 *server = Some(s);
                 String::new()
             }
-            Err(e) => format!("Can't listen on port {port}: {e}"),
+            Err(e) => t!("Can't listen on port {port}: {e}", port = port, e = e),
         };
         let mut now = lock(&self.now);
         if !error.is_empty() && now.hook_error != error {
@@ -393,7 +394,9 @@ impl Engine {
         } else if let Some(cwd) = cwd {
             wraithgrid_git::repo_of_folder(tools.git, cwd)?
         } else {
-            return Err("Set the repository: the project has no folder on this computer.".into());
+            return Err(
+                t!("Set the repository: the project has no folder on this computer.").into(),
+            );
         };
         let cwd = cwd.unwrap_or(tools.home);
         let mut seen = lock(&self.saved)
@@ -413,7 +416,7 @@ impl Engine {
             EventKind::CheckFailed => {
                 wraithgrid_git::poll_checks(gh, cwd, &repo, &t.branch, &since)
             }
-            EventKind::Webhook => return Err("Nothing to look at.".into()),
+            EventKind::Webhook => return Err(t!("Nothing to look at.").into()),
         }?;
         let Polled {
             events,
@@ -434,7 +437,7 @@ impl Engine {
                 note: None,
             });
         }
-        let mut note = cut.then(|| "More happened than can be caught up on.".to_string());
+        let mut note = cut.then(|| t!("More happened than can be caught up on.").to_string());
         let mut out = vec![];
         let mut all = true;
         // Issue and minute of the labels that count.
@@ -481,9 +484,11 @@ impl Engine {
                 out.push(Event::of(e, &repo, 0));
             } else {
                 let who = if who.is_empty() { "someone" } else { who };
-                note = Some(format!(
-                    "#{} left out: {who} has no write access to {repo}.",
-                    e.number
+                note = Some(t!(
+                    "#{number} left out: {who} has no write access to {repo}.",
+                    number = e.number,
+                    who = who,
+                    repo = repo
                 ));
             }
         }
@@ -572,7 +577,7 @@ impl Engine {
         let e = self.next(&here.job, now());
         let result = e.as_ref().map(|e| match &here.folder {
             Some(dir) => run(&t.pre_run, dir, &e.env(cfg!(windows))),
-            None => Err("the project has no folder on this computer to run it in".into()),
+            None => Err(t!("the project has no folder on this computer to run it in").into()),
         });
         lock(&self.now).checking.remove(id);
         let (e, result) = (e?, result?);
@@ -589,7 +594,7 @@ impl Engine {
         }
         self.save_or_log();
         let why = result.err()?;
-        let note: String = format!("check before the run: {why}")
+        let note: String = t!("check before the run: {why}", why = why)
             .chars()
             .take(200)
             .collect();
@@ -682,7 +687,7 @@ impl Engine {
             });
         }
         let port = match port {
-            0 => webhook::free_port().ok_or("No free port for the webhook.")?,
+            0 => webhook::free_port().ok_or(t!("No free port for the webhook."))?,
             p => p,
         };
         let secret = match secret.is_empty() {

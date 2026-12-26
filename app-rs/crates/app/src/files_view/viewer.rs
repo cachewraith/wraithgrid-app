@@ -9,6 +9,7 @@ use gpui_kit::*;
 use wraithgrid_files::doc::NotShown;
 use wraithgrid_files::link;
 use wraithgrid_files::place;
+use wraithgrid_i18n::t;
 
 use super::edit::page_of;
 use super::{ink, Doc, FilesEvent, FilesView, Kind, Shown, TextDoc};
@@ -18,15 +19,18 @@ impl Render for FilesView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         ink::sync(cx);
         let p = ui::pal(cx);
-        let wide = self.wide();
+        let solo = self.solo.is_some();
+        let wide = self.wide() && !solo;
         let has_doc = self.doc().is_some();
-        let tree = (wide || self.at_tree || !has_doc).then(|| self.tree_side(&p, window, cx));
-        let file = (has_doc && (wide || !self.at_tree)).then(|| self.file_side(&p, window, cx));
+        let tree =
+            (!solo && (wide || self.at_tree || !has_doc)).then(|| self.tree_side(&p, window, cx));
+        let file =
+            (has_doc && (wide || solo || !self.at_tree)).then(|| self.file_side(&p, window, cx));
         let width = self.width.clone();
         div()
             .id("files")
             .role(Role::Region)
-            .aria_label("Files")
+            .aria_label(t!("Files"))
             .track_focus(&self.within)
             .relative()
             .size_full()
@@ -68,7 +72,7 @@ fn line_number(typed: &str) -> Option<u32> {
 /// A size in words.
 fn count(n: u64) -> String {
     match n {
-        0..=1023 => format!("{n} bytes"),
+        0..=1023 => t!("{n} bytes", n = n),
         1024..=1_048_575 => format!("{:.1} KB", n as f64 / 1024.),
         _ => format!("{:.1} MB", n as f64 / 1_048_576.),
     }
@@ -92,7 +96,7 @@ impl FilesView {
     /// Go to line: a box where the line number stands.
     fn ask_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let input = cx.new(|cx| {
-            let s = InputState::new(window, cx).placeholder("Go to line");
+            let s = InputState::new(window, cx).placeholder(t!("Go to line"));
             s.focus(window, cx);
             s
         });
@@ -127,12 +131,12 @@ impl FilesView {
                 div()
                     .id(SharedString::from(format!("files-dot-{}", d.label)))
                     .role(Role::Status)
-                    .aria_label("Not saved")
+                    .aria_label(t!("Not saved"))
                     .flex_none()
                     .size(z(7.))
                     .rounded_full()
                     .bg(p.warn)
-                    .tooltip(|window, cx| crate::tooltip::tip("Not saved").build(window, cx))
+                    .tooltip(|window, cx| crate::tooltip::tip(t!("Not saved")).build(window, cx))
                     .into_any_element(),
             );
         }
@@ -141,7 +145,7 @@ impl FilesView {
                 .flex_none()
                 .text_size(z(12.))
                 .text_color(p.warn)
-                .child("deleted")
+                .child(t!("deleted"))
                 .into_any_element()
         })
     }
@@ -157,13 +161,21 @@ impl FilesView {
             .flex()
             .flex_col()
             .child(head)
+            .children(self.solo.as_ref().and(self.note.clone()).map(|n| {
+                div()
+                    .flex_none()
+                    .px(z(12.))
+                    .py(z(8.))
+                    .child(ui::hint(n, false, p))
+            }))
             .children(ask)
             .child(body)
             .children(foot)
     }
 
     fn file_head(&mut self, p: &Pal, cx: &mut Context<Self>) -> Div {
-        let wide = self.wide();
+        let solo = self.solo.is_some();
+        let wide = self.wide() || solo;
         let Some(d) = self.doc() else { return div() };
         let path = d.path.clone();
         let (label, rendered) = (d.label.clone(), d.rendered);
@@ -179,6 +191,7 @@ impl FilesView {
         let save = (d.dirty() || d.gone) && d.text().is_some() && !self.autosave;
         // Beside the tree, the other open files are a click on the arrows away.
         let many = wide && self.docs.len() > 1;
+        let own = path.clone();
         div()
             .flex_none()
             .h(z(36.))
@@ -190,13 +203,13 @@ impl FilesView {
             .border_color(p.hair)
             .when(!wide, |h| {
                 h.child(
-                    ui::icon_btn("files-back", "Back", "All files", true, p).on_click(cx.listener(
-                        |this, _, window, cx| {
+                    ui::icon_btn("files-back", "Back", t!("All files"), true, p).on_click(
+                        cx.listener(|this, _, window, cx| {
                             this.at_tree = true;
                             window.focus(&this.focus, cx);
                             cx.notify();
-                        },
-                    )),
+                        }),
+                    ),
                 )
             })
             .child(
@@ -218,45 +231,47 @@ impl FilesView {
             .children(dot)
             .when(save, |h| {
                 h.child(
-                    ui::btn("files-save", "Save", Btn::Plain, true, p)
+                    ui::btn("files-save", t!("Save"), Btn::Plain, true, p)
                         .h(z(24.))
                         .on_click(cx.listener(|this, _, _, cx| this.save_current(cx))),
                 )
             })
             .when(two, |h| {
                 h.child(
-                    [(true, "Preview"), (false, "Source")].into_iter().fold(
-                        ui::seg("files-two", p)
-                            .role(Role::Group)
-                            .aria_label("Show as"),
-                        |seg, (on, name)| {
-                            seg.child(
-                                ui::seg_btn(
-                                    SharedString::from(format!("files-as-{name}")),
-                                    name,
-                                    rendered == on,
-                                    8.,
-                                    12.,
-                                    p,
+                    [(true, t!("Preview")), (false, t!("Source"))]
+                        .into_iter()
+                        .fold(
+                            ui::seg("files-two", p)
+                                .role(Role::Group)
+                                .aria_label(t!("Show as")),
+                            |seg, (on, name)| {
+                                seg.child(
+                                    ui::seg_btn(
+                                        SharedString::from(format!("files-as-{name}")),
+                                        name,
+                                        rendered == on,
+                                        8.,
+                                        12.,
+                                        p,
+                                    )
+                                    .h(z(22.))
+                                    .role(Role::Button)
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            if let Some(d) = this.doc_mut() {
+                                                d.rendered = on;
+                                            }
+                                            cx.notify();
+                                        },
+                                    )),
                                 )
-                                .h(z(22.))
-                                .role(Role::Button)
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        if let Some(d) = this.doc_mut() {
-                                            d.rendered = on;
-                                        }
-                                        cx.notify();
-                                    },
-                                )),
-                            )
-                        },
-                    ),
+                            },
+                        ),
                 )
             })
             .when(many, |h| {
                 h.child(
-                    ui::icon_btn("files-next", "Skip", "Next open file", true, p).on_click(
+                    ui::icon_btn("files-next", "Skip", t!("Next open file"), true, p).on_click(
                         cx.listener(|this, _, _, cx| {
                             let at = this
                                 .docs
@@ -269,10 +284,20 @@ impl FilesView {
                     ),
                 )
             })
-            .child(
-                ui::icon_btn("files-close", "Close", "Close file", true, p)
-                    .on_click(cx.listener(move |this, _, _, cx| this.ask_close(&path, cx))),
-            )
+            // A tab has its own ✕.
+            .when(!solo, |h| {
+                h.child(
+                    ui::icon_btn("files-tab", "External", t!("Open in a tab"), true, p).on_click(
+                        cx.listener(move |_, _, _, cx| {
+                            cx.emit(FilesEvent::Tab(own.clone(), None));
+                        }),
+                    ),
+                )
+                .child(
+                    ui::icon_btn("files-close", "Close", t!("Close file"), true, p)
+                        .on_click(cx.listener(move |this, _, _, cx| this.ask_close(&path, cx))),
+                )
+            })
     }
 
     fn file_body(&mut self, p: &Pal, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -285,7 +310,7 @@ impl FilesView {
             return self.compare_body(f);
         }
         let shown = match &mut d.state {
-            None => return ui::empty("Loading\u{2026}", p).into_any_element(),
+            None => return ui::empty(t!("Loading\u{2026}"), p).into_any_element(),
             Some(Err(e)) => return ui::empty(e.clone(), p).into_any_element(),
             Some(Ok(s)) => s,
         };
@@ -302,7 +327,7 @@ impl FilesView {
             }
             Kind::Text(t) => code(t, &label),
             Kind::Image { image, size } => picture(image.clone(), Some(*size), &label),
-            Kind::Pdf => self.elsewhere("PDFs open in your PDF app.", true, p, cx),
+            Kind::Pdf => self.elsewhere(t!("PDFs open in your PDF app."), true, p, cx),
             Kind::Not(n) => {
                 let n = *n;
                 self.elsewhere(n.why(), n == NotShown::BigImage, p, cx)
@@ -332,7 +357,7 @@ impl FilesView {
                     .gap(z(8.))
                     .when(openable, |d| {
                         d.child(
-                            ui::btn("files-open-with", "Open", Btn::Plain, true, p).on_click(
+                            ui::btn("files-open-with", t!("Open"), Btn::Plain, true, p).on_click(
                                 cx.listener(|this, _, _, cx| {
                                     if let Some(d) = this.doc() {
                                         cx.open_with_system(&d.path);
@@ -342,13 +367,12 @@ impl FilesView {
                         )
                     })
                     .child(
-                        ui::btn("files-show-it", "Show in folder", Btn::Ghost, true, p).on_click(
-                            cx.listener(|this, _, _, cx| {
+                        ui::btn("files-show-it", t!("Show in folder"), Btn::Ghost, true, p)
+                            .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(d) = this.doc() {
                                     cx.reveal_path(&d.path);
                                 }
-                            }),
-                        ),
+                            })),
                     ),
             )
             .into_any_element()
@@ -365,7 +389,11 @@ impl FilesView {
             Kind::Text(t) => {
                 if !(d.rendered && (t.markdown || t.svg)) {
                     let at = t.editor.read(cx).cursor_position();
-                    place = Some(format!("Ln {}, Col {}", at.line + 1, at.character + 1));
+                    place = Some(t!(
+                        "Ln {line}, Col {character}",
+                        line = at.line + 1,
+                        character = at.character + 1
+                    ));
                 }
                 words.push(t.format.encoding.label().into());
                 words.push(t.format.eol_label().into());
@@ -378,7 +406,7 @@ impl FilesView {
             _ => words.push(count(s.len)),
         }
         if !d.inside {
-            words.push("Outside this folder".into());
+            words.push(t!("Outside this folder").into());
         }
         let tx = p.tx;
         let link = move |id: &'static str, label: String| {
@@ -422,7 +450,7 @@ impl FilesView {
                     None => f.children(place.map(|at| {
                         link("files-line", at)
                             .tooltip(|window, cx| {
-                                crate::tooltip::tip("Go to line").build(window, cx)
+                                crate::tooltip::tip(t!("Go to line")).build(window, cx)
                             })
                             .on_click(cx.listener(|this, _, window, cx| this.ask_line(window, cx)))
                     })),
@@ -432,7 +460,10 @@ impl FilesView {
                     f.child(div().flex_1()).child(
                         link(
                             "files-autosave",
-                            format!("Autosave {}", if auto { "on" } else { "off" }),
+                            t!(
+                                "Autosave {auto}",
+                                auto = if auto { t!("on") } else { t!("off") }
+                            ),
                         )
                         .on_click(
                             cx.listener(move |_, _, _, cx| cx.emit(FilesEvent::Autosave(!auto))),

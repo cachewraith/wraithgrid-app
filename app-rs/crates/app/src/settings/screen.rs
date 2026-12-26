@@ -78,12 +78,15 @@ pub(crate) fn head(
 ) -> Div {
     div()
         .flex()
+        // The buttons go under the words where there is no room beside them.
+        .flex_wrap()
         .items_start()
-        .gap(z(24.))
+        .gap_x(z(24.))
+        .gap_y(z(10.))
         .child(
             div()
                 .flex_1()
-                .min_w(px(0.))
+                .min_w(z(260.))
                 .flex()
                 .flex_col()
                 .child(

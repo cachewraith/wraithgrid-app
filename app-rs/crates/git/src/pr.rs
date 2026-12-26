@@ -8,6 +8,7 @@
 //! and the rest keep the compare page (`pull_request_link`).
 
 use std::path::Path;
+use wraithgrid_i18n::{t, tr};
 
 use serde::Serialize;
 
@@ -137,13 +138,13 @@ pub fn pr_body(subjects: &str) -> String {
 pub fn pr_text_problem(title: &str, body: &str) -> Option<&'static str> {
     let t = title.trim();
     if t.is_empty() {
-        return Some("Give the pull request a title.");
+        return Some(t!("Give the pull request a title."));
     }
     if t.chars().count() > PR_TITLE_MAX || body.chars().count() > PR_BODY_MAX {
-        return Some("The title or description is too long.");
+        return Some(t!("The title or description is too long."));
     }
     if t.chars().any(char::is_control) || body.contains('\0') {
-        return Some("The title can only be one line of text.");
+        return Some(t!("The title can only be one line of text."));
     }
     None
 }
@@ -180,7 +181,7 @@ pub fn parse_pr_url(out: &str) -> Option<String> {
 /// gh's error as one line: its last line says what failed (earlier ones are warnings).
 fn gh_error(e: &GitError) -> String {
     if e.spawn_failed() {
-        return "gh is not installed.".into();
+        return t!("gh is not installed.").into();
     }
     let text = if e.stderr.trim().is_empty() {
         &e.message
@@ -191,7 +192,7 @@ fn gh_error(e: &GitError) -> String {
         .lines()
         .map(str::trim)
         .rfind(|l| !l.is_empty())
-        .unwrap_or("gh failed");
+        .unwrap_or(t!("gh failed"));
     line.chars().take(300).collect()
 }
 
@@ -201,10 +202,10 @@ fn where_to(
     cwd: &Path,
 ) -> Result<Result<(String, String, bool), String>, GitError> {
     let Some(branch) = current_branch(run, cwd)? else {
-        return Ok(Err(DETACHED.into()));
+        return Ok(Err(tr(DETACHED).into()));
     };
     let Some(remote) = pick_remote(run, cwd)? else {
-        return Ok(Err("This repository has no remote.".into()));
+        return Ok(Err(t!("This repository has no remote.").into()));
     };
     let url = run.run(&["remote", "get-url", &remote], cwd, false)?;
     let github = remote_host(&url).as_deref() == Some("github.com");
@@ -292,12 +293,17 @@ pub fn create_pull_request(
             Err(e) => return Ok(Err(e)),
         };
         if !github {
-            return Ok(Err(
-                "Pull requests are made in the app for GitHub remotes only.".into(),
-            ));
+            return Ok(Err(t!(
+                "Pull requests are made in the app for GitHub remotes only."
+            )
+            .into()));
         }
         if !remote_branches(run, cwd, &remote, &branch).contains(&req.base) {
-            return Ok(Err(format!("{remote} has no branch {}.", req.base)));
+            return Ok(Err(t!(
+                "{remote} has no branch {base}.",
+                remote = remote,
+                base = req.base
+            )));
         }
         let unpushed = run.run(&UPSTREAM_ARGS, cwd, false).is_err()
             || ahead_behind(run, cwd).map_or(true, |(ahead, _)| ahead > 0);
@@ -314,7 +320,7 @@ pub fn create_pull_request(
                     url,
                     existed: false,
                 })
-                .ok_or_else(|| "gh made no pull request link.".into()),
+                .ok_or_else(|| t!("gh made no pull request link.").into()),
             // A second Create, or one made elsewhere: gh names the open one.
             Err(e) => match parse_pr_url(&e.stderr) {
                 Some(url) if e.stderr.contains("already exists") => {

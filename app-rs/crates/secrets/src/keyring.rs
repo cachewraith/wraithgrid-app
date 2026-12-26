@@ -10,6 +10,7 @@
 use crate::Keyring;
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 use crate::{KeyringError, Secret, SERVICE};
+use wraithgrid_i18n::t;
 
 /// This system's keyring; whether it runs shows on the first call.
 pub fn system() -> Option<Box<dyn Keyring>> {
@@ -28,7 +29,7 @@ fn read(bytes: &[u8]) -> Result<Secret, KeyringError> {
     std::str::from_utf8(bytes)
         .ok()
         .and_then(|s| Secret::parse(s).ok())
-        .ok_or_else(|| KeyringError::Refused("the saved token is damaged".into()))
+        .ok_or_else(|| KeyringError::Refused(t!("the saved token is damaged").into()))
 }
 
 /// The Secret Service (GNOME Keyring, KWallet, KeePassXC) over D-Bus.
@@ -47,7 +48,7 @@ mod linux {
     /// Any error once the keyring has answered.
     fn failed(e: Error) -> KeyringError {
         KeyringError::Refused(match e {
-            Error::Dismissed => "it is locked".into(),
+            Error::Dismissed => t!("it is locked").into(),
             e => e.to_string(),
         })
     }
@@ -67,7 +68,7 @@ mod linux {
     fn run<T>(job: impl Future<Output = Result<T, KeyringError>>) -> Result<T, KeyringError> {
         async_io::block_on(futures_lite::future::or(job, async {
             async_io::Timer::after(WAIT).await;
-            Err(KeyringError::Refused("it did not answer".into()))
+            Err(KeyringError::Refused(t!("it did not answer").into()))
         }))
     }
 

@@ -7,6 +7,7 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use wraithgrid_i18n::{t, tr};
 
 use super::logic::{
     fixed_rows, matches, setting_for, shortcut_group, when_label, SHORTCUT_GROUPS, SHORTCUT_ORDER,
@@ -41,12 +42,12 @@ impl SettingsView {
                         .as_ref()
                         .map(|c| binding_hint(c, MAC))
                         .unwrap_or_default();
-                    hit(&[shortcut_label(*id), group, &keys, when_label(e.when)])
+                    hit(&[shortcut_label(*id), tr(group), &keys, when_label(e.when)])
                 })
                 .collect();
             let fixed: Vec<_> = fixed
                 .iter()
-                .filter(|(label, g, keys)| g == group && hit(&[label, g, &keys.join(" ")]))
+                .filter(|(label, g, keys)| g == group && hit(&[label, tr(g), &keys.join(" ")]))
                 .collect();
             if ids.is_empty() && fixed.is_empty() {
                 continue;
@@ -66,7 +67,7 @@ impl SettingsView {
                     div()
                         .text_xs()
                         .text_color(theme.muted_foreground)
-                        .child("Press the new keys…")
+                        .child(t!("Press the new keys…"))
                         .into_any_element()
                 } else if let Some(c) = &entry.chord {
                     crate::shortcuts_sheet::key_caps(&binding_keys(c, MAC), cx).into_any_element()
@@ -74,19 +75,19 @@ impl SettingsView {
                     div()
                         .text_size(z(12.))
                         .text_color(fa)
-                        .child("None")
+                        .child(t!("None"))
                         .into_any_element()
                 };
                 let hint_text = entry
                     .chord
                     .as_ref()
                     .map(|c| binding_hint(c, MAC))
-                    .unwrap_or_else(|| "None".into());
+                    .unwrap_or_else(|| t!("None").into());
                 let chord = entry.chord.clone();
                 // `.km-row .ui-select`: the column's width, 28px, 12.5px.
                 let when_pick = self.select_sized(
                     format!("when-{id_s}"),
-                    format!("Where {label} works"),
+                    t!("Where {label} works", label = label),
                     WHENS.iter().map(|w| when_label(*w).to_string()).collect(),
                     WHENS.iter().position(|w| *w == entry.when),
                     true,
@@ -120,10 +121,7 @@ impl SettingsView {
                                     div()
                                         .id(SharedString::from(format!("keys-{id_s}")))
                                         .role(Role::Button)
-                                        .aria_label(format!(
-                                            "Change shortcut: {label} ({})",
-                                            if rec { "recording".to_string() } else { hint_text }
-                                        ))
+                                        .aria_label(t!("Change shortcut: {label} ({hint_text})", label = label, hint_text = if rec { t!("recording").to_string() } else { hint_text }))
                                         .min_h(z(28.))
                                         .px(z(4.))
                                         .flex()
@@ -135,7 +133,7 @@ impl SettingsView {
                                         .child(crate::motion::glow(None, fill, crate::tokens::r2()))
                                         .tooltip(|window, cx| {
                                             crate::tooltip::tip(
-                                                "Click, then press the new keys. Esc cancels, Backspace leaves it without a key.",
+                                                t!("Click, then press the new keys. Esc cancels, Backspace leaves it without a key."),
                                             )
                                             .build(window, cx)
                                         })
@@ -147,13 +145,13 @@ impl SettingsView {
                                             cx.notify();
                                         })),
                                 )
-                                .child(div().w(z(150.)).flex_none().child(when_pick))
+                                .child(div().w(z(172.)).flex_none().child(when_pick))
                                 .child(
-                                    div().w(z(64.)).flex().justify_end().when(changed, |d| {
+                                    div().w(z(76.)).flex().justify_end().when(changed, |d| {
                                         d.child(
                                             ghost_button(
                                                 SharedString::from(format!("key-reset-{id_s}")),
-                                                "Reset",
+                                                t!("Reset"),
                                                 cx,
                                             )
                                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -197,13 +195,13 @@ impl SettingsView {
                         )
                         .child(
                             div()
-                                .w(z(150.))
+                                .w(z(172.))
                                 .px(z(10.))
                                 .text_size(z(12.))
                                 .text_color(theme.muted_foreground)
-                                .child("Fixed"),
+                                .child(t!("Fixed")),
                         )
-                        .child(div().w(z(64.)))
+                        .child(div().w(z(76.)))
                         .into_any_element(),
                 );
             }
@@ -211,7 +209,7 @@ impl SettingsView {
                 div()
                     .id(SharedString::from(format!("km-{group}")))
                     .role(Role::Group)
-                    .aria_label(*group)
+                    .aria_label(tr(group))
                     .when(!groups.is_empty(), |d| d.mt(z(14.)))
                     .flex()
                     .flex_col()
@@ -221,7 +219,7 @@ impl SettingsView {
                             .text_size(z(12.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(fa)
-                            .child(*group),
+                            .child(tr(group)),
                     )
                     .children(rows)
                     .into_any_element(),
@@ -236,7 +234,7 @@ impl SettingsView {
             .child(
                 div()
                     .mb(z(6.))
-                    .child(crate::page::soft(Input::new(&self.key_search).aria_label("Search shortcuts"), cx)),
+                    .child(crate::page::soft(Input::new(&self.key_search).aria_label(t!("Search shortcuts")), cx)),
             )
             .when(groups.is_empty(), |d| {
                 d.child(
@@ -244,7 +242,7 @@ impl SettingsView {
                         .py(z(8.))
                         .text_xs()
                         .text_color(theme.muted_foreground)
-                        .child(format!("No command matches “{q}”.")),
+                        .child(t!("No command matches “{q}”.", q = q)),
                 )
             })
             .children(groups)
@@ -262,12 +260,10 @@ impl SettingsView {
                         div()
                             .text_xs()
                             .text_color(theme.muted_foreground)
-                            .child(format!(
-                                "{modname} with Shift or Alt works everywhere; a plain {modname} chord only away from terminals. Function keys work alone."
-                            )),
+                            .child(t!("{modname} with Shift or Alt works everywhere; a plain {modname} chord only away from terminals. Function keys work alone.", modname = modname)),
                     )
                     .child(
-                        ghost_button("keys-reset-all", "Reset all", cx)
+                        ghost_button("keys-reset-all", t!("Reset all"), cx)
                             .when(!changed, |d| d.opacity(0.45))
                             .when(changed, |d| {
                                 d.on_click(cx.listener(|this, _, _, cx| this.reset_all_keys(cx)))
@@ -357,7 +353,7 @@ impl SettingsView {
             .as_ref()
             .and_then(|c| binding_problem(c, id, d.when, &all, MAC));
         if let Some(p) = problem {
-            self.shortcut_error = Some((id, format!("{p} Change that one first.")));
+            self.shortcut_error = Some((id, t!("{p} Change that one first.", p = p)));
             return cx.notify();
         }
         self.shortcut_error = None;

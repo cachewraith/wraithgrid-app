@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
+use wraithgrid_i18n::{t, tn};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::select::{Select, SelectItem, SelectState};
@@ -28,6 +29,8 @@ use super::{ChangesPanel, GitAsk};
 pub enum Act {
     Commit,
     Push,
+    /// Commit, then push.
+    Both,
     Pull,
     Pr,
 }
@@ -36,14 +39,27 @@ pub enum Act {
 enum Done {
     Said(String),
     Open(String),
+    /// Committed, but the push after it failed.
+    NotPushed(String),
+}
+
+/// What an action that git had no words for says.
+fn done_text(what: Act) -> &'static str {
+    match what {
+        Act::Commit => t!("Committed."),
+        Act::Push => t!("Pushed."),
+        Act::Both => t!("Committed and pushed."),
+        Act::Pull => t!("Pulled."),
+        Act::Pr => t!("Done."),
+    }
 }
 
 /// Why the compare page opens instead of the form (`GH_NOTE`).
 fn gh_note(gh: GhState) -> Option<&'static str> {
     match gh {
-        GhState::Missing => Some("gh isn\u{2019}t installed, so this opens the compare page instead."),
+        GhState::Missing => Some(t!("gh isn\u{2019}t installed, so this opens the compare page instead.")),
         GhState::SignedOut => Some(
-            "gh isn\u{2019}t signed in (gh auth status failed), so this opens the compare page instead.",
+            t!("gh isn\u{2019}t signed in (gh auth status failed), so this opens the compare page instead."),
         ),
         _ => None,
     }
@@ -52,25 +68,23 @@ fn gh_note(gh: GhState) -> Option<&'static str> {
 /// The confirm's question (`CONFIRM`).
 fn confirm_text(what: Act, branch: &str, changed: usize) -> String {
     match what {
-        Act::Push => format!("Push {branch} to its remote?"),
-        Act::Pull if changed > 0 => format!(
-            "{changed} uncommitted {} in this folder. Pull {branch} anyway? git stops if they are in the way.",
-            if changed == 1 { "change" } else { "changes" }
-        ),
-        Act::Pull => format!("Pull {branch} from its remote?"),
-        _ => format!("Open a pull request page for {branch} in your browser?"),
+        Act::Push => t!("Push {branch} to its remote?", branch = branch),
+        Act::Both => t!("Commit, and push {branch} to its remote?", branch = branch),
+        Act::Pull if changed > 0 => tn!(changed, "{n} uncommitted change in this folder. Pull {branch} anyway? git stops if it is in the way.", "{n} uncommitted changes in this folder. Pull {branch} anyway? git stops if they are in the way.", branch = branch),
+        Act::Pull => t!("Pull {branch} from its remote?", branch = branch),
+        _ => t!("Open a pull request page for {branch} in your browser?", branch = branch),
     }
 }
 
 /// The commit button's words.
 fn commit_label(busy: bool, files: Option<usize>, changed: usize) -> String {
     if busy {
-        return "Committing\u{2026}".into();
+        return t!("Committing\u{2026}").into();
     }
     match files {
-        Some(n) => format!("Commit {n} {}", if n == 1 { "file" } else { "files" }),
-        None if changed > 0 => format!("Commit all ({changed})"),
-        None => "Commit all".into(),
+        Some(n) => tn!(n, "Commit {n} file", "Commit {n} files"),
+        None if changed > 0 => t!("Commit all ({changed})", changed = changed),
+        None => t!("Commit all").into(),
     }
 }
 
@@ -215,7 +229,7 @@ impl Footer {
     pub fn new(window: &mut Window, cx: &mut Context<ChangesPanel>) -> (Footer, Vec<Subscription>) {
         let message = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder("Commit message")
+                .placeholder(t!("Commit message"))
                 .auto_grow(2, 8)
         });
         // Ctrl+Enter commits, as the textarea's shortcut in React.
@@ -276,14 +290,15 @@ impl ChangesPanel {
         }
         let message = self.foot.message.read(cx).value().trim().to_string();
         let files = self.commit_list();
-        if what == Act::Commit
+        let commits = matches!(what, Act::Commit | Act::Both);
+        if commits
             && (message.is_empty()
                 || self.status.changed == 0
                 || files.as_ref().is_some_and(Vec::is_empty))
         {
             return;
         }
-        if what == Act::Commit {
+        if commits {
             self.foot.drafts.stop(DraftKind::Commit);
         }
         self.foot.asking = None;
@@ -294,11 +309,19 @@ impl ChangesPanel {
             let r = cx
                 .background_spawn(async move {
                     let git = GitCli::default();
+                    let commit = || match &files {
+                        None => commit_all(&git, &cwd, &message),
+                        Some(files) => commit_files(&git, &cwd, &message, files),
+                    };
                     match what {
-                        Act::Commit => match files {
-                            None => commit_all(&git, &cwd, &message),
-                            Some(files) => commit_files(&git, &cwd, &message, &files),
-                        },
+                        Act::Commit => commit(),
+                        Act::Both => {
+                            let said = commit()?;
+                            return Ok(match push_branch(&git, &cwd) {
+                                Ok(out) => Done::Said(format!("{}\n{}", said.trim(), out.trim())),
+                                Err(why) => Done::NotPushed(why),
+                            });
+                        }
                         Act::Push => push_branch(&git, &cwd),
                         Act::Pull => pull_branch(&git, &cwd),
                         // The remote's own compare page, opened in the browser.
@@ -313,19 +336,23 @@ impl ChangesPanel {
                 this.foot.result = Some(match r {
                     Ok(Done::Open(url)) => {
                         cx.open_url(&url);
-                        (true, "Opened in your browser".into())
+                        (true, t!("Opened in your browser").into())
                     }
-                    Ok(Done::Said(out)) => {
-                        if what == Act::Commit {
+                    Ok(done) => {
+                        if commits {
                             this.foot.placeholder_for = None;
                             this.foot.clear_message = true;
                             this.foot.drafts.committed();
                         }
+                        let (ok, out) = match done {
+                            Done::NotPushed(e) => (false, t!("Committed, not pushed: {e}", e = e)),
+                            Done::Said(out) | Done::Open(out) => (true, out),
+                        };
                         let out = out.trim();
                         (
-                            true,
+                            ok,
                             if out.is_empty() {
-                                format!("{what:?} done.")
+                                done_text(what).into()
                             } else {
                                 out.to_string()
                             },
@@ -383,12 +410,12 @@ impl ChangesPanel {
     fn open_pr_form(&mut self, draft: PrDraft, window: &mut Window, cx: &mut Context<Self>) {
         let title = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Title")
+                .placeholder(t!("Title"))
                 .default_value(draft.title.clone())
         });
         let body = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder("Description")
+                .placeholder(t!("Description"))
                 .auto_grow(4, 10)
                 .default_value(draft.body.clone())
         });
@@ -396,7 +423,7 @@ impl ChangesPanel {
             let items: Vec<Base> = draft
                 .bases
                 .iter()
-                .map(|b| Base(b.clone().into(), format!("into {b}").into()))
+                .map(|b| Base(b.clone().into(), t!("into {b}", b = b).into()))
                 .collect();
             let at = draft.bases.iter().position(|b| *b == draft.base);
             cx.new(|cx| {
@@ -497,9 +524,9 @@ impl ChangesPanel {
         if self.foot.placeholder_for != Some(has) {
             self.foot.placeholder_for = Some(has);
             let text = if has {
-                "Commit message"
+                t!("Commit message")
             } else {
-                "Nothing to commit"
+                t!("Nothing to commit")
             };
             self.foot
                 .message
@@ -530,7 +557,7 @@ impl ChangesPanel {
                         Textarea::new(&self.foot.message)
                             .small()
                             .appearance(false)
-                            .aria_label("Commit message")
+                            .aria_label(t!("Commit message"))
                             .disabled(!has || busy.is_some()),
                     ),
                 )
@@ -551,19 +578,19 @@ impl ChangesPanel {
                 div()
                     .id("dp-pr")
                     .role(Role::Form)
-                    .aria_label("New pull request")
+                    .aria_label(t!("New pull request"))
                     .flex()
                     .flex_col()
                     .gap(z(8.))
                     .child(crate::page::soft(
-                        Input::new(&f.title).aria_label("Pull request title"),
+                        Input::new(&f.title).aria_label(t!("Pull request title")),
                         cx,
                     ))
                     .child(
                         ui::area(p).child(
                             Textarea::new(&f.body)
                                 .appearance(false)
-                                .aria_label("Pull request description")
+                                .aria_label(t!("Pull request description"))
                                 .disabled(busy.is_some()),
                         ),
                     )
@@ -579,10 +606,12 @@ impl ChangesPanel {
                                     .max_w(relative(0.5))
                                     .child(Select::new(b).small())
                                     .into_any_element(),
-                                None => {
-                                    ui::hint("The remote has no branch to merge into.", false, p)
-                                        .into_any_element()
-                                }
+                                None => ui::hint(
+                                    t!("The remote has no branch to merge into."),
+                                    false,
+                                    p,
+                                )
+                                .into_any_element(),
                             })
                             .child(
                                 div()
@@ -593,8 +622,13 @@ impl ChangesPanel {
                                     .text_size(z(12.))
                                     .text_color(p.mu)
                                     .cursor_pointer()
-                                    .child(ui::checkbox("dp-pr-draft-box", "Draft", is_draft, p))
-                                    .child("Draft")
+                                    .child(ui::checkbox(
+                                        "dp-pr-draft-box",
+                                        t!("Draft"),
+                                        is_draft,
+                                        p,
+                                    ))
+                                    .child(t!("Draft"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if let Some(f) = this.foot.pr.as_mut() {
                                             f.is_draft = !f.is_draft;
@@ -604,21 +638,20 @@ impl ChangesPanel {
                             )
                             .child(div().flex_1())
                             .child(
-                                ui::btn("dp-pr-cancel", "Cancel", Btn::Ghost, true, p).on_click(
-                                    cx.listener(|this, _, _, cx| {
+                                ui::btn("dp-pr-cancel", t!("Cancel"), Btn::Ghost, true, p)
+                                    .on_click(cx.listener(|this, _, _, cx| {
                                         this.foot.pr = None;
                                         this.foot.drafts.close_pr();
                                         cx.notify();
-                                    }),
-                                ),
+                                    })),
                             )
                             .child(
                                 ui::btn(
                                     "dp-pr-create",
                                     if busy == Some(Act::Pr) {
-                                        "Creating\u{2026}"
+                                        t!("Creating\u{2026}")
                                     } else {
-                                        "Create"
+                                        t!("Create")
                                     },
                                     Btn::Pri,
                                     can,
@@ -640,9 +673,10 @@ impl ChangesPanel {
             }
             text.push_str(&confirm_text(asking, &branch, changed));
             let label = match asking {
-                Act::Push => "Push",
-                Act::Pull => "Pull",
-                _ => "Open",
+                Act::Push => t!("Push"),
+                Act::Both => t!("Commit and push"),
+                Act::Pull => t!("Pull"),
+                _ => t!("Open"),
             };
             ft = ft.child(
                 div()
@@ -654,7 +688,7 @@ impl ChangesPanel {
                     .gap(z(6.))
                     .child(div().flex_1().min_w(px(0.)).text_size(z(13.)).child(text))
                     .child(
-                        ui::btn("dp-ask-cancel", "Cancel", Btn::Ghost, true, p).on_click(
+                        ui::btn("dp-ask-cancel", t!("Cancel"), Btn::Ghost, true, p).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.foot.asking = None;
                                 this.foot.note = None;
@@ -680,21 +714,24 @@ impl ChangesPanel {
                 }
             };
             let commit_tip = if files.is_some() {
-                "Commit only the checked files (Ctrl+Enter)"
+                t!("Commit only the checked files (Ctrl+Enter)")
             } else {
-                "Stage every change and commit (Ctrl+Enter)"
+                t!("Stage every change and commit (Ctrl+Enter)")
             };
             let pull_tip = if behind > 0 {
-                format!("{behind} commits to pull (as of the last fetch)")
+                t!(
+                    "{behind} commits to pull (as of the last fetch)",
+                    behind = behind
+                )
             } else {
-                "Fetch and pull".into()
+                t!("Fetch and pull").into()
             };
             let push_tip = if ahead > 0 {
-                format!("{ahead} commits not pushed")
+                t!("{ahead} commits not pushed", ahead = ahead)
             } else {
-                "Push the branch".into()
+                t!("Push the branch").into()
             };
-            let pr_tip = made_url.as_ref().map(|u| format!("Open {u}"));
+            let pr_tip = made_url.as_ref().map(|u| t!("Open {u}", u = u));
             ft = ft.child(
                 div()
                     .flex()
@@ -719,17 +756,40 @@ impl ChangesPanel {
                                 d.on_click(cx.listener(|this, _, _, cx| this.run(Act::Commit, cx)))
                             }),
                         )
+                        .child(
+                            ui::btn(
+                                "dp-commit-push",
+                                if busy == Some(Act::Both) {
+                                    t!("Pushing\u{2026}")
+                                } else {
+                                    t!("Commit and push")
+                                },
+                                Btn::Plain,
+                                commit_ok && has_branch,
+                                p,
+                            )
+                            .when(commit_ok && has_branch, |d| {
+                                d.on_click(cx.listener(move |this, _, _, cx| {
+                                    if confirm_push {
+                                        this.foot.asking = Some(Act::Both);
+                                        cx.notify();
+                                    } else {
+                                        this.run(Act::Both, cx);
+                                    }
+                                }))
+                            }),
+                        )
                     })
                     .when(commit, |d| {
                         d.child(
                             ui::btn(
                                 "dp-pull",
                                 if busy == Some(Act::Pull) {
-                                    "Pulling\u{2026}".to_string()
+                                    t!("Pulling\u{2026}").to_string()
                                 } else if behind > 0 {
-                                    format!("Pull ({behind})")
+                                    t!("Pull ({behind})", behind = behind)
                                 } else {
-                                    "Pull".into()
+                                    t!("Pull").into()
                                 },
                                 Btn::Ghost,
                                 has_branch,
@@ -748,16 +808,17 @@ impl ChangesPanel {
                             }),
                         )
                     })
-                    .when(commit, |d| {
+                    // With files to commit and nothing older to push, "Commit and push" does it.
+                    .when(commit && (ahead > 0 || changed == 0), |d| {
                         d.child(
                             ui::btn(
                                 "dp-push",
                                 if busy == Some(Act::Push) {
-                                    "Pushing\u{2026}".to_string()
+                                    t!("Pushing\u{2026}").to_string()
                                 } else if ahead > 0 {
-                                    format!("Push ({ahead})")
+                                    t!("Push ({ahead})", ahead = ahead)
                                 } else {
-                                    "Push".into()
+                                    t!("Push").into()
                                 },
                                 Btn::Ghost,
                                 has_branch,
@@ -781,11 +842,11 @@ impl ChangesPanel {
                         ui::btn(
                             "dp-pr",
                             if made_url.is_some() {
-                                "View pull request"
+                                t!("View pull request")
                             } else if busy == Some(Act::Pr) {
-                                "Checking\u{2026}"
+                                t!("Checking\u{2026}")
                             } else {
-                                "Pull request"
+                                t!("Pull request")
                             },
                             if commit { Btn::Ghost } else { Btn::Pri },
                             has_branch,
@@ -834,9 +895,9 @@ impl ChangesPanel {
                             .text_size(z(12.))
                             .text_color(p.fa)
                             .child(if existed {
-                                "Already open:\u{a0}"
+                                format!("{}\u{a0}", t!("Already open:"))
                             } else {
-                                "Pull request:\u{a0}"
+                                format!("{}\u{a0}", t!("Pull request:"))
                             })
                             .child(
                                 div()
@@ -850,16 +911,16 @@ impl ChangesPanel {
                     )
                     .child({
                         let url = url.clone();
-                        ui::btn("dp-pr-open", "Open", Btn::Plain, true, p)
+                        ui::btn("dp-pr-open", t!("Open"), Btn::Plain, true, p)
                             .on_click(move |_, _, cx| cx.open_url(&url))
                     })
                     .child(
                         ui::btn(
                             "dp-pr-copy",
                             if self.foot.copied {
-                                "Copied"
+                                t!("Copied")
                             } else {
-                                "Copy link"
+                                t!("Copy link")
                             },
                             Btn::Ghost,
                             true,

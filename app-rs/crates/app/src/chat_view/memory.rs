@@ -10,6 +10,7 @@ use wraithgrid_chat::context::{context_level, context_percent, context_window, s
 use wraithgrid_chat::context::{ContextLevel, LONG_AT};
 use wraithgrid_chat::ChatItem;
 use wraithgrid_core::memory::{learn_prompt, parse_learned, remember_text, MemoryError};
+use wraithgrid_i18n::{t, tn};
 
 use super::{ChatView, ChatViewEvent};
 use crate::a11y::A11y as _;
@@ -64,15 +65,16 @@ impl ChatView {
         });
         match r {
             Ok(n) => self.memory_note(
-                format!(
-                    "Remembered for this folder \u{b7} {n} note{}",
-                    if n == 1 { "" } else { "s" }
+                tn!(
+                    n,
+                    "Remembered for this folder \u{b7} {n} note",
+                    "Remembered for this folder \u{b7} {n} notes"
                 ),
                 false,
                 cx,
             ),
             Err(e) if e == MemoryError::Duplicate.to_string() => {
-                self.memory_note("Already in this folder's memory.".into(), false, cx)
+                self.memory_note(t!("Already in this folder's memory.").into(), false, cx)
             }
             Err(e) => self.memory_note(e, true, cx),
         }
@@ -104,7 +106,7 @@ impl ChatView {
     pub fn save_learned(&mut self, fresh: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.thread.busy || self.mem.learning.is_some() {
             return self.memory_note(
-                "Wait for the answer to finish, then save what this chat learned.".into(),
+                t!("Wait for the answer to finish, then save what this chat learned.").into(),
                 true,
                 cx,
             );
@@ -120,13 +122,13 @@ impl ChatView {
                 return;
             }
             return self.memory_note(
-                "Nothing learned yet: the chat has no answers.".into(),
+                t!("Nothing learned yet: the chat has no answers.").into(),
                 true,
                 cx,
             );
         }
         if self.can_send(cx) {
-            return self.memory_note("Send or clear the message box first.".into(), true, cx);
+            return self.memory_note(t!("Send or clear the message box first.").into(), true, cx);
         }
         let at = self.thread.items.len();
         self.set_box(learn_prompt(), None, window, cx);
@@ -143,7 +145,7 @@ impl ChatView {
             return;
         };
         if let Some(e) = error {
-            return self.memory_note(format!("Nothing saved: {e}"), true, cx);
+            return self.memory_note(t!("Nothing saved: {e}", e = e), true, cx);
         }
         let answer: Vec<&str> = self
             .thread
@@ -163,31 +165,21 @@ impl ChatView {
         match r {
             Err(e) => self.memory_note(e, true, cx),
             Ok(r) if !r.refused.is_empty() => self.memory_note(
-                format!(
-                    "Saved {} note{}; {} left out: memory is full. Tidy it on the project page.",
-                    r.added.len(),
-                    if r.added.len() == 1 { "" } else { "s" },
-                    r.refused.len()
-                ),
+                tn!(r.added.len(), "Saved {n} note; {left} left out: memory is full. Tidy it on the project page.", "Saved {n} notes; {left} left out: memory is full. Tidy it on the project page.", left = r.refused.len()),
                 true,
                 cx,
             ),
             Ok(r) if r.added.is_empty() => self.memory_note(
                 if r.duplicates > 0 {
-                    "Nothing new to remember: those notes are saved already.".into()
+                    t!("Nothing new to remember: those notes are saved already.").into()
                 } else {
-                    "Nothing durable to remember from this chat.".into()
+                    t!("Nothing durable to remember from this chat.").into()
                 },
                 false,
                 cx,
             ),
             Ok(r) => self.memory_note(
-                format!(
-                    "Saved {} note{} to memory: {}",
-                    r.added.len(),
-                    if r.added.len() == 1 { "" } else { "s" },
-                    r.added.join(" \u{b7} ")
-                ),
+                tn!(r.added.len(), "Saved {n} note to memory: {notes}", "Saved {n} notes to memory: {notes}", notes = r.added.join(" \u{b7} ")),
                 false,
                 cx,
             ),
@@ -223,12 +215,8 @@ impl ChatView {
                 ContextLevel::Full => p.err,
             };
             let pct = context_percent(tokens, window);
-            let tip = format!(
-                "Context: {} of {} tokens ({pct}%). Every message sends all of it again; a fresh chat with memory costs less.",
-                short_tokens(tokens),
-                short_tokens(window)
-            );
-            let label = format!("Context {}", short_tokens(tokens));
+            let tip = t!("Context: {tokens} of {short_tokens} tokens ({pct}%). Every message sends all of it again; a fresh chat with memory costs less.", tokens = short_tokens(tokens), short_tokens = short_tokens(window), pct = pct);
+            let label = t!("Context {tokens}", tokens = short_tokens(tokens));
             return Some(
                 base(format!("ctx-{}", self.pane_id))
                     .role(Role::Status)
@@ -244,11 +232,12 @@ impl ChatView {
             return None;
         }
         let ws = self.setup.workspace.clone();
-        let tip =
-            "This chat starts with the notes saved for this folder. See them on the project page.";
+        let tip = t!(
+            "This chat starts with the notes saved for this folder. See them on the project page."
+        );
         Some(
             base(format!("memchip-{}", self.pane_id))
-                .a11y_button(format!("Memory, {n} notes. Show on the project page"))
+                .a11y_button(t!("Memory, {n} notes. Show on the project page", n = n))
                 .flex()
                 .items_center()
                 .gap(cpx(4.))
@@ -258,7 +247,7 @@ impl ChatView {
                 .hover(|d| d.text_color(p.mu))
                 .tooltip(move |window, cx| crate::tooltip::tip(tip).build(window, cx))
                 .child(super::ic::ic("Bookmark", 12., p.fa))
-                .child(format!("Memory \u{b7} {n}"))
+                .child(t!("Memory \u{b7} {n}", n = n))
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.emit(ChatViewEvent::OpenProject(ws.clone()));
                 }))
@@ -286,7 +275,7 @@ impl ChatView {
         let close = |id: String, cx: &mut Context<Self>| {
             div()
                 .id(SharedString::from(id))
-                .a11y_button("Dismiss")
+                .a11y_button(t!("Dismiss"))
                 .flex_none()
                 .size(cpx(24.))
                 .flex()
@@ -327,22 +316,16 @@ impl ChatView {
         {
             return None;
         }
-        let tip = format!(
-            "Over {LONG_AT}% of the context window. Saves what this chat learned to memory, then opens a new chat here that starts with it."
-        );
+        let tip = t!("Over {LONG_AT}% of the context window. Saves what this chat learned to memory, then opens a new chat here that starts with it.", LONG_AT = LONG_AT);
         let row = line(format!("fresh-{}", self.pane_id))
             .role(Role::Status)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child("This chat is long. Start fresh with memory saves tokens."),
-            )
+            .child(div().flex_1().min_w_0().truncate().child(t!(
+                "This chat is long. Start fresh with memory saves tokens."
+            )))
             .child(
                 div()
                     .id(SharedString::from(format!("fresh-go-{}", self.pane_id)))
-                    .a11y_button("Start fresh with memory")
+                    .a11y_button(t!("Start fresh with memory"))
                     .flex_none()
                     .px_2()
                     .h(cpx(24.))
@@ -354,7 +337,7 @@ impl ChatView {
                     .cursor_pointer()
                     .child(crate::motion::glow(None, p.fill2, crate::tokens::r2()))
                     .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
-                    .child("Start fresh")
+                    .child(t!("Start fresh"))
                     .on_click(
                         cx.listener(|this, _, window, cx| this.save_learned(true, window, cx)),
                     ),

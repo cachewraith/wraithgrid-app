@@ -7,6 +7,7 @@
 use crate::tokens::cpx;
 use std::collections::HashMap;
 use std::sync::Arc;
+use wraithgrid_i18n::{mark, t, tn};
 
 use futures::StreamExt as _;
 use gpui_kit::component::input::{self, InputEvent, Textarea, TextareaState};
@@ -156,7 +157,7 @@ impl SideChat {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let ask: SharedString = format!("Ask {cli_label} on the side…").into();
+        let ask: SharedString = t!("Ask {cli_label} on the side…", cli_label = cli_label).into();
         let (composer, sub) = Self::new_box(ask.clone(), window, cx);
         window.focus(&composer.focus_handle(cx), cx);
         let mut side = SideChat {
@@ -311,10 +312,10 @@ impl SideChat {
 
     fn launch(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         let cli = wraithgrid_core::agent_cli::AgentCli::parse(&self.setup.cli)
-            .ok_or_else(|| format!("Unknown CLI: {}", self.setup.cli))?;
+            .ok_or_else(|| t!("Unknown CLI: {cli}", cli = self.setup.cli))?;
         let s = &self.setup;
         let adapter = chat_adapter_for(&s.cli)
-            .ok_or_else(|| format!("Side chats aren't ported for {} yet.", s.cli))?;
+            .ok_or_else(|| t!("Side chats aren't ported for {cli} yet.", cli = s.cli))?;
         let program = crate::runtime::chat_program(cli, &mut self.setup.env)?;
         let s = &self.setup;
         let mut launch = ChatLaunch::new(program, s.cwd.clone());
@@ -359,7 +360,7 @@ impl SideChat {
     fn apply(&mut self, e: &ChatEvent, cx: &mut Context<Self>) {
         if let ChatEvent::Exit { .. } = e {
             self.session = None;
-            self.error = Some("The side chat stopped.".into());
+            self.error = Some(t!("The side chat stopped.").into());
         }
         // Follows the end only while the reader is within 40px of it (`SideChat.tsx` stick).
         let max = f32::from(self.scroll.max_offset().y);
@@ -420,7 +421,7 @@ impl SideChat {
         };
         if !session.send(&wire, &images, &[]) {
             self.thread
-                .add_notice(ItemLevel::Error, "The message is too long to send.");
+                .add_notice(ItemLevel::Error, t!("The message is too long to send."));
         } else {
             self.thread.add_user_message(&text, images.len(), now_ms());
         }
@@ -439,18 +440,17 @@ impl SideChat {
                 let id = p.id;
                 let text = match (p.text.is_empty(), p.images.len()) {
                     (false, _) => p.text.clone(),
-                    (true, 1) => "1 image".into(),
-                    (true, n) => format!("{n} images"),
+                    (true, n) => tn!(n, "{n} image", "{n} images"),
                 };
                 let when = match p.held || self.error.is_some() {
-                    true => "not sent",
-                    false if self.thread.busy => "after this turn",
-                    false if up => "not sent",
-                    false => "starting",
+                    true => t!("not sent"),
+                    false if self.thread.busy => t!("after this turn"),
+                    false if up => t!("not sent"),
+                    false => t!("starting"),
                 };
                 let cancel = btn(
                     SharedString::from(format!("sc-wait-x-{}-{id}", self.key)),
-                    "Cancel",
+                    t!("Cancel"),
                     None,
                     Btn::Ghost,
                     true,
@@ -463,7 +463,7 @@ impl SideChat {
                 }));
                 let now = btn(
                     SharedString::from(format!("sc-wait-go-{}-{id}", self.key)),
-                    "Send now",
+                    t!("Send now"),
                     None,
                     Btn::Plain,
                     true,
@@ -480,7 +480,7 @@ impl SideChat {
                 });
                 super::waiting::cqueue_row(
                     SharedString::from(format!("sc-wait-{}-{id}", self.key)),
-                    "Queued message",
+                    t!("Queued message"),
                     text,
                     when.into(),
                     vec![cancel.into_any_element(), now.into_any_element()],
@@ -658,7 +658,7 @@ impl SideChat {
                 .child(
                     div()
                         .id(SharedString::from(format!("sc-unattach-{i}")))
-                        .a11y_button("Remove image")
+                        .a11y_button(t!("Remove image"))
                         .absolute()
                         .top(cpx(3.))
                         .right(cpx(3.))
@@ -707,7 +707,7 @@ impl SideChat {
         if self.thread.busy {
             return div()
                 .id("sc-stop")
-                .a11y_button("Stop (Esc)")
+                .a11y_button(t!("Stop (Esc)"))
                 .flex_none()
                 .size(cpx(30.))
                 .flex()
@@ -717,7 +717,7 @@ impl SideChat {
                 .bg(pal.fill2)
                 .cursor_pointer()
                 .child(crate::motion::glow(None, theme.selection, cpx(9999.)))
-                .tooltip(|window, cx| crate::tooltip::tip("Stop (Esc)").build(window, cx))
+                .tooltip(|window, cx| crate::tooltip::tip(t!("Stop (Esc)")).build(window, cx))
                 .child(div().size(cpx(10.)).rounded(cpx(2.)).bg(theme.foreground))
                 .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
                 .into_any_element();
@@ -732,7 +732,7 @@ impl SideChat {
         };
         div()
             .id("sc-send")
-            .a11y_button("Send (Enter)")
+            .a11y_button(t!("Send (Enter)"))
             .flex_none()
             .size(cpx(30.))
             .rounded_full()
@@ -773,7 +773,7 @@ impl CardHost for SideChat {
     fn cards_mut(&mut self) -> &mut CardState {
         &mut self.cards
     }
-    const FULL_ACCESS_NOTE: &'static str = "Full access lets agy run every command and edit without asking in this side chat, until you close it or pick another mode in the chat.";
+    const FULL_ACCESS_NOTE: &'static str = mark!("Full access lets agy run every command and edit without asking in this side chat, until you close it or pick another mode in the chat.");
     fn open_file(
         &mut self,
         target: wraithgrid_files::link::Target,
@@ -841,6 +841,7 @@ impl Drop for SideChat {
 
 impl Render for SideChat {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        cards::fit_verbs(window);
         let theme = cx.theme().clone();
         let busy = self.thread.busy;
         let items = self.thread.items.clone();
@@ -860,7 +861,7 @@ impl Render for SideChat {
                     .text_size(cpx(13.))
                     .line_height(relative(1.5))
                     .text_color(fa)
-                    .child("Ask about this conversation without adding to it. Add to chat puts an answer in your message as a quote.")
+                    .child(t!("Ask about this conversation without adding to it. Add to chat puts an answer in your message as a quote."))
                     .into_any_element(),
             );
         }
@@ -916,8 +917,8 @@ impl Render for SideChat {
                                         // `.cmsg-imgs`: "2 images" after the text, `--mu`.
                                         .when(n > 0, |d| {
                                             d.child(div().text_color(mu).child(format!(
-                                                " {n} image{}",
-                                                if n == 1 { "" } else { "s" }
+                                                " {}",
+                                                tn!(n, "{n} image", "{n} images")
                                             )))
                                             .flex()
                                             .flex_wrap()
@@ -955,14 +956,14 @@ impl Render for SideChat {
                                         .child(
                                             div()
                                                 .id(SharedString::from(format!("sc-copy-{id}")))
-                                                .a11y_button("Copy answer")
+                                                .a11y_button(t!("Copy answer"))
                                                 .px_1()
                                                 .rounded(crate::tokens::r1())
                                                 .text_xs()
                                                 .text_color(mu)
                                                 .cursor_pointer()
                                                 .child(crate::motion::glow(None, theme.secondary, rems(0.25)))
-                                                .child("Copy")
+                                                .child(t!("Copy"))
                                                 .on_click(move |_, _, cx| {
                                                     cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
                                                 }),
@@ -970,7 +971,7 @@ impl Render for SideChat {
                                         .child(
                                             div()
                                                 .id(SharedString::from(format!("sc-add-{id}")))
-                                                .a11y_button("Add to chat")
+                                                .a11y_button(t!("Add to chat"))
                                                 .h(cpx(22.))
                                                 .px(cpx(8.))
                                                 .flex()
@@ -983,12 +984,12 @@ impl Render for SideChat {
                                                 .child(crate::motion::glow(None, theme.secondary, crate::tokens::r2())).hover(|d| d.text_color(theme.foreground))
                                                 .tooltip(|window, cx| {
                                                     crate::tooltip::tip(
-                                                        "Put this answer in the main chat's message box as a quote",
+                                                        t!("Put this answer in the main chat's message box as a quote"),
                                                     )
                                                     .build(window, cx)
                                                 })
                                                 .child(super::ic::ic("Quote", 11., mu))
-                                                .child("Add to chat")
+                                                .child(t!("Add to chat"))
                                                 .on_click(cx.listener(move |_, _, _, cx| {
                                                     cx.emit(SideEvent::AddToChat(whole.clone()))
                                                 })),
@@ -1051,14 +1052,14 @@ impl Render for SideChat {
                 div()
                     .text_color(theme.foreground)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Side chat"),
+                    .child(t!("Side chat")),
             )
-            .child(div().text_color(fa).child("Not saved"))
+            .child(div().text_color(fa).child(t!("Not saved")))
             .child(div().flex_1())
             .child(
                 div()
                     .id("sc-close")
-                    .a11y_button("Close side chat")
+                    .a11y_button(t!("Close side chat"))
                     .size(cpx(24.))
                     .flex()
                     .items_center()
@@ -1071,7 +1072,7 @@ impl Render for SideChat {
                         crate::tokens::r2(),
                     ))
                     .tooltip(|window, cx| {
-                        crate::tooltip::tip("Close the side chat (ends its session)")
+                        crate::tooltip::tip(t!("Close the side chat (ends its session)"))
                             .build(window, cx)
                     })
                     .child(super::ic::ic("Close", 14., fa))
@@ -1096,7 +1097,7 @@ impl Render for SideChat {
                 .child(
                     div()
                         .id("sc-again")
-                        .a11y_button("Start again")
+                        .a11y_button(t!("Start again"))
                         .px(cpx(8.))
                         .py(cpx(3.))
                         .rounded(crate::tokens::r2())
@@ -1104,7 +1105,7 @@ impl Render for SideChat {
                         .border_color(theme.border)
                         .text_color(theme.foreground)
                         .cursor_pointer()
-                        .child("Start again")
+                        .child(t!("Start again"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.thread = ChatThread::new();
                             this.access = Access::default();
@@ -1118,7 +1119,7 @@ impl Render for SideChat {
         let panel = div()
             .id("sc-panel")
             .role(Role::Complementary)
-            .aria_label("Side chat")
+            .aria_label(t!("Side chat"))
             .track_focus(&self.focus)
             .flex_none()
             .w(cpx(360.))

@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 /// Runs `git <args>` in `cwd` and returns its stdout. `slow`: a commit (hooks) or push
 /// (network) may take minutes, not the polling timeout.
@@ -75,7 +76,7 @@ impl GitError {
             .find(|l| l.starts_with("fatal: ") || l.starts_with("error: "))
             .or(lines.first())
             .copied()
-            .unwrap_or("git failed");
+            .unwrap_or(t!("git failed"));
         let line = line
             .strip_prefix("fatal: ")
             .or_else(|| line.strip_prefix("error: "))
@@ -208,11 +209,11 @@ impl GitRunner for GitCli {
                 self.program,
                 args.join(" ")
             ),
-            None => format!(
-                "{} {} timed out after {}s",
-                self.program,
-                args.first().unwrap_or(&""),
-                limit.as_secs()
+            None => t!(
+                "{program} {arg} timed out after {secs}s",
+                program = self.program,
+                arg = args.first().unwrap_or(&""),
+                secs = limit.as_secs()
             ),
         };
         Err(GitError {

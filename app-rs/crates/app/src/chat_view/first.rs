@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::{mark, t, tn, tr};
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -146,47 +147,47 @@ pub struct Starter {
 
 const IN_REPO: &[Starter] = &[
     Starter {
-        label: "Explain this repo",
+        label: mark!("Explain this repo"),
         text: "Explain how this repo is put together: its folders, how they fit, and where to start reading.",
     },
     Starter {
-        label: "Fix a bug…",
+        label: mark!("Fix a bug…"),
         text: "Find and fix this bug. What happens: ",
     },
     Starter {
-        label: "Write tests…",
+        label: mark!("Write tests…"),
         text: "Write tests for ",
     },
     Starter {
-        label: "Plan a change…",
+        label: mark!("Plan a change…"),
         text: "Plan this change before touching any file: ",
     },
 ];
 const ACROSS: &[Starter] = &[
     Starter {
-        label: "Explain how these repos fit",
+        label: mark!("Explain how these repos fit"),
         text: "Explain how the repositories in this folder fit together and which one to open for what.",
     },
     Starter {
-        label: "Fix a bug…",
+        label: mark!("Fix a bug…"),
         text: "Find and fix this bug. What happens: ",
     },
     Starter {
-        label: "Change across repos…",
+        label: mark!("Change across repos…"),
         text: "Make this change in every repository it touches: ",
     },
 ];
 const PLAIN: &[Starter] = &[
     Starter {
-        label: "Explain this folder",
+        label: mark!("Explain this folder"),
         text: "Explain what is in this folder and how it fits together.",
     },
     Starter {
-        label: "Fix a bug…",
+        label: mark!("Fix a bug…"),
         text: "Find and fix this bug. What happens: ",
     },
     Starter {
-        label: "Plan a change…",
+        label: mark!("Plan a change…"),
         text: "Plan this change before touching any file: ",
     },
 ];
@@ -227,14 +228,14 @@ pub fn file_mention(path: &str) -> String {
 /// git's letter in words.
 pub fn status_word(s: &str) -> &'static str {
     match s {
-        "M" => "Modified",
-        "A" => "Added",
-        "D" => "Deleted",
-        "R" => "Renamed",
-        "T" => "Type changed",
-        "U" => "In conflict",
-        "?" => "New",
-        _ => "Changed",
+        "M" => t!("Modified"),
+        "A" => t!("Added"),
+        "D" => t!("Deleted"),
+        "R" => t!("Renamed"),
+        "T" => t!("Type changed"),
+        "U" => t!("In conflict"),
+        "?" => t!("New"),
+        _ => t!("Changed"),
     }
 }
 
@@ -256,14 +257,7 @@ fn plus_minus(added: i64, removed: i64) -> (String, String) {
 
 /// `now`, `5m`, `3h`, `2d`, `4w`.
 fn ago(then: i64, now: i64) -> String {
-    let s = ((now - then) / 1000).max(0);
-    match s {
-        0..=59 => "now".into(),
-        60..=3599 => format!("{}m", s / 60),
-        3600..=86_399 => format!("{}h", s / 3600),
-        86_400..=604_799 => format!("{}d", s / 86_400),
-        _ => format!("{}w", s / 604_800),
-    }
+    crate::lang::ago(then, now)
 }
 
 /// The folder's git facts as read for a folder (None while read; Some(None): nothing to say).
@@ -806,7 +800,7 @@ impl ChatView {
                             d.child(
                                 div()
                                     .id("fs-back")
-                                    .a11y_button(format!("Back to {short}"))
+                                    .a11y_button(t!("Back to {short}", short = short))
                                     .min_w_0()
                                     .truncate()
                                     .cursor_pointer()
@@ -864,9 +858,9 @@ impl ChatView {
             .gap(cpx(10.))
             .text_size(cpx(13.))
             .text_color(theme.muted_foreground)
-            .child(head)
-            .child(div().flex_1())
-            .children(side)
+            // The words give way, the buttons stay whole.
+            .child(div().flex_1().min_w(px(0.)).truncate().child(head))
+            .child(div().flex_none().flex().items_center().children(side))
     }
 
     fn fs_button(
@@ -1134,16 +1128,16 @@ impl ChatView {
         };
         if let Some(stop) = self.exit.as_ref().filter(|s| s.spawn_error) {
             let name = wraithgrid_core::agent_cli::AgentCli::parse(&self.setup.cli)
-                .map_or("The agent", |c| c.spec().label);
+                .map_or(t!("The agent"), |c| c.spec().label);
             let why = stop
                 .message
                 .clone()
-                .unwrap_or_else(|| "It could not be started on this computer.".into());
-            let head = format!("{name} did not start");
-            let small = format!("{why} What you type here is kept.");
+                .unwrap_or_else(|| t!("It could not be started on this computer.").into());
+            let head = t!("{name} did not start", name = name);
+            let small = t!("{why} What you type here is kept.", why = why);
             let path = self.fs_tb(
                 "fs-cli-path".into(),
-                "Choose its path…",
+                t!("Choose its path…"),
                 false,
                 true,
                 cx,
@@ -1151,7 +1145,7 @@ impl ChatView {
             );
             let retry = self.fs_tb(
                 "fs-retry".into(),
-                "Try again",
+                t!("Try again"),
                 true,
                 true,
                 cx,
@@ -1179,21 +1173,24 @@ impl ChatView {
             return Some(
                 say(
                     None,
-                    Some("Making the worktree…".into()),
-                    "Your message is sent as soon as its agent runs.".into(),
+                    Some(t!("Making the worktree…").into()),
+                    t!("Your message is sent as soon as its agent runs.").into(),
                 )
                 .into_any_element(),
             );
         }
         if let Some(l) = self.first.ctx.limit.clone() {
             let typing = !self.composer.read(cx).value().trim().is_empty();
-            let mut small = format!("Back at {}, in {}.", l.day, l.until);
+            let mut small = t!("Back at {day}, in {until}.", day = l.day, until = l.until);
             if let Some((_, name, left)) = &l.to {
-                small.push_str(&format!(" {name} has {left}% left."));
+                small.push_str(&format!(
+                    " {}",
+                    t!("{name} has {left}% left.", name = name, left = left)
+                ));
             }
             let send = self.fs_tb(
                 "fs-send-at".into(),
-                &format!("Send at {}", l.day),
+                &t!("Send at {day}", day = l.day),
                 false,
                 typing,
                 cx,
@@ -1203,7 +1200,7 @@ impl ChatView {
             if let Some((id, name, _)) = l.to {
                 acts.push(self.fs_tb(
                     "fs-use-other".into(),
-                    &format!("Use {name}"),
+                    &t!("Use {name}", name = name),
                     true,
                     true,
                     cx,
@@ -1213,7 +1210,11 @@ impl ChatView {
             return Some(
                 say(
                     Some((
-                        format!("{} has used its {} limit", l.account, l.word),
+                        t!(
+                            "{account} has used its {word} limit",
+                            account = l.account,
+                            word = l.word
+                        ),
                         theme.warning,
                     )),
                     None,
@@ -1226,10 +1227,16 @@ impl ChatView {
         if self.first.worktree {
             let branch = facts
                 .and_then(|f| f.branch.clone())
-                .unwrap_or_else(|| "this commit".into());
-            let mut small = format!("Made from {branch} when you send.");
+                .unwrap_or_else(|| t!("this commit").into());
+            let mut small = t!("Made from {branch} when you send.", branch = branch);
             if let Some(o) = self.first.ctx.others.first() {
-                small.push_str(&format!(" {} keeps working in the folder itself.", o.title));
+                small.push_str(&format!(
+                    " {}",
+                    t!(
+                        "{title} keeps working in the folder itself.",
+                        title = o.title
+                    )
+                ));
             }
             if let Some(e) = &self.first.wt_error {
                 small.push_str(&format!(" {e}"));
@@ -1247,9 +1254,13 @@ impl ChatView {
                 },
             );
             return Some(
-                say(None, Some("This chat gets its own worktree".into()), small)
-                    .child(undo)
-                    .into_any_element(),
+                say(
+                    None,
+                    Some(t!("This chat gets its own worktree").into()),
+                    small,
+                )
+                .child(undo)
+                .into_any_element(),
             );
         }
         None
@@ -1305,7 +1316,11 @@ impl ChatView {
             .then(|| self.keep_n("others", ctx.others.len().min(CHATS)))
             .flatten();
         if let Some(keep) = others {
-            let head = self.fs_head("Working in this folder now".into_any_element(), vec![], cx);
+            let head = self.fs_head(
+                t!("Working in this folder now").into_any_element(),
+                vec![],
+                cx,
+            );
             let rows: Vec<AnyElement> = ctx
                 .others
                 .iter()
@@ -1338,7 +1353,7 @@ impl ChatView {
                         } else {
                             String::new()
                         },
-                        ("Open", emit(move || ChatViewEvent::Reveal(id.clone()))),
+                        (t!("Open"), emit(move || ChatViewEvent::Reveal(id.clone()))),
                         cx,
                     )
                 })
@@ -1347,9 +1362,9 @@ impl ChatView {
                 .as_ref()
                 .is_some_and(|f| f.kind == "repo" && !f.commits.is_empty());
             let words = if ctx.others.len() > 1 {
-                "These chats would edit the same files."
+                t!("These chats would edit the same files.")
             } else {
-                "Both chats would edit the same files."
+                t!("Both chats would edit the same files.")
             };
             let line = div()
                 .px(cpx(17.))
@@ -1366,7 +1381,7 @@ impl ChatView {
                 .when(repo, |d| {
                     d.child(self.fs_tb(
                         "fs-use-wt".into(),
-                        "Use a separate worktree",
+                        t!("Use a separate worktree"),
                         false,
                         true,
                         cx,
@@ -1432,7 +1447,7 @@ impl ChatView {
                     .then(|| {
                         self.fs_button(
                             "fs-all-repos".into(),
-                            "Show all".into(),
+                            t!("Show all").into(),
                             cx,
                             |this, _, cx| {
                                 this.first.all_repos = true;
@@ -1443,9 +1458,10 @@ impl ChatView {
                     .into_iter()
                     .collect();
                 let head = self.fs_head(
-                    format!(
-                        "{n} {} in this folder",
-                        if n == 1 { "repository" } else { "repositories" }
+                    tn!(
+                        n,
+                        "{n} repository in this folder",
+                        "{n} repositories in this folder"
                     )
                     .into_any_element(),
                     side,
@@ -1460,16 +1476,12 @@ impl ChatView {
                             div()
                                 .flex()
                                 .gap_1()
-                                .child(format!(
-                                    "{} {}",
-                                    r.changed,
-                                    if r.changed == 1 { "file" } else { "files" }
-                                ))
+                                .child(tn!(r.changed, "{n} file", "{n} files"))
                                 .child(self.fs_lines(r.added, r.removed, cx))
                                 .into_any_element()
                         });
                         let detail = if r.changed > 0 {
-                            r.branch.clone().unwrap_or_else(|| "detached".into())
+                            r.branch.clone().unwrap_or_else(|| t!("detached").into())
                         } else {
                             r.subject.clone()
                         };
@@ -1486,7 +1498,10 @@ impl ChatView {
                             } else {
                                 String::new()
                             },
-                            ("Work here", emit(move || ChatViewEvent::MoveTo(to.clone()))),
+                            (
+                                t!("Work here"),
+                                emit(move || ChatViewEvent::MoveTo(to.clone())),
+                            ),
                             cx,
                         )
                     })
@@ -1517,9 +1532,9 @@ impl ChatView {
                 let mut side = Vec::new();
                 if f.files.len() > FILES && !all {
                     let label = if f.changed > f.files.len() {
-                        format!("Show all first {}", f.files.len())
+                        t!("Show all first {files}", files = f.files.len())
                     } else {
-                        format!("Show all {}", f.files.len())
+                        t!("Show all {files}", files = f.files.len())
                     };
                     side.push(
                         self.fs_button("fs-all-files".into(), label, cx, |this, _, cx| {
@@ -1530,13 +1545,13 @@ impl ChatView {
                 }
                 side.push(self.fs_button(
                     "fs-review".into(),
-                    "Review".into(),
+                    t!("Review").into(),
                     cx,
                     |this, w, cx| this.add_text(REVIEW, w, cx),
                 ));
                 side.push(self.fs_button(
                     "fs-commit".into(),
-                    "Commit".into(),
+                    t!("Commit").into(),
                     cx,
                     |this, w, cx| this.add_text(COMMIT, w, cx),
                 ));
@@ -1545,7 +1560,7 @@ impl ChatView {
                         .flex()
                         .items_center()
                         .gap(cpx(6.))
-                        .child("Not committed")
+                        .child(t!("Not committed"))
                         .child(self.fs_lines(f.added, f.removed, cx))
                         .into_any_element(),
                     side,
@@ -1574,7 +1589,7 @@ impl ChatView {
                             None,
                             Some(self.fs_lines(file.added, file.removed, cx)),
                             String::new(),
-                            ("Add to message", Go::Add(file_mention(&file.path))),
+                            (t!("Add to message"), Go::Add(file_mention(&file.path))),
                             cx,
                         )
                     })
@@ -1601,7 +1616,7 @@ impl ChatView {
                 f.commits.len().min(2)
             };
             if let Some(keep) = self.keep_n("commits", total) {
-                let head = self.fs_head("Latest commits".into_any_element(), vec![], cx);
+                let head = self.fs_head(t!("Latest commits").into_any_element(), vec![], cx);
                 let rows: Vec<AnyElement> = f
                     .commits
                     .iter()
@@ -1626,7 +1641,7 @@ impl ChatView {
                             },
                             // Its id only: a subject is text from others and never goes into a
                             // prompt.
-                            ("Add to message", Go::Add(format!("{} ", c.sha))),
+                            (t!("Add to message"), Go::Add(format!("{} ", c.sha))),
                             cx,
                         )
                     })
@@ -1649,18 +1664,18 @@ impl ChatView {
             .then(|| self.keep_n("empty", 3))
             .flatten();
         if let Some(keep) = empty {
-            let head = self.fs_head("This folder is empty".into_any_element(), vec![], cx);
+            let head = self.fs_head(t!("This folder is empty").into_any_element(), vec![], cx);
             let mut rows = Vec::new();
             if keep > 0 {
                 rows.push(self.fs_row(
                     "fs-new-project".into(),
                     icon(Icon::File, 14., theme.muted_foreground).into_any_element(),
-                    "Set up a new project".into(),
+                    t!("Set up a new project").into(),
                     Look::Plain,
-                    Some("Say what it should do; the stack is picked with you".into()),
+                    Some(t!("Say what it should do; the stack is picked with you").into()),
                     None,
                     String::new(),
-                    ("Add to message", Go::Add(NEW_PROJECT.into())),
+                    (t!("Add to message"), Go::Add(NEW_PROJECT.into())),
                     cx,
                 ));
             }
@@ -1668,12 +1683,12 @@ impl ChatView {
                 rows.push(self.fs_row(
                     "fs-clone".into(),
                     icon(Icon::Branch, 14., theme.muted_foreground).into_any_element(),
-                    "Clone a repository…".into(),
+                    t!("Clone a repository…").into(),
                     Look::Plain,
-                    Some("As a project of its own".into()),
+                    Some(t!("As a project of its own").into()),
                     None,
                     String::new(),
-                    ("Open", emit(|| ChatViewEvent::CloneRepo)),
+                    (t!("Open"), emit(|| ChatViewEvent::CloneRepo)),
                     cx,
                 ));
             }
@@ -1681,12 +1696,12 @@ impl ChatView {
                 rows.push(self.fs_row(
                     "fs-other-folder".into(),
                     icon(Icon::Folder, 14., theme.muted_foreground).into_any_element(),
-                    "Choose another folder…".into(),
+                    t!("Choose another folder…").into(),
                     Look::Plain,
                     None,
                     None,
                     String::new(),
-                    ("Open", emit(|| ChatViewEvent::ChooseFolder)),
+                    (t!("Open"), emit(|| ChatViewEvent::ChooseFolder)),
                     cx,
                 ));
             }
@@ -1708,11 +1723,11 @@ impl ChatView {
             let ws = ctx.ws_id.clone();
             let side = vec![self.fs_button(
                 "fs-all-chats".into(),
-                "All chats".into(),
+                t!("All chats").into(),
                 cx,
                 move |_, _, cx| cx.emit(ChatViewEvent::OpenProject(ws.clone())),
             )];
-            let head = self.fs_head("Earlier chats here".into_any_element(), side, cx);
+            let head = self.fs_head(t!("Earlier chats here").into_any_element(), side, cx);
             let rows: Vec<AnyElement> = ctx
                 .earlier
                 .iter()
@@ -1728,7 +1743,7 @@ impl ChatView {
                         None,
                         ago(h.at, now),
                         (
-                            "Reopen",
+                            t!("Reopen"),
                             emit(move || ChatViewEvent::Reopen(ws.clone(), id.clone())),
                         ),
                         cx,
@@ -1760,7 +1775,7 @@ impl ChatView {
                     let focus = if typing { None } else { self.fs_key(cx).0 };
                     div()
                         .id(SharedString::from(format!("fs-st-{i}")))
-                        .a11y_button(s.label)
+                        .a11y_button(tr(s.label))
                         .when_some(focus, |d, f| {
                             d.track_focus(&f)
                                 .on_mouse_down(MouseButton::Left, keep_focus)
@@ -1782,7 +1797,7 @@ impl ChatView {
                         ))
                         .hover(|d| d.text_color(theme.foreground))
                         .tooltip(move |window, cx| crate::tooltip::tip(text).build(window, cx))
-                        .child(s.label)
+                        .child(tr(s.label))
                         .on_click(
                             cx.listener(move |this, _, window, cx| this.add_text(text, window, cx)),
                         )
@@ -1795,7 +1810,7 @@ impl ChatView {
                 div()
                     .id("fs-start")
                     .role(Role::Group)
-                    .aria_label("Start with")
+                    .aria_label(t!("Start with"))
                     .px(cpx(9.))
                     .flex()
                     .flex_wrap()

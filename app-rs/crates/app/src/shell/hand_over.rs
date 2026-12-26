@@ -4,6 +4,7 @@
 //! chat gets it, so every panel behaves the same.
 
 use std::path::Path;
+use wraithgrid_i18n::t;
 
 use gpui_kit::*;
 use wraithgrid_core::config::Pane;
@@ -62,7 +63,7 @@ impl Shell {
         let has = |id: &String| there.iter().any(|(p, _)| p == id);
         let id = match &h.pane {
             Some(id) if has(id) => id.clone(),
-            Some(_) => return Err("That chat is closed.".into()),
+            Some(_) => return Err(t!("That chat is closed.").into()),
             None => match self.focused.clone().filter(|f| has(f)) {
                 Some(f) => f,
                 None => match there.last() {
@@ -76,7 +77,7 @@ impl Shell {
             let p = w.panes.iter().find(|p| p.id == id)?;
             Some((w.id.clone(), p.clone()))
         }) else {
-            return Err("That chat is closed.".into());
+            return Err(t!("That chat is closed.").into());
         };
         // The chat is open in another window: it takes the text there.
         if let Some((shell, w)) = self.elsewhere(&id).and_then(|w| self.window_named(&w)) {
@@ -88,7 +89,7 @@ impl Shell {
                 window.activate_window();
                 shell.update(cx, |s, cx| s.hand_over(&h, window, cx))
             });
-            return done.unwrap_or_else(|_| Err("That chat is closed.".into()));
+            return done.unwrap_or_else(|_| Err(t!("That chat is closed.").into()));
         }
         if config.active_workspace != ws {
             self.update(cx, |c| c.active_workspace = ws);
@@ -116,7 +117,7 @@ impl Shell {
             .or_else(|| c.settings.default_account_id.as_deref().and_then(usable))
             .or_else(|| c.accounts.iter().find_map(|a| usable(&a.id)));
         let (Some(account), None) = (account, &ws.machine_id) else {
-            return Err("Add an account to chat with first.".into());
+            return Err(t!("Add an account to chat with first.").into());
         };
         let ws = ws.id.clone();
         Ok(self.add_pane(

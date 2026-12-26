@@ -2,6 +2,7 @@
 //! tree asks for the name, or whether to delete, and says why when it doesn't work.
 
 use std::path::PathBuf;
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::Sizable as _;
@@ -37,12 +38,12 @@ fn place_of(dir: &str) -> String {
     if dir.is_empty() {
         String::new()
     } else {
-        format!(" in {dir}")
+        format!(" {}", t!("in {dir}", dir = dir))
     }
 }
 
 /// A path under `from` as it is once `from` is `to`.
-fn moved(rel: &str, from: &str, to: &str) -> Option<String> {
+pub(super) fn moved(rel: &str, from: &str, to: &str) -> Option<String> {
     let rest = rel.strip_prefix(from)?;
     (rest.is_empty() || rest.starts_with('/')).then(|| format!("{to}{rest}"))
 }
@@ -57,7 +58,7 @@ impl FilesView {
         let stem = old.rfind('.').filter(|i| *i > 0).unwrap_or(old.len());
         let input = cx.new(|cx| {
             let mut s = InputState::new(window, cx)
-                .placeholder("Name")
+                .placeholder(t!("Name"))
                 .default_value(old);
             s.focus(window, cx);
             s.set_selected_range(0..stem, cx);
@@ -156,6 +157,7 @@ impl FilesView {
         }
         if let What::Rename(from) = &what {
             self.tree.forget(from);
+            self.move_tabs(from, &rel, cx);
         }
         self.load(place::parent(&rel).to_string(), cx);
         self.show_in_tree(&rel, cx);
@@ -239,15 +241,15 @@ impl FilesView {
                 }))
         };
         let cancel = |id: &'static str, cx: &mut Context<Self>| {
-            ui::btn(id, "Cancel", Btn::Ghost, true, p)
+            ui::btn(id, t!("Cancel"), Btn::Ghost, true, p)
                 .h(z(26.))
                 .on_click(cx.listener(|this, _, window, cx| this.drop_names(window, cx)))
         };
         if let Some(n) = &self.naming {
             let (say, go) = match &n.what {
-                What::File(dir) => (format!("New file{}", place_of(dir)), "Create"),
-                What::Folder(dir) => (format!("New folder{}", place_of(dir)), "Create"),
-                What::Rename(rel) => (format!("Rename {}", place::name(rel)), "Rename"),
+                What::File(dir) => (t!("New file{dir}", dir = place_of(dir)), t!("Create")),
+                What::Folder(dir) => (t!("New folder{dir}", dir = place_of(dir)), t!("Create")),
+                What::Rename(rel) => (t!("Rename {rel}", rel = place::name(rel)), t!("Rename")),
             };
             return Some(
                 strip("files-naming")
@@ -279,7 +281,7 @@ impl FilesView {
             .docs
             .iter()
             .any(|d| d.inside && d.dirty() && moved(&d.label, &t.rel, "").is_some());
-        let say = format!("Move {} to the trash?", t.rel);
+        let say = t!("Move {rel} to the trash?", rel = t.rel);
         Some(
             strip("files-trashing")
                 .role(Role::Alert)
@@ -287,7 +289,7 @@ impl FilesView {
                 .child(ui::hint(say, false, p))
                 .when(unsaved, |d| {
                     d.child(ui::hint(
-                        "It has changes that are not saved; they stay open here.",
+                        t!("It has changes that are not saved; they stay open here."),
                         false,
                         p,
                     ))
@@ -298,7 +300,7 @@ impl FilesView {
                         .flex()
                         .gap(z(6.))
                         .child(
-                            ui::btn("files-trash-go", "Move to trash", Btn::Danger, true, p)
+                            ui::btn("files-trash-go", t!("Move to trash"), Btn::Danger, true, p)
                                 .h(z(26.))
                                 .on_click(cx.listener(|this, _, _, cx| this.trash_it(cx))),
                         )

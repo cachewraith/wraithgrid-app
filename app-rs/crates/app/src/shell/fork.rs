@@ -6,6 +6,7 @@ use gpui_kit::*;
 use wraithgrid_chat::views::save_view;
 use wraithgrid_chat::{ChatItem, ChatThread, ItemLevel};
 use wraithgrid_core::types::PaneView;
+use wraithgrid_i18n::t;
 
 use super::Shell;
 use crate::chat_view::{
@@ -39,7 +40,7 @@ impl Shell {
         };
         if reply.is_none() && busy {
             notice(
-                "Wait for the answer to finish, or fork from an earlier reply.",
+                t!("Wait for the answer to finish, or fork from an earlier reply."),
                 cx,
             );
             return None;
@@ -48,9 +49,9 @@ impl Shell {
             let missing = fork_items(&items, reply).is_none();
             notice(
                 if missing {
-                    "That reply is no longer in this chat."
+                    t!("That reply is no longer in this chat.")
                 } else {
-                    "Nothing to fork yet."
+                    t!("Nothing to fork yet.")
                 },
                 cx,
             );

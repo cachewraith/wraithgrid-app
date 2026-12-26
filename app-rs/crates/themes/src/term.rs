@@ -4,6 +4,7 @@
 
 use crate::prefs::TerminalPalette;
 use crate::theme::{hex_to_rgba, theme_terminal, ThemeFile};
+use wraithgrid_i18n::t;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TerminalTheme {
@@ -119,7 +120,7 @@ fn from_app_theme(t: &ThemeFile) -> TerminalTheme {
 
 /// A palette's name in Settings.
 pub fn palette_label(p: TerminalPalette) -> &'static str {
-    scheme(p).map_or("Match app", |s| s.label)
+    scheme(p).map_or(t!("Match app"), |s| s.label)
 }
 
 /// The terminal theme for the current settings: `match` follows the drawn app theme (accent

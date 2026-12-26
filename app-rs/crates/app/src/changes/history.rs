@@ -5,6 +5,7 @@
 use crate::tokens::cpx;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use wraithgrid_i18n::t;
 
 use wraithgrid_git::{
     git_log, git_show, layout_graph, parse_patch, ref_labels, GitCli, GitCommit, GraphCommit,
@@ -249,10 +250,10 @@ impl ChangesPanel {
             return note(e.clone());
         }
         if !self.hist.loaded {
-            return note("Loading\u{2026}".into());
+            return note(t!("Loading\u{2026}").into());
         }
         if self.hist.commits.is_empty() {
-            return note("No commits yet.".into());
+            return note(t!("No commits yet.").into());
         }
         let view = cx.entity().downgrade();
         list(self.hist.list.clone(), move |ix, window, cx| {
@@ -288,9 +289,9 @@ impl ChangesPanel {
                         ui::btn(
                             "gh-more",
                             if loading {
-                                "Loading\u{2026}"
+                                t!("Loading\u{2026}")
                             } else {
-                                "Load more"
+                                t!("Load more")
                             },
                             Btn::Plain,
                             !loading,
@@ -304,13 +305,13 @@ impl ChangesPanel {
             }
             HRow::OpenNote(n) => {
                 let text = match n {
-                    0 => "Loading\u{2026}".to_string(),
+                    0 => t!("Loading\u{2026}").to_string(),
                     1 => match &self.hist.files {
                         Some(Err(e)) => e.clone(),
                         _ => String::new(),
                     },
-                    2 => "No file changes in this commit.".into(),
-                    _ => "Too large; only the first part is shown.".into(),
+                    2 => t!("No file changes in this commit.").into(),
+                    _ => t!("Too large; only the first part is shown.").into(),
                 };
                 self.through(
                     div()
@@ -491,9 +492,11 @@ impl ChangesPanel {
             )
             .when(on, |d| {
                 d.child(div().flex_none().flex().items_center().mr(z(8.)).child(
-                    ui::btn("gh-view", "View changes", Btn::Ghost, true, p).on_click(cx.listener(
-                        move |this, _, _, cx| this.view_commit(sha.clone(), subject.clone(), cx),
-                    )),
+                    ui::btn("gh-view", t!("View changes"), Btn::Ghost, true, p).on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.view_commit(sha.clone(), subject.clone(), cx)
+                        }),
+                    ),
                 ))
             })
             .into_any_element()
@@ -591,14 +594,7 @@ fn draw_through(row: &GraphRow, colors: &[Hsla; 6], b: Bounds<Pixels>, window: &
 
 /// `now`, `5m`, `3h`, `2d`, `4w`: how long ago a commit was made (`ago`).
 pub fn ago(ms: i64, now: i64) -> String {
-    let s = ((now - ms) / 1000).max(0);
-    match s {
-        0..=59 => "now".into(),
-        60..=3599 => format!("{}m", s / 60),
-        3600..=86_399 => format!("{}h", s / 3600),
-        86_400..=604_799 => format!("{}d", s / 86_400),
-        _ => format!("{}w", s / 604_800),
-    }
+    crate::lang::ago(ms, now)
 }
 
 #[cfg(test)]

@@ -5,6 +5,7 @@
 
 use crate::tokens::cpx;
 use std::rc::Rc;
+use wraithgrid_i18n::{t, tn};
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -344,10 +345,7 @@ impl ChatView {
         let sum = div()
             .id(SharedString::from(format!("cfiles-{id}")))
             .role(Role::Button)
-            .aria_label(format!(
-                "{n} {} changed",
-                if n == 1 { "file" } else { "files" }
-            ))
+            .aria_label(tn!(n, "{n} file changed", "{n} files changed"))
             .aria_expanded(open)
             .min_h(cpx(24.))
             .flex()
@@ -361,10 +359,7 @@ impl ChatView {
                 12.,
                 theme.muted_foreground,
             ))
-            .child(format!(
-                "{n} {} changed",
-                if n == 1 { "file" } else { "files" }
-            ))
+            .child(tn!(n, "{n} file changed", "{n} files changed"))
             .when(edits.add + edits.del > 0, |d| {
                 d.child(counts(edits.add, edits.del))
             })
@@ -374,14 +369,14 @@ impl ChatView {
             }));
         let go = div()
             .id(SharedString::from(format!("cfiles-go-{id}")))
-            .a11y_button("View diff")
+            .a11y_button(t!("View diff"))
             .min_h(cpx(24.))
             .flex()
             .items_center()
             .cursor_pointer()
             .underline()
             .hover(|d| d.text_color(theme.foreground))
-            .child("View diff")
+            .child(t!("View diff"))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatViewEvent::ShowTurnChanges)));
         let fold = format!("{}-files-{id}", self.pane_id);
         let list = crate::motion::folding(fold.clone(), open).then(|| {
@@ -394,7 +389,7 @@ impl ChatView {
                 .flex()
                 .flex_col()
                 .children(edits.files.iter().map(|f| {
-                    let tip: SharedString = format!("{}: open the file", f.path).into();
+                    let tip: SharedString = t!("{path}: open the file", path = f.path).into();
                     div()
                         .id(SharedString::from(format!("cfile-{id}-{}", f.path)))
                         .a11y_button(tip.clone())

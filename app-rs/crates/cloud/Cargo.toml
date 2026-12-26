@@ -14,4 +14,5 @@ chrono = { version = "=0.4.45", default-features = false, features = ["clock", "
 getrandom = "=0.3.4"
 sha2 = "=0.11.1"
 ureq = { version = "=3.5.1", default-features = false, features = ["rustls"] }
+wraithgrid-i18n = { path = "../i18n" }
 wraithgrid-process = { path = "../process" }

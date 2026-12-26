@@ -6,6 +6,7 @@
 
 use crate::tokens::cpx;
 use std::collections::HashSet;
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
@@ -108,21 +109,21 @@ fn home_dir_of(cli: AgentCli) -> Option<&'static str> {
 
 fn sign_in_note(cli: AgentCli) -> &'static str {
     if cli.spec().sign_in == SignIn::Shared {
-        "One login shared by all its accounts"
+        t!("One login shared by all its accounts")
     } else if can_dialog(cli) {
-        "Sign in here, in your browser"
+        t!("Sign in here, in your browser")
     } else {
-        "Signs in when its first pane starts"
+        t!("Signs in when its first pane starts")
     }
 }
 
 /// What the name step says about a sign-in that happens outside this dialog (#269). Whether
 /// agy is signed in can't be asked without running it in a terminal.
 fn sign_in_hint(cli: AgentCli) -> Option<&'static str> {
-    (cli == AgentCli::Agy).then_some(
+    (cli == AgentCli::Agy).then_some(t!(
         "If agy isn't signed in yet, open a terminal pane for this account: it asks you to \
-         sign in with Google there, and may open your browser for it.",
-    )
+         sign in with Google there, and may open your browser for it."
+    ))
 }
 
 /// Whether `dir` is already an account's config dir.
@@ -211,7 +212,7 @@ impl AccountsView {
     fn go_name(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("e.g. work")
+                .placeholder(t!("e.g. work"))
                 .default_value(name)
         });
         let sub = cx.subscribe_in(
@@ -322,7 +323,7 @@ impl AccountsView {
             .map(|i| i.read(cx).value().trim().to_string())
             .unwrap_or_default();
         if name.is_empty() {
-            d.error = Some("Enter a name.".into());
+            d.error = Some(t!("Enter a name.").into());
             return cx.notify();
         }
         let this_id = d.draft.as_ref().map(|x| x.id.clone());
@@ -331,7 +332,7 @@ impl AccountsView {
             .iter()
             .any(|a| Some(&a.id) != this_id.as_ref() && same_name(&a.name, &name))
         {
-            d.error = Some("An account with that name already exists.".into());
+            d.error = Some(t!("An account with that name already exists.").into());
             return cx.notify();
         }
         let folder = d.folder.clone();
@@ -589,19 +590,19 @@ impl AccountsView {
     ) -> AnyElement {
         let theme = cx.theme().clone();
         let (f, f2) = (ui::fill(cx), ui::fill2(cx));
-        let mut opts: Vec<(Option<String>, String)> = vec![(None, "No folder".into())];
+        let mut opts: Vec<(Option<String>, String)> = vec![(None, t!("No folder").into())];
         opts.extend(folders.iter().map(|f| (Some(f.id.clone()), f.name.clone())));
         let label = opts
             .iter()
             .find(|(id, _)| *id == current)
-            .map_or("No folder".to_string(), |(_, n)| n.clone());
+            .map_or(t!("No folder").to_string(), |(_, n)| n.clone());
         let chevron = crate::icons::named("Chevron", z(12.), fa(cx)).map(|s| {
             s.with_transformation(Transformation::rotate(radians(std::f32::consts::FRAC_PI_2)))
         });
         let button = div()
             .id("add-folder")
             .role(Role::ComboBox)
-            .aria_label("Folder")
+            .aria_label(t!("Folder"))
             .aria_expanded(open)
             .w_full()
             .h(z(34. * crate::theme::density(cx)))
@@ -736,7 +737,7 @@ impl AccountsView {
             .text_size(z(12.))
             .text_color(fa(cx))
             .children(
-                ["Provider", "Sign in", "Name"]
+                [t!("Provider"), t!("Sign in"), t!("Name")]
                     .iter()
                     .enumerate()
                     .map(|(i, s)| {
@@ -773,13 +774,13 @@ impl AccountsView {
             );
         let label = cli.spec().label;
         let title = match d.step {
-            Step::Provider => "Add account".to_string(),
+            Step::Provider => t!("Add account").to_string(),
             Step::Missing => d.cli_check.title(cli),
-            Step::Method => format!("{label} login"),
-            Step::SignIn => format!("Sign in to {}", login_service(cli)),
+            Step::Method => t!("{label} login", label = label),
+            Step::SignIn => t!("Sign in to {cli}", cli = login_service(cli)),
             Step::Name => match d.who.as_ref().and_then(|w| w.email.as_ref()) {
-                Some(email) => format!("Signed in as {email}"),
-                None => "Name this account".to_string(),
+                Some(email) => t!("Signed in as {email}", email = email),
+                None => t!("Name this account").to_string(),
             },
         };
         let checking = d.cli_check.running();
@@ -817,7 +818,7 @@ impl AccountsView {
                     dialog_body()
                         .gap(z(0.))
                         .child(
-                            ui::hint("Which CLI will this account run? You can add several accounts of each.", cx)
+                            ui::hint(t!("Which CLI will this account run? You can add several accounts of each."), cx)
                                 .mb(z(10.)),
                         )
                         .child(div().flex().flex_col().gap(z(6.)).children(opts))
@@ -826,17 +827,33 @@ impl AccountsView {
                 parts.push(
                     dialog_foot()
                         .child(
-                            button("add-cancel", "Cancel", None, Btn::Ghost, false, true, cx)
-                                .on_click(cx.listener(|this, _, _, cx| this.close_add(cx))),
+                            button(
+                                "add-cancel",
+                                t!("Cancel"),
+                                None,
+                                Btn::Ghost,
+                                false,
+                                true,
+                                cx,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.close_add(cx))),
                         )
                         .child(div().flex_1())
                         .child(
-                            button("add-next", "Continue", None, Btn::Solid, false, !busy, cx)
-                                .when(!busy, |b| {
-                                    b.on_click(cx.listener(|this, _, window, cx| {
-                                        this.check_cli(Then::Provider, window, cx)
-                                    }))
-                                }),
+                            button(
+                                "add-next",
+                                t!("Continue"),
+                                None,
+                                Btn::Solid,
+                                false,
+                                !busy,
+                                cx,
+                            )
+                            .when(!busy, |b| {
+                                b.on_click(cx.listener(|this, _, window, cx| {
+                                    this.check_cli(Then::Provider, window, cx)
+                                }))
+                            }),
                         )
                         .into_any_element(),
                 );
@@ -849,17 +866,19 @@ impl AccountsView {
                         "add-new".into(),
                         !pick_reuse,
                         None,
-                        div().child("Sign in with a new login").into_any_element(),
+                        div()
+                            .child(t!("Sign in with a new login"))
+                            .into_any_element(),
                         if can_dialog(cli) {
-                            "Opens your browser"
+                            t!("Opens your browser")
                         } else {
-                            "It asks when its first pane starts"
+                            t!("It asks when its first pane starts")
                         }
                         .into(),
                         None,
                         cx,
                     )
-                    .aria_label("Sign in with a new login")
+                    .aria_label(t!("Sign in with a new login"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(d) = &mut this.add {
                             d.reuse = false;
@@ -874,7 +893,7 @@ impl AccountsView {
                         div()
                             .flex()
                             .gap(z(5.))
-                            .child("Reuse the login in")
+                            .child(t!("Reuse the login in"))
                             .child(
                                 div()
                                     .font_family(crate::terminal::mono(cx))
@@ -884,15 +903,15 @@ impl AccountsView {
                             )
                             .into_any_element(),
                         if d.reuse_dir.is_some() {
-                            "Used where it is; nothing is copied"
+                            t!("Used where it is; nothing is copied")
                         } else {
-                            "The one your terminal uses now; nothing is copied"
+                            t!("The one your terminal uses now; nothing is copied")
                         }
                         .into(),
                         None,
                         cx,
                     )
-                    .aria_label(format!("Reuse the login in {dir}"))
+                    .aria_label(t!("Reuse the login in {dir}", dir = dir))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(d) = &mut this.add {
                             d.reuse = true;
@@ -917,13 +936,13 @@ impl AccountsView {
                             div().mt(z(10.)).flex().child(
                                 div()
                                     .id("add-other-dir")
-                                    .a11y_button("Use another existing folder…")
+                                    .a11y_button(t!("Use another existing folder…"))
                                     .text_size(z(13.))
                                     .text_color(link_color)
                                     .underline()
                                     .cursor_pointer()
                                     .hover(|d| d.text_color(tx))
-                                    .child("Use another existing folder…")
+                                    .child(t!("Use another existing folder…"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.pick_folder(window, cx)
                                     })),
@@ -937,24 +956,31 @@ impl AccountsView {
                 parts.push(
                     dialog_foot()
                         .child(
-                            button("add-back", "Back", None, Btn::Ghost, false, true, cx).on_click(
-                                cx.listener(|this, _, _, cx| {
+                            button("add-back", t!("Back"), None, Btn::Ghost, false, true, cx)
+                                .on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(d) = &mut this.add {
                                         d.error = None;
                                         d.step = Step::Provider;
                                     }
                                     cx.notify();
-                                }),
-                            ),
+                                })),
                         )
                         .child(div().flex_1())
                         .child(
-                            button("add-next", "Continue", None, Btn::Solid, false, !busy, cx)
-                                .when(!busy, |b| {
-                                    b.on_click(cx.listener(|this, _, window, cx| {
-                                        this.check_cli(Then::Method, window, cx)
-                                    }))
-                                }),
+                            button(
+                                "add-next",
+                                t!("Continue"),
+                                None,
+                                Btn::Solid,
+                                false,
+                                !busy,
+                                cx,
+                            )
+                            .when(!busy, |b| {
+                                b.on_click(cx.listener(|this, _, window, cx| {
+                                    this.check_cli(Then::Method, window, cx)
+                                }))
+                            }),
                         )
                         .into_any_element(),
                 );
@@ -976,7 +1002,7 @@ impl AccountsView {
                     parts.push(
                         dialog_foot()
                             .child(
-                                button("add-back", "Back", None, Btn::Ghost, false, true, cx)
+                                button("add-back", t!("Back"), None, Btn::Ghost, false, true, cx)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.discard_draft(cx);
                                         if let Some(d) = &mut this.add {
@@ -1011,9 +1037,7 @@ impl AccountsView {
                 let from_email = d.who.as_ref().is_some_and(|w| w.email.is_some());
                 // `.add-msg.warn`: 12.5px, 9 12, radius 10 on `--fill`, the text `--warn`.
                 let twin = self.twin().map(|(email, name)| {
-                    let text = format!(
-                        "{email} is already added as “{name}”. Two accounts on one login share the same usage limits."
-                    );
+                    let text = t!("{email} is already added as “{name}”. Two accounts on one login share the same usage limits.", email = email, name = name);
                     div()
                         .id("add-twin")
                         .role(Role::Status)
@@ -1035,7 +1059,7 @@ impl AccountsView {
                         .flex()
                         .flex_col()
                         .gap(z(6.))
-                        .child(ui::label("Folder", cx))
+                        .child(ui::label(t!("Folder"), cx))
                         .child(self.folder_select(
                             &folders,
                             d.folder.clone(),
@@ -1051,14 +1075,14 @@ impl AccountsView {
                         .flex()
                         .flex_col()
                         .gap(z(6.))
-                        .child(ui::label("Name", cx))
+                        .child(ui::label(t!("Name"), cx))
                         .child(field(&input, None, 34. * crate::theme::density(cx), cx))
                         .child(
                             ui::hint(
                                 if from_email {
-                                    "From the email. Change it if you like."
+                                    t!("From the email. Change it if you like.")
                                 } else {
-                                    "Shown in pickers and pane headers."
+                                    t!("Shown in pickers and pane headers.")
                                 },
                                 cx,
                             )
@@ -1087,14 +1111,22 @@ impl AccountsView {
                 parts.push(
                     dialog_foot()
                         .child(
-                            button("add-cancel", "Cancel", None, Btn::Ghost, false, true, cx)
-                                .on_click(cx.listener(|this, _, _, cx| this.close_add(cx))),
+                            button(
+                                "add-cancel",
+                                t!("Cancel"),
+                                None,
+                                Btn::Ghost,
+                                false,
+                                true,
+                                cx,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.close_add(cx))),
                         )
                         .child(div().flex_1())
                         .child(
                             button(
                                 "add-open",
-                                "Add and open a pane",
+                                t!("Add and open a pane"),
                                 None,
                                 Btn::Plain,
                                 false,
@@ -1110,12 +1142,22 @@ impl AccountsView {
                             }),
                         )
                         .child(
-                            button("add-ok", "Add account", None, Btn::Solid, false, !busy, cx)
-                                .when(!busy, |b| {
-                                    b.on_click(cx.listener(|this, _, window, cx| {
+                            button(
+                                "add-ok",
+                                t!("Add account"),
+                                None,
+                                Btn::Solid,
+                                false,
+                                !busy,
+                                cx,
+                            )
+                            .when(!busy, |b| {
+                                b.on_click(
+                                    cx.listener(|this, _, window, cx| {
                                         this.finish(false, window, cx)
-                                    }))
-                                }),
+                                    }),
+                                )
+                            }),
                         )
                         .into_any_element(),
                 );

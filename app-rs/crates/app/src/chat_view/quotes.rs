@@ -4,6 +4,7 @@
 
 use crate::tokens::cpx;
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -88,7 +89,7 @@ impl ChatView {
                 .id(SharedString::from(format!("quote-{}-{i}", self.pane_id)))
                 .group(group.clone())
                 .role(Role::Button)
-                .aria_label(format!("Quote {}", i + 1))
+                .aria_label(t!("Quote {i}", i = i + 1))
                 .aria_expanded(open)
                 .relative()
                 .flex_none()
@@ -113,8 +114,12 @@ impl ChatView {
                 .text_color(theme.muted_foreground)
                 .cursor_pointer()
                 .tooltip(move |window, cx| {
-                    crate::tooltip::tip(if open { "Show less" } else { "Show all" })
-                        .build(window, cx)
+                    crate::tooltip::tip(if open {
+                        t!("Show less")
+                    } else {
+                        t!("Show all")
+                    })
+                    .build(window, cx)
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.x.quote_open = if this.x.quote_open == Some(i) {
@@ -138,13 +143,13 @@ impl ChatView {
                         .gap(cpx(5.))
                         .text_size(cpx(12.))
                         .child(icon(Icon::Quote, 11., theme.muted_foreground))
-                        .child("Selection")
-                        .when(q.trimmed, |d| d.child("· trimmed")),
+                        .child(t!("Selection"))
+                        .when(q.trimmed, |d| d.child(t!("· trimmed"))),
                 )
                 .child(
                     div()
                         .id(SharedString::from(format!("unquote-{}-{i}", self.pane_id)))
-                        .a11y_button(format!("Remove quote {}", i + 1))
+                        .a11y_button(t!("Remove quote {i}", i = i + 1))
                         .cursor_pointer()
                         .absolute()
                         .top(cpx(4.))
@@ -182,7 +187,7 @@ impl ChatView {
                 div()
                     .id(SharedString::from(format!("quote-full-{}", self.pane_id)))
                     .role(Role::Region)
-                    .aria_label("Quoted text")
+                    .aria_label(t!("Quoted text"))
                     .mt_2()
                     .mx(cpx(4.))
                     .py_2()
@@ -204,7 +209,7 @@ impl ChatView {
                 .child(
                     div()
                         .id(SharedString::from(format!("quotes-{}", self.pane_id)))
-                        .aria_label("Quoted")
+                        .aria_label(t!("Quoted"))
                         .pt(cpx(6.))
                         .px(cpx(4.))
                         .flex()
@@ -259,9 +264,9 @@ impl ChatView {
                     .role(Role::Button)
                     .aria_label(if long {
                         if open {
-                            "Show less of the quote"
+                            t!("Show less of the quote")
                         } else {
-                            "Show all of the quote"
+                            t!("Show all of the quote")
                         }
                     } else {
                         "Quote"
@@ -317,7 +322,7 @@ impl ChatView {
             .child(
                 div()
                     .id(SharedString::from(format!("cmq-go-{id}-{k}")))
-                    .a11y_button("Show in chat")
+                    .a11y_button(t!("Show in chat"))
                     .flex_none()
                     .text_size(cpx(12.))
                     .text_color(theme.muted_foreground)
@@ -326,9 +331,9 @@ impl ChatView {
                     .group_hover(group, |d| d.opacity(1.))
                     .hover(|d| d.text_color(theme.foreground).underline())
                     .tooltip(|window, cx| {
-                        crate::tooltip::tip("Scroll to where this came from").build(window, cx)
+                        crate::tooltip::tip(t!("Scroll to where this came from")).build(window, cx)
                     })
-                    .child("Show in chat")
+                    .child(t!("Show in chat"))
                     .on_click(cx.listener(move |this, _, _, cx| jump2(this, cx))),
             )
             .into_any_element()
