@@ -3,10 +3,10 @@
 //! October, switching at 01:00 UTC), as the TS tests set `TZ=Europe/Berlin`.
 #![allow(dead_code)]
 
+use beekumi_core::config::{ScheduleTarget, ScheduleWhen, ScheduledJob};
 use chrono::{
     Datelike, FixedOffset, MappedLocalTime, NaiveDate, NaiveDateTime, TimeDelta, TimeZone,
 };
-use wraithgrid_core::config::{ScheduleTarget, ScheduleWhen, ScheduledJob};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Berlin;
@@ -65,7 +65,7 @@ pub const TZ: Berlin = Berlin;
 
 /// A local `YYYY-MM-DDTHH:mm` in Berlin as ms.
 pub fn at(s: &str) -> i64 {
-    wraithgrid_schedule::parse_local(&TZ, s).expect("a local date-time")
+    beekumi_schedule::parse_local(&TZ, s).expect("a local date-time")
 }
 
 /// A plain enabled weekly job, as the job form makes one.

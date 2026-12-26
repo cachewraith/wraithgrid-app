@@ -28,11 +28,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use beekumi_chat::live::{restore, with_live};
+use beekumi_chat::*;
+use beekumi_core::host::client::{MismatchChoice, PaneHost, PaneHostDeps};
 use play::{play, recording, same, Act, User};
 use serde_json::{json, Value};
-use wraithgrid_chat::live::{restore, with_live};
-use wraithgrid_chat::*;
-use wraithgrid_core::host::client::{MismatchChoice, PaneHost, PaneHostDeps};
 
 // ---- A host ----------------------------------------------------------------------------------
 

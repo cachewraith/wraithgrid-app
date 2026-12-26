@@ -5,10 +5,10 @@
 //! decision). Shapes checked against real output (tests/fixtures/codex-chat.ndjson). Model,
 //! effort and mode go with each `turn/start`, so they switch without a restart.
 
+use beekumi_i18n::t;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
-use wraithgrid_i18n::t;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -787,7 +787,7 @@ impl CodexAdapter {
                 out.replies.push(json!({
                     "jsonrpc": "2.0",
                     "id": id,
-                    "error": { "code": -32601, "message": "Not supported by Wraithgrid" }
+                    "error": { "code": -32601, "message": "Not supported by Beekumi" }
                 }));
             }
         }
@@ -986,7 +986,7 @@ impl ChatAdapter for CodexAdapter {
 
     fn hello(&mut self) -> Vec<Value> {
         let params = json!({
-            "clientInfo": { "name": "wraithgrid", "title": "Wraithgrid", "version": "1" },
+            "clientInfo": { "name": "beekumi", "title": "Beekumi", "version": "1" },
             "capabilities": null
         });
         vec![self.request("initialize", params)]

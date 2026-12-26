@@ -3,22 +3,22 @@
 //! `ShellRow`).
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_i18n::t;
 
 use super::{
     chip, chips, error_text, hint, hint_owned, row, set_row, small_button, z, Field, SettingsEvent,
     SettingsView,
 };
-use wraithgrid_core::agent_cli::AgentCli;
-use wraithgrid_core::args::format_args;
-use wraithgrid_core::pane_env::Os;
-use wraithgrid_core::paths::{contract_home, home_dir};
-use wraithgrid_core::platform::{check_binary, find_on_path, list_shells};
-use wraithgrid_core::types::*;
-use wraithgrid_mods::shared_config::LinkOutcome;
+use beekumi_core::agent_cli::AgentCli;
+use beekumi_core::args::format_args;
+use beekumi_core::pane_env::Os;
+use beekumi_core::paths::{contract_home, home_dir};
+use beekumi_core::platform::{check_binary, find_on_path, list_shells};
+use beekumi_core::types::*;
+use beekumi_mods::shared_config::LinkOutcome;
 
 impl SettingsView {
     /// `detectClaude`: the override or PATH, and whether `--version` answers.
@@ -245,18 +245,18 @@ impl SettingsView {
         let theme = cx.theme().clone();
         let lines: Vec<AnyElement> = AgentCli::ALL
             .iter()
-            .filter(|c| wraithgrid_chat::extra_args::pref_key(c.as_str()).is_some())
+            .filter(|c| beekumi_chat::extra_args::pref_key(c.as_str()).is_some())
             .map(|cli| {
                 let field = Field::CliArgs(*cli);
                 let text = self.input(field).read(cx).value().to_string();
-                let note = match wraithgrid_chat::extra_args::extra_args(
+                let note = match beekumi_chat::extra_args::extra_args(
                     cli.as_str(),
                     &text,
                     cfg!(windows),
                 ) {
                     Err(e) => Some(t!("{e} Nothing is added.", e = e)),
                     Ok((_, dropped)) if !dropped.is_empty() => Some(t!(
-                        "Left out (Wraithgrid sets them): {dropped}",
+                        "Left out (Beekumi sets them): {dropped}",
                         dropped = dropped.join(" ")
                     )),
                     Ok(_) => None,
@@ -291,7 +291,7 @@ impl SettingsView {
             .collect();
         set_row(
             t!("Extra arguments for chats"),
-            Some(t!("Added after Wraithgrid's own when a chat starts, split like a shell line but never run through one.").into()),
+            Some(t!("Added after Beekumi's own when a chat starts, split like a shell line but never run through one.").into()),
             false,
             true,
             div().w_full().flex().flex_col().gap(z(6.)).children(lines),
@@ -353,8 +353,9 @@ impl SettingsView {
         )
         .child(chips(vec![a, b]))
         .when(busy, |d| d.child(hint(t!("Updating the accounts…"), cx)))
-        .child(hint(
-            t!("Kept in ~/.wraithgrid/shared/<provider>, first copied from that provider's own home (~/.claude, ~/.codex…), which is left as it is. claude: CLAUDE.md, settings, skills, plugins, agents, commands. codex: AGENTS.md, skills, prompts. Files an account already had are kept as backups."),
+        .child(hint_owned(
+            t!("Kept in ~/.beekumi/shared/<provider>, first copied from that provider's own home (~/.claude, ~/.codex…), which is left as it is. claude: CLAUDE.md, settings, skills, plugins, agents, commands. codex: AGENTS.md, skills, prompts. Files an account already had are kept as backups.")
+                .replace(".beekumi", beekumi_home::dir_name(&beekumi_core::paths::home_dir())),
             cx,
         ))
         .when_some(self.shared_error.clone(), |d, e| d.child(error_text(e, cx)))

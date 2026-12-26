@@ -466,7 +466,7 @@ fn wire_tool(it: &ToolItem, approvals: WebApprovals) -> WireItem {
 // ---- commands, background, settings ---------------------------------------------------------------
 
 /// The CLI's commands for the web's `/` menu: what the desktop's own menu lists from the CLI
-/// (without Wraithgrid's own and files), cut to fit COMMANDS_BUDGET. (The TS memoises this per
+/// (without Beekumi's own and files), cut to fit COMMANDS_BUDGET. (The TS memoises this per
 /// command list; callers here can cache it the same way.)
 pub fn wire_commands(slash: &[SlashItem]) -> Vec<WireCommand> {
     let mut out: Vec<WireCommand> = Vec::new();

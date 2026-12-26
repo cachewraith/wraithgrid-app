@@ -3,11 +3,11 @@
 //! leaves it without a key), a `when` pick, and Reset when it differs from the default. The
 //! rules are the core keymap's (`binding_problem`).
 
+use beekumi_i18n::{t, tr};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_i18n::{t, tr};
 
 use super::logic::{
     fixed_rows, matches, setting_for, shortcut_group, when_label, SHORTCUT_GROUPS, SHORTCUT_ORDER,
@@ -15,11 +15,11 @@ use super::logic::{
 };
 use super::{faint, fill, ghost_button, hair, z, PickSize, SettingsView};
 use crate::keymap::{entries, MAC};
-use wraithgrid_core::shortcuts::{
+use beekumi_core::shortcuts::{
     binding_from_press, binding_hint, binding_keys, binding_problem, default_entry,
     label as shortcut_label, Entry, Press,
 };
-use wraithgrid_core::types::ShortcutId;
+use beekumi_core::types::ShortcutId;
 
 impl SettingsView {
     pub(super) fn keymap(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {

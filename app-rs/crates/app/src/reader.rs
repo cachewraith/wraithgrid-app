@@ -3,9 +3,9 @@
 //! computer's speech command (`speech.rs`). One read at a time across the window; a note under
 //! the reply for a few seconds when there is nothing to read or no voice.
 
+use beekumi_i18n::{mark, tr};
 use std::sync::Arc;
 use std::time::Duration;
-use wraithgrid_i18n::{mark, tr};
 
 use gpui_kit::*;
 use markdown::mdast::Node;
@@ -117,13 +117,13 @@ impl Reader {
 
 /// Settings → Read aloud voice (`readVoice`; empty: the speech command's own).
 pub fn read_voice(prefs: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
-    let v = wraithgrid_core::prefs::text(prefs, "readVoice").trim();
+    let v = beekumi_core::prefs::text(prefs, "readVoice").trim();
     (!v.is_empty()).then(|| v.to_string())
 }
 
 /// Settings → Read aloud speed, percent (`readSpeed`, 50–200, 100 when unset).
 pub fn read_rate(prefs: &serde_json::Map<String, serde_json::Value>) -> u32 {
-    match wraithgrid_core::prefs::number(prefs, "readSpeed") {
+    match beekumi_core::prefs::number(prefs, "readSpeed") {
         n if n <= 0 => 100,
         n => n.clamp(50, 200) as u32,
     }

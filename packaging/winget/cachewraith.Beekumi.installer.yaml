@@ -1,4 +1,4 @@
-PackageIdentifier: cachewraith.Wraithgrid
+PackageIdentifier: cachewraith.Beekumi
 PackageVersion: 1.9.0
 InstallerType: nullsoft
 Scope: user
@@ -8,7 +8,7 @@ InstallModes:
 UpgradeBehavior: install
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/cachewraith/wraithgrid/releases/download/v1.9.0/Wraithgrid-Setup-1.9.0-x64.exe
+    InstallerUrl: https://github.com/cachewraith/wraithgrid/releases/download/v1.9.0/Beekumi-Setup-1.9.0-x64.exe
     InstallerSha256: 'e17aea4b3150bf051326a6499eef297078ce1b99f34a3344373aeb424c4b6300'
 ManifestType: installer
 ManifestVersion: 1.6.0

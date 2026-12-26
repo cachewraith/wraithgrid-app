@@ -4,23 +4,23 @@
 //! `assets/agent-page.js`, run where the page can't reach it (`world.rs`).
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::t;
 
 use crate::switch::Switch;
+use beekumi_core::agent_tools::picture::picture;
+use beekumi_core::agent_tools::preview::{
+    check_answers, clean_url, command, doing, page_line, read_text, resolve_url, Action,
+};
+use beekumi_core::agent_tools::ToolReply;
+use beekumi_core::preview::{is_local_url, PreviewFailure};
 use futures::future::{select, Either};
 use futures::lock::Mutex;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::{json, Value};
-use wraithgrid_core::agent_tools::picture::picture;
-use wraithgrid_core::agent_tools::preview::{
-    check_answers, clean_url, command, doing, page_line, read_text, resolve_url, Action,
-};
-use wraithgrid_core::agent_tools::ToolReply;
-use wraithgrid_core::preview::{is_local_url, PreviewFailure};
 
 use super::{PreviewView, PreviewViewEvent, State};
 

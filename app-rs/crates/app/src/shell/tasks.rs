@@ -2,12 +2,12 @@
 //! in its box, in the project's folder or in a worktree named after the issue; which Linear
 //! team or Jira project a project is about; and letting a chat's issue go.
 
+use beekumi_core::config::Config;
+use beekumi_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
+use beekumi_core::task_link::{TaskLink, TaskScope, TaskSource};
+use beekumi_git::{add_worktree, GitCli, WorktreeFrom};
+use beekumi_i18n::t;
 use gpui_kit::*;
-use wraithgrid_core::config::Config;
-use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
-use wraithgrid_core::task_link::{TaskLink, TaskScope, TaskSource};
-use wraithgrid_git::{add_worktree, GitCli, WorktreeFrom};
-use wraithgrid_i18n::t;
 
 use super::Shell;
 
@@ -58,7 +58,7 @@ impl Shell {
             Ok((_, _, cwd)) => cwd,
             Err(e) => return done(Some(e), cx),
         };
-        let prefix = wraithgrid_core::prefs::text(&self.config().settings.prefs, "branchPrefix");
+        let prefix = beekumi_core::prefs::text(&self.config().settings.prefs, "branchPrefix");
         let Some(name) = chat.branch.as_ref().map(|b| format!("{prefix}{b}")) else {
             let err = self.open_task_chat(pane_id, None, &chat, window, cx);
             return done(err, cx);

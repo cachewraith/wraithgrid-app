@@ -1,8 +1,8 @@
 //! A coordinated team's branches (#282): what a worker's `team/…` branch has that the project's
 //! branch doesn't, and merging it once the user confirmed that. Nothing else merges them.
 
+use beekumi_i18n::t;
 use std::path::{Path, PathBuf};
-use wraithgrid_i18n::t;
 
 use crate::git::{commit_all, current_branch, is_own_worktree, parse_status, STATUS_ARGS};
 use crate::race::merge_into;
@@ -19,7 +19,7 @@ pub struct TeamWork {
 }
 
 fn team_branch(branch: &str) -> Result<(), String> {
-    match branch.starts_with("team/") && wraithgrid_core::git_url::valid_branch_name(branch) {
+    match branch.starts_with("team/") && beekumi_core::git_url::valid_branch_name(branch) {
         true => Ok(()),
         false => Err(t!("Not a team branch.").into()),
     }

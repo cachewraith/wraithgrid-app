@@ -6,9 +6,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use beekumi_usage::*;
 use chrono::DateTime;
 use serde_json::{json, Value};
-use wraithgrid_usage::*;
 
 fn now() -> i64 {
     ms("2026-11-02T03:00:00Z")

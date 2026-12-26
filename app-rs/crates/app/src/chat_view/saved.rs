@@ -4,14 +4,14 @@
 //! one picked (`shell/saved.rs`).
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::sync::RwLock;
-use wraithgrid_i18n::t;
 
+use beekumi_chat::slash::{saved_item, split_mentions, SlashItem};
+use beekumi_core::saved::{SavedItem, SavedKind};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::slash::{saved_item, split_mentions, SlashItem};
-use wraithgrid_core::saved::{SavedItem, SavedKind};
 
 use super::{ChatView, ChatViewEvent};
 use crate::a11y::A11y as _;
@@ -275,7 +275,7 @@ impl ChatView {
             .child(super::ic::ic("Bookmark", 14., crate::theme::faint(cx)))
             .on_click(cx.listener(move |_, _, _, cx| {
                 // What looks like a placeholder in a message was sent as written.
-                let text = wraithgrid_core::saved::escape(&text);
+                let text = beekumi_core::saved::escape(&text);
                 cx.emit(ChatViewEvent::Saved(SavedAsk::New(text)));
             }))
             .into_any_element()

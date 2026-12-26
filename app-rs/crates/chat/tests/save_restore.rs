@@ -4,9 +4,9 @@
 
 mod play;
 
+use beekumi_chat::chat_adapter_for;
 use play::{play, recording, CLIS};
 use serde_json::Value;
-use wraithgrid_chat::chat_adapter_for;
 
 #[test]
 fn an_adapter_saved_after_any_line_goes_on_the_same() {

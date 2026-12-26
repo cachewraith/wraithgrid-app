@@ -137,10 +137,10 @@ def names(cache, tmp):
     fb.setupHorizontalMetrics(widths)
     fb.setupHorizontalHeader(ascent=1005, descent=-295)
     fb.setupNameTable({
-        "familyName": "Wraithgrid Language Names",
+        "familyName": "Beekumi Language Names",
         "styleName": "Regular",
         # GPUI's font list on Linux drops a font without a PostScript name.
-        "psName": "WraithgridLanguageNames-Regular",
+        "psName": "BeekumiLanguageNames-Regular",
         "copyright": "Noto Sans CJK: (c) 2014-2021 Adobe (http://www.adobe.com/). SIL Open Font License 1.1.",
     })
     fb.setupOS2(sTypoAscender=1005, sTypoDescender=-295, usWinAscent=1005, usWinDescent=295)

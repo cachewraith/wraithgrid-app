@@ -7,8 +7,8 @@
 //! `--log-failed` prints the whole job, ending in its clean-up. So the failed step's lines are
 //! picked by the times GitHub gives for the step, up to its last error line.
 
+use beekumi_i18n::t;
 use std::path::Path;
-use wraithgrid_i18n::t;
 
 use serde_json::Value;
 
@@ -266,7 +266,7 @@ fn tail(lines: &[&str], lines_max: usize, chars_max: usize) -> (String, bool) {
     let kept: Vec<String> = lines
         .iter()
         .map(|l| {
-            let l = wraithgrid_core::login::strip_ansi(l);
+            let l = beekumi_core::login::strip_ansi(l);
             // A progress line drawn over itself: what it ended as.
             let l = l.rsplit('\r').find(|p| !p.trim().is_empty()).unwrap_or("");
             clean(l, usize::MAX).trim_end().to_string()

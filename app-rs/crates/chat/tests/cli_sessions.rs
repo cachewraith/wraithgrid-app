@@ -5,13 +5,13 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde_json::json;
-use wraithgrid_chat::cli_sessions::{
-    claude_dir_name, merge_sessions, read_head, read_transcript, scan_account, CliAccount,
-    CliSession, ProjectFolder, SessionCache, SessionCli, TranscriptEntry, HEAD_BYTES,
-    PER_ACCOUNT_MAX,
+use beekumi_chat::cli_sessions::{
+    claude_dir_name, claude_session_saved, merge_sessions, read_head, read_transcript,
+    scan_account, view_with, CliAccount, CliSession, ProjectFolder, SessionCache, SessionCli,
+    TranscriptEntry, HEAD_BYTES, PER_ACCOUNT_MAX,
 };
-use wraithgrid_chat::ChatEvent;
+use beekumi_chat::{ChatEvent, ChatItem, ChatThread};
+use serde_json::json;
 
 const SID: &str = "bb740a2b-b0b4-422a-b18f-89ef6a25b391";
 const SID2: &str = "0c5e4a52-6d2d-4c39-9a8e-1f2b3c4d5e6f";
@@ -210,7 +210,7 @@ fn lists_codex_rollouts_whose_meta_names_the_folder() {
 fn lists_worktree_folders_too_and_gives_back_the_folder_as_configured() {
     let e = env();
     let acc = account(&e.base.join("accounts/work"), SessionCli::Claude);
-    let tree = e.base.join(".wraithgrid/worktrees/my.app/feat-x");
+    let tree = e.base.join(".beekumi/worktrees/my.app/feat-x");
     fs::create_dir_all(&tree).unwrap();
     write_claude(
         &acc.dir,
@@ -221,13 +221,13 @@ fn lists_worktree_folders_too_and_gives_back_the_folder_as_configured() {
     let folders = [
         folder(&e.project),
         ProjectFolder {
-            configured: "~/.wraithgrid/worktrees/my.app/feat-x".into(),
+            configured: "~/.beekumi/worktrees/my.app/feat-x".into(),
             path: tree.clone(),
         },
     ];
     let rows = scan_account(&acc, &folders);
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].cwd, "~/.wraithgrid/worktrees/my.app/feat-x");
+    assert_eq!(rows[0].cwd, "~/.beekumi/worktrees/my.app/feat-x");
 }
 
 #[test]
@@ -434,4 +434,46 @@ fn the_cache_sees_a_new_session() {
     if after != before {
         assert_eq!(cache.scan(&acc, &folders).len(), 2);
     }
+}
+
+#[test]
+fn what_the_cli_wrote_joins_the_saved_view() {
+    let e = env();
+    let acc = account(&e.base.join("accounts/work"), SessionCli::Claude);
+    write_claude(
+        &acc.dir,
+        &e.project,
+        SID,
+        &claude_session(&e.project, "fix the build"),
+    );
+    assert!(claude_session_saved(&acc.dir, SID));
+    assert!(!claude_session_saved(&acc.dir, SID2));
+    let (entries, _) = read_transcript(&acc, &[folder(&e.project)], SID).unwrap();
+    let asked = |view: &str| {
+        let thread = ChatThread::parse(Some(view));
+        assert_eq!(thread.session_id.as_deref(), Some(SID));
+        let texts = thread.items.iter().filter_map(|i| match i {
+            ChatItem::User { text, .. } => Some(text.clone()),
+            _ => None,
+        });
+        texts.collect::<Vec<_>>()
+    };
+    // No view yet: all of it.
+    let all = view_with(None, None, &entries, SID).unwrap();
+    assert_eq!(asked(&all)[0], "fix the build");
+    // Saved after the last entry: nothing new, and nothing twice.
+    assert_eq!(view_with(Some(&all), Some(i64::MAX), &entries, SID), None);
+    // One more message in the CLI, after the chat was saved; what waits in the chat stays.
+    let mut more = entries.clone();
+    more.push(TranscriptEntry::User {
+        at: Some(i64::MAX - 1),
+        user: "and the tests".into(),
+    });
+    let mut old: serde_json::Value = serde_json::from_str(&all).unwrap();
+    old["seed"] = json!("notes");
+    let next = view_with(Some(&old.to_string()), Some(i64::MAX - 2), &more, SID).unwrap();
+    let (before, after) = (asked(&all), asked(&next));
+    assert_eq!(after.len(), before.len() + 1);
+    assert_eq!(after.last().unwrap(), "and the tests");
+    assert!(next.contains("\"seed\":\"notes\""));
 }

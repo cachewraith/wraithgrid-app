@@ -3,15 +3,15 @@
 //! message box and types a command in a terminal. Everything goes by the pane, never by its
 //! account or CLI, so the same items work in every chat and after a switch.
 
+use beekumi_core::config::{drawer_pane_id, Pane, Settings};
+use beekumi_core::pane_env::Os;
+use beekumi_core::paths::{expand_home, home_dir};
+use beekumi_core::platform::{find_on_path, resolve_pane_shell};
+use beekumi_core::saved::{upsert, SavedItem, SavedKind, ShellKind};
+use beekumi_core::types::PaneView;
+use beekumi_i18n::t;
 use gpui_kit::base::TextSelection;
 use gpui_kit::*;
-use wraithgrid_core::config::{drawer_pane_id, Pane, Settings};
-use wraithgrid_core::pane_env::Os;
-use wraithgrid_core::paths::{expand_home, home_dir};
-use wraithgrid_core::platform::{find_on_path, resolve_pane_shell};
-use wraithgrid_core::saved::{upsert, SavedItem, SavedKind, ShellKind};
-use wraithgrid_core::types::PaneView;
-use wraithgrid_i18n::t;
 
 use super::hand_over::HandOver;
 use super::{Modal, Shell};
@@ -153,7 +153,7 @@ impl Shell {
         }
     }
 
-    /// What is known here of the placeholders Wraithgrid fills in.
+    /// What is known here of the placeholders Beekumi fills in.
     fn saved_values(
         &self,
         item: &SavedItem,
@@ -330,7 +330,7 @@ impl Shell {
         }
     }
 
-    /// Debug builds: `WRAITHGRID_OPEN=saved` opens the list, `saved-new` the form.
+    /// Debug builds: `BEEKUMI_OPEN=saved` opens the list, `saved-new` the form.
     pub(super) fn open_saved_from_env(
         &mut self,
         what: &str,

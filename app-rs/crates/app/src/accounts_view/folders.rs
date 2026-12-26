@@ -4,18 +4,18 @@
 //! what to change; the window changes the config.
 
 use crate::tokens::cpx;
+use beekumi_core::accounts::FOLDERS_MAX;
+use beekumi_core::config::{AccountFolder, Config};
+use beekumi_i18n::t;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_core::accounts::FOLDERS_MAX;
-use wraithgrid_core::config::{AccountFolder, Config};
-use wraithgrid_i18n::t;
 
 use super::{AccountsEvent, AccountsView};
 use crate::a11y::A11y as _;
 use crate::settings::screen::{self as ui, fa, field, hair, ic, menu_layer, mu, z, MenuItem};
-use wraithgrid_core::agent_cli::AgentCli;
+use beekumi_core::agent_cli::AgentCli;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum FolderOp {

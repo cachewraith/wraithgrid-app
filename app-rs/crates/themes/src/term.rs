@@ -4,7 +4,7 @@
 
 use crate::prefs::TerminalPalette;
 use crate::theme::{hex_to_rgba, theme_terminal, ThemeFile};
-use wraithgrid_i18n::t;
+use beekumi_i18n::t;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TerminalTheme {

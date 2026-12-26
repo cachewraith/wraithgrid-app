@@ -2,15 +2,15 @@
 //! log). Written with `write_file_atomic`, so only the user can read it. It belongs to a plugin
 //! *and* where it came from: the same id from another source starts with nothing.
 
+use beekumi_i18n::t;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-use wraithgrid_i18n::t;
 
+use beekumi_core::store::write_file_atomic;
 use serde_json::{Map, Value};
-use wraithgrid_core::store::write_file_atomic;
 
 use crate::manifest::{FieldKind, Manifest};
 
@@ -153,7 +153,7 @@ pub fn log(dir: &Path, lines: &[String]) {
         return;
     }
     let file = dir.join("log.txt");
-    let at = wraithgrid_core::store::iso_timestamp(SystemTime::now());
+    let at = beekumi_core::store::iso_timestamp(SystemTime::now());
     let mut new = String::new();
     for l in lines {
         let l = crate::text::line(l, LINE_MAX);

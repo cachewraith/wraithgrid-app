@@ -6,7 +6,7 @@
 use super::*;
 use crate::page::{btn, Btn};
 use crate::tokens::cpx;
-use wraithgrid_i18n::{t, tn};
+use beekumi_i18n::{t, tn};
 
 pub enum SwitcherEvent {
     Open(String),

@@ -45,8 +45,8 @@ impl Host {
             "lock": h.join("host.lock"), "log": dir.join("host.log"),
         });
         let set = json!({ "paths": paths, "appVersion": "9.9.9", "chatLogs": dir.join("logs") });
-        let child = Command::new(env!("CARGO_BIN_EXE_wraithgrid-host"))
-            .env("WRAITHGRID_HOST", set.to_string())
+        let child = Command::new(env!("CARGO_BIN_EXE_beekumi-host"))
+            .env("BEEKUMI_HOST", set.to_string())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

@@ -35,7 +35,7 @@ pub struct ArgsOptions {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub mode: Option<ChatMode>,
-    /// The project's memory (`wraithgrid_core::memory`), as the block a chat starts with. How
+    /// The project's memory (`beekumi_core::memory`), as the block a chat starts with. How
     /// it gets to the CLI is the adapter's: claude in its system prompt (`memory_file`),
     /// codex as the new thread's developer instructions, agy ahead of the first message of a
     /// new conversation. None: no memory, or Settings → Chat turned it off.
@@ -121,7 +121,7 @@ pub trait ChatAdapter: Send {
     }
 
     /// All it knows of the running process, for the saved view (ADR 0006): a CLI in the
-    /// background host is listened to again by another Wraithgrid. Only what was decoded or sent
+    /// background host is listened to again by another Beekumi. Only what was decoded or sent
     /// may change it, so the same lines after a restore mean the same.
     fn save(&self) -> Value;
     /// It keeps a message its CLI hasn't been sent yet.

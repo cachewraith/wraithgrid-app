@@ -1,15 +1,15 @@
 [package]
-name = "wraithgrid-bots"
+name = "beekumi-bots"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
-wraithgrid-i18n = { path = "../i18n" }
-wraithgrid-chat = { path = "../chat" }
-wraithgrid-core = { path = "../core" }
-wraithgrid-secrets = { path = "../secrets" }
+beekumi-i18n = { path = "../i18n" }
+beekumi-chat = { path = "../chat" }
+beekumi-core = { path = "../core" }
+beekumi-secrets = { path = "../secrets" }
 # Names of files and buttons nobody can guess; the relay's version.
 getrandom = "=0.3.4"
 serde.workspace = true

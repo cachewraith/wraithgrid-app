@@ -5,18 +5,18 @@
 //! crate's `compose` module.
 
 use crate::tokens::cpx;
+use beekumi_chat::compose::{
+    at_edge, history_step, prompt_history, quote_of, HistoryNav, Quote, QUOTES_MAX,
+};
+use beekumi_chat::present::format_duration;
+use beekumi_chat::ChatItem;
+use beekumi_i18n::{t, tn};
+use beekumi_schedule::SendLater;
 use gpui_kit::base::TextSelection;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::compose::{
-    at_edge, history_step, prompt_history, quote_of, HistoryNav, Quote, QUOTES_MAX,
-};
-use wraithgrid_chat::present::format_duration;
-use wraithgrid_chat::ChatItem;
-use wraithgrid_i18n::{t, tn};
-use wraithgrid_schedule::SendLater;
 
 use super::cards::CardHost as _;
 use super::{ChatView, ChatViewEvent};
@@ -120,7 +120,7 @@ impl Extras {
     /// reports; quotes and reports are taken.
     /// What `take_message` would send for `typed` (quotes first), without taking anything.
     pub fn take_message_preview(&self, typed: &str) -> String {
-        wraithgrid_chat::compose::with_quotes(&self.quotes, typed)
+        beekumi_chat::compose::with_quotes(&self.quotes, typed)
             .trim()
             .to_string()
     }
@@ -131,7 +131,7 @@ impl Extras {
             .filter(|t| !t.trim().is_empty())
             .collect::<Vec<_>>()
             .join("\n\n");
-        let text = wraithgrid_chat::compose::with_quotes(&self.quotes, &body)
+        let text = beekumi_chat::compose::with_quotes(&self.quotes, &body)
             .trim()
             .to_string();
         self.quotes.clear();
@@ -215,7 +215,7 @@ pub(super) fn box_btn(
 }
 
 fn hm(ms: i64) -> String {
-    let d = wraithgrid_schedule::local_of(&chrono::Local, ms);
+    let d = beekumi_schedule::local_of(&chrono::Local, ms);
     format!(
         "{:02}:{:02}",
         chrono::Timelike::hour(&d),
@@ -834,9 +834,9 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) {
         let at = input.read(cx).value().trim().to_string();
-        match wraithgrid_schedule::parse_local(&chrono::Local, &at) {
+        match beekumi_schedule::parse_local(&chrono::Local, &at) {
             None => self.x.later_error = Some(t!("Use a time like 2026-11-13T09:00.").into()),
-            Some(t) if t <= wraithgrid_usage::now_ms() => {
+            Some(t) if t <= beekumi_usage::now_ms() => {
                 self.x.later_error = Some(t!("Pick a time in the future.").into())
             }
             Some(_) if self.composer.read(cx).value().trim().is_empty() => {
@@ -927,11 +927,11 @@ impl ChatView {
         if !self.x.later_menu {
             return None;
         }
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let tomorrow = {
             use chrono::{Duration, Local, NaiveTime};
             let day = Local::now().date_naive() + Duration::days(1);
-            wraithgrid_schedule::local_ms(&Local, day.and_time(NaiveTime::from_hms_opt(9, 0, 0)?))
+            beekumi_schedule::local_ms(&Local, day.and_time(NaiveTime::from_hms_opt(9, 0, 0)?))
         };
         let row = |id: &'static str, label: String, hint: String| {
             div()
@@ -996,8 +996,7 @@ impl ChatView {
                         move |this, _, window, cx| {
                             this.x.later_menu = false;
                             this.x.later_error = None;
-                            let value =
-                                wraithgrid_schedule::to_local(&chrono::Local, now + 3_600_000);
+                            let value = beekumi_schedule::to_local(&chrono::Local, now + 3_600_000);
                             let input = cx.new(|cx| {
                                 InputState::new(window, cx)
                                     .placeholder("2026-11-13T09:00")
@@ -1098,7 +1097,7 @@ impl ChatView {
             return None;
         }
         let chips = self.x.files.iter().enumerate().map(|(i, f)| {
-            let name = wraithgrid_core::paths::base_name(f);
+            let name = beekumi_core::paths::base_name(f);
             let path = f.clone();
             let remove = div()
                 .id(SharedString::from(format!("unfile-{i}")))
@@ -1229,7 +1228,7 @@ impl ChatView {
     ) -> AnyElement {
         let theme = cx.theme().clone();
         let open = self.x.cards.opened.contains(id);
-        let from = wraithgrid_core::agent_cli::AgentCli::parse(from_cli)
+        let from = beekumi_core::agent_cli::AgentCli::parse(from_cli)
             .map_or(from_cli, |c| c.spec().provider_label);
         let key = id.to_string();
         let line = div()
@@ -1312,7 +1311,7 @@ impl ChatView {
             return None;
         }
         let p = crate::page::pal(cx);
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let title = if tasks.len() == 1 {
             t!("Running in background").to_string()
         } else {
@@ -1386,9 +1385,9 @@ impl ChatView {
                             .font_family(crate::fonts::mono())
                             .text_color(p.fa)
                             .child(match t.kind {
-                                wraithgrid_chat::BackgroundKind::Shell => "$",
-                                wraithgrid_chat::BackgroundKind::Agent => "◇",
-                                wraithgrid_chat::BackgroundKind::Other => "•",
+                                beekumi_chat::BackgroundKind::Shell => "$",
+                                beekumi_chat::BackgroundKind::Agent => "◇",
+                                beekumi_chat::BackgroundKind::Other => "•",
                             }),
                     )
                     .child(

@@ -1,13 +1,13 @@
 //! Saved prompts and commands (#279): the list with its form, the ask for the values a saved
-//! text needs, and their rows in the palette. The rules are in `wraithgrid_core::saved`; the
+//! text needs, and their rows in the palette. The rules are in `beekumi_core::saved`; the
 //! window saves, sends and types (`shell/saved.rs`).
 
 use super::*;
-use gpui_kit::component::input::{Textarea, TextareaState};
-use wraithgrid_core::saved::{
+use beekumi_core::saved::{
     command_input, fill_prompt, placeholders, SavedItem, SavedKind, ShellKind,
 };
-use wraithgrid_i18n::t;
+use beekumi_i18n::t;
+use gpui_kit::component::input::{Textarea, TextareaState};
 
 use crate::chat_view::saved::{kind_icon, kind_label};
 use crate::page::{self, pal, z, Btn};
@@ -429,7 +429,7 @@ impl SavedDialog {
 /// An item to fill in, for every project, inserted only.
 pub(crate) fn new_item(kind: SavedKind, text: String) -> SavedItem {
     SavedItem {
-        id: wraithgrid_core::ids::new_id("s"),
+        id: beekumi_core::ids::new_id("s"),
         name: String::new(),
         kind,
         text,
@@ -792,7 +792,7 @@ mod tests {
 
     #[test]
     fn the_palette_has_this_projects_items_and_the_list() {
-        let mut c = wraithgrid_core::config::default_config();
+        let mut c = beekumi_core::config::default_config();
         let mut other = item(SavedKind::Prompt, "x", false);
         other.project = Some("w-other".into());
         let mut mine = item(SavedKind::Command, "ls", false);

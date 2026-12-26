@@ -3,6 +3,7 @@
 //! `src/main/app.ts`): `std::process::Command`, never a shell, with a timeout and a cap on
 //! the output it keeps.
 
+use beekumi_i18n::t;
 use std::fmt;
 use std::io::{ErrorKind, Read};
 use std::path::Path;
@@ -11,7 +12,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::t;
 
 /// Runs `git <args>` in `cwd` and returns its stdout. `slow`: a commit (hooks) or push
 /// (network) may take minutes, not the polling timeout.

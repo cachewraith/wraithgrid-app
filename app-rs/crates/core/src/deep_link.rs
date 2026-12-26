@@ -1,4 +1,4 @@
-//! `wraithgrid://` links: the website's "Open in Wraithgrid" (`wraithgrid://clone?repo=…`),
+//! `beekumi://` links: the website's "Open in Beekumi" (`beekumi://clone?repo=…`),
 //! parsed (2.16's `deep-link.ts` + `desktop-rs/src/ipc/links.rs`). Anyone can make one, so a
 //! link only fills in New project for the user to confirm: nothing is cloned before they press
 //! Clone, and its question waits in the first chat's message box, never sent by itself.
@@ -8,13 +8,24 @@
 
 use crate::git_url::{normalize_clone_url, valid_branch_name};
 
-pub const SCHEME: &str = "wraithgrid://";
+pub const SCHEME: &str = "beekumi://";
+/// From when the app was called Wraithgrid: links already on web pages and in READMEs.
+const OLD_SCHEME: &str = "wraithgrid://";
+
+/// What follows our scheme, under either name.
+fn after_scheme(link: &str) -> Option<&str> {
+    [SCHEME, OLD_SCHEME].iter().find_map(|scheme| {
+        link.get(..scheme.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
+            .then(|| &link[scheme.len()..])
+    })
+}
 /// The longest link kept at all; longer ones are dropped unread.
 pub const LINK_MAX: usize = 8192;
 /// The longest question kept from a link (`LINK_PROMPT_MAX`).
 pub const LINK_PROMPT_MAX: usize = 4000;
 
-/// A `wraithgrid://clone` link: what New project → A Git repository is filled in with.
+/// A `beekumi://clone` link: what New project → A Git repository is filled in with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloneLink {
     /// The URL to clone, as `normalize_clone_url` gives it.
@@ -40,14 +51,10 @@ pub enum LinkError {
 
 /// A link worth keeping and handing over: our scheme, bounded, one line.
 pub fn is_link(link: &str) -> bool {
-    link.len() <= LINK_MAX
-        && link
-            .get(..SCHEME.len())
-            .is_some_and(|s| s.eq_ignore_ascii_case(SCHEME))
-        && !link.chars().any(char::is_control)
+    link.len() <= LINK_MAX && after_scheme(link).is_some() && !link.chars().any(char::is_control)
 }
 
-/// The link this process was started with (`wraithgrid %U`), never the program itself.
+/// The link this process was started with (`beekumi %U`), never the program itself.
 pub fn link_in_args<I, S>(args: I) -> Option<String>
 where
     I: IntoIterator<Item = S>,
@@ -59,16 +66,15 @@ where
         .find(|a| is_link(a))
 }
 
-/// `wraithgrid://clone?repo=<url>[&branch=<b>][&prompt=<text>]`. The repository must be a
+/// `beekumi://clone?repo=<url>[&branch=<b>][&prompt=<text>]`. The repository must be a
 /// remote https/ssh URL (or GitHub's `owner/repo`) and a branch a plain branch name; the
 /// question loses control characters (tabs and newlines stay) and is cut to
 /// `LINK_PROMPT_MAX` characters.
 pub fn parse_clone_link(link: &str) -> Result<CloneLink, LinkError> {
     let link = link.trim();
-    if !is_link(link) {
+    let Some(rest) = after_scheme(link).filter(|_| is_link(link)) else {
         return Err(LinkError::NotALink);
-    }
-    let rest = &link[SCHEME.len()..];
+    };
     let rest = rest.split('#').next().unwrap_or("");
     let (action, query) = rest.split_once('?').unwrap_or((rest, ""));
     if !action.trim_end_matches('/').eq_ignore_ascii_case("clone") {
@@ -144,16 +150,21 @@ mod tests {
     #[test]
     fn reads_a_clone_link() {
         assert_eq!(
-            ok("wraithgrid://clone?repo=https%3A%2F%2Fgithub.com%2Fo%2Fr.git&branch=dev&prompt=Fix+the+%22tests%22%0Aplease"),
+            ok("beekumi://clone?repo=https%3A%2F%2Fgithub.com%2Fo%2Fr.git&branch=dev&prompt=Fix+the+%22tests%22%0Aplease"),
             CloneLink {
                 repo: "https://github.com/o/r.git".into(),
                 branch: Some("dev".into()),
                 prompt: "Fix the \"tests\"\nplease".into(),
             }
         );
+        // Links made while the app was called Wraithgrid.
+        assert_eq!(
+            ok("wraithgrid://clone?repo=o/r&branch=dev"),
+            ok("beekumi://clone?repo=o/r&branch=dev")
+        );
         // Case of the scheme and action, a trailing slash, a fragment, GitHub's shorthand.
         assert_eq!(
-            ok("WraithGrid://Clone/?repo=o/r#x"),
+            ok("Beekumi://Clone/?repo=o/r#x"),
             CloneLink {
                 repo: "https://github.com/o/r.git".into(),
                 branch: None,
@@ -161,33 +172,30 @@ mod tests {
             }
         );
         // ssh forms, an empty branch, unknown keys, the first of a repeated key.
-        let l = ok("wraithgrid://clone?x=1&repo=git%40github.com%3Ao%2Fr.git&branch=&repo=evil/x");
+        let l = ok("beekumi://clone?x=1&repo=git%40github.com%3Ao%2Fr.git&branch=&repo=evil/x");
         assert_eq!(l.repo, "git@github.com:o/r.git");
         assert_eq!(l.branch, None);
     }
 
     #[test]
-    fn rejects_anything_but_wraithgrid_clone() {
+    fn rejects_anything_but_beekumi_clone() {
         use LinkError::*;
         for (link, why) in [
             ("https://github.com/o/r", NotALink),
-            ("wraithgrid:/clone?repo=o/r", NotALink),
-            ("wraithgrid://clone\n?repo=o/r", NotALink),
-            ("wraithgrid://open?repo=o/r", UnknownAction),
-            ("wraithgrid://?repo=o/r", UnknownAction),
-            ("wraithgrid://clonex?repo=o/r", UnknownAction),
-            ("wraithgrid://clone", MissingRepo),
-            ("wraithgrid://clone?repo=", MissingRepo),
-            ("wraithgrid://clone?repo=%zz", BadEncoding),
-            ("wraithgrid://clone?repo=%ff", BadEncoding),
-            ("wraithgrid://clone?repo=o/r&prompt=%E2%82", BadEncoding),
+            ("beekumi:/clone?repo=o/r", NotALink),
+            ("beekumi://clone\n?repo=o/r", NotALink),
+            ("beekumi://open?repo=o/r", UnknownAction),
+            ("beekumi://?repo=o/r", UnknownAction),
+            ("beekumi://clonex?repo=o/r", UnknownAction),
+            ("beekumi://clone", MissingRepo),
+            ("beekumi://clone?repo=", MissingRepo),
+            ("beekumi://clone?repo=%zz", BadEncoding),
+            ("beekumi://clone?repo=%ff", BadEncoding),
+            ("beekumi://clone?repo=o/r&prompt=%E2%82", BadEncoding),
         ] {
             assert_eq!(parse_clone_link(link), Err(why), "{link:?}");
         }
-        let long = format!(
-            "wraithgrid://clone?repo=o/r&prompt={}",
-            "a".repeat(LINK_MAX)
-        );
+        let long = format!("beekumi://clone?repo=o/r&prompt={}", "a".repeat(LINK_MAX));
         assert_eq!(parse_clone_link(&long), Err(NotALink));
     }
 
@@ -205,7 +213,7 @@ mod tests {
             "ssh%3A%2F%2F-oProxyCommand%3Dx%2Fy",
             "https%3A%2F%2Fgithub.com%2Fo%2Fr%20two",
         ] {
-            let link = format!("wraithgrid://clone?repo={repo}");
+            let link = format!("beekumi://clone?repo={repo}");
             assert_eq!(parse_clone_link(&link), Err(LinkError::BadRepo), "{link}");
         }
     }
@@ -223,17 +231,17 @@ mod tests {
             "%E2%9C%93",
             "a%0Ab",
         ] {
-            let link = format!("wraithgrid://clone?repo=o/r&branch={b}");
+            let link = format!("beekumi://clone?repo=o/r&branch={b}");
             assert_eq!(parse_clone_link(&link), Err(LinkError::BadBranch), "{link}");
         }
     }
 
     #[test]
     fn the_question_loses_control_characters_and_is_bounded() {
-        let l = ok("wraithgrid://clone?repo=o/r&prompt=%1B%5B31mhi%07%09there%0D%0A%00");
+        let l = ok("beekumi://clone?repo=o/r&prompt=%1B%5B31mhi%07%09there%0D%0A%00");
         assert_eq!(l.prompt, "[31mhi\tthere");
         let long = format!(
-            "wraithgrid://clone?repo=o/r&prompt={}",
+            "beekumi://clone?repo=o/r&prompt={}",
             "a".repeat(LINK_PROMPT_MAX + 10)
         );
         assert_eq!(ok(&long).prompt.chars().count(), LINK_PROMPT_MAX);
@@ -242,12 +250,12 @@ mod tests {
     #[test]
     fn finds_the_link_among_the_arguments_but_never_the_program() {
         assert_eq!(
-            link_in_args(["wraithgrid", "--x", "wraithgrid://clone?repo=a"]),
-            Some("wraithgrid://clone?repo=a".into())
+            link_in_args(["beekumi", "--x", "beekumi://clone?repo=a"]),
+            Some("beekumi://clone?repo=a".into())
         );
-        assert_eq!(link_in_args(["wraithgrid://clone"]), None);
-        assert_eq!(link_in_args(["wraithgrid", "/home/me"]), None);
-        assert!(is_link("WRAITHGRID://clone"));
-        assert!(!is_link("wraithgrid://clone\topen"));
+        assert_eq!(link_in_args(["beekumi://clone"]), None);
+        assert_eq!(link_in_args(["beekumi", "/home/me"]), None);
+        assert!(is_link("BEEKUMI://clone"));
+        assert!(!is_link("beekumi://clone\topen"));
     }
 }

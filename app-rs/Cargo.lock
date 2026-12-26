@@ -634,6 +634,393 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
+name = "beekumi"
+version = "2.19.0"
+dependencies = [
+ "alacritty_terminal",
+ "anyhow",
+ "ashpd",
+ "base64 0.22.1",
+ "beekumi-bots",
+ "beekumi-chat",
+ "beekumi-cloud",
+ "beekumi-computer",
+ "beekumi-core",
+ "beekumi-docs",
+ "beekumi-files",
+ "beekumi-git",
+ "beekumi-home",
+ "beekumi-i18n",
+ "beekumi-mods",
+ "beekumi-plugins",
+ "beekumi-process",
+ "beekumi-relay",
+ "beekumi-remote",
+ "beekumi-schedule",
+ "beekumi-secrets",
+ "beekumi-tasks",
+ "beekumi-team",
+ "beekumi-themes",
+ "beekumi-usage",
+ "beekumi-voice",
+ "block2 0.6.2",
+ "cairo-rs",
+ "chrono",
+ "dunce",
+ "embed-resource",
+ "futures",
+ "gio",
+ "gpui-kit",
+ "gpui-webview",
+ "gtk",
+ "javascriptcore-rs",
+ "ksni",
+ "lb-wry",
+ "libc",
+ "markdown",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "objc2-web-kit",
+ "png 0.17.16",
+ "raw-window-handle",
+ "serde",
+ "serde_json",
+ "tray-icon",
+ "ttf-parser",
+ "tungstenite",
+ "url",
+ "usvg 0.46.0",
+ "webkit2gtk",
+ "webview2-com",
+ "windows 0.61.3",
+]
+
+[[package]]
+name = "beekumi-bots"
+version = "0.1.0"
+dependencies = [
+ "beekumi-chat",
+ "beekumi-core",
+ "beekumi-i18n",
+ "beekumi-secrets",
+ "getrandom 0.3.4",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tungstenite",
+ "ureq",
+ "url",
+]
+
+[[package]]
+name = "beekumi-chat"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "beekumi-core",
+ "beekumi-i18n",
+ "beekumi-process",
+ "image",
+ "libc",
+ "markdown",
+ "regex",
+ "resvg 0.46.0",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
+name = "beekumi-cloud"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "beekumi-i18n",
+ "beekumi-process",
+ "chrono",
+ "getrandom 0.3.4",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "ureq",
+]
+
+[[package]]
+name = "beekumi-computer"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "beekumi-core",
+ "beekumi-i18n",
+ "image",
+ "libc",
+ "serde",
+ "serde_json",
+ "x11rb",
+ "zbus 5.19.0",
+]
+
+[[package]]
+name = "beekumi-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "beekumi-home",
+ "beekumi-i18n",
+ "beekumi-process",
+ "getrandom 0.3.4",
+ "image",
+ "libc",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tokio",
+ "ureq",
+]
+
+[[package]]
+name = "beekumi-docs"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "docx-rs",
+ "flate2",
+ "image",
+ "markdown",
+ "pdf-writer",
+ "ttf-parser",
+]
+
+[[package]]
+name = "beekumi-files"
+version = "0.1.0"
+dependencies = [
+ "beekumi-git",
+ "beekumi-i18n",
+ "dunce",
+ "ignore",
+ "image",
+ "serde",
+ "serde_json",
+ "similar",
+ "syntect",
+ "tempfile",
+ "trash",
+ "two-face",
+]
+
+[[package]]
+name = "beekumi-git"
+version = "0.1.0"
+dependencies = [
+ "beekumi-core",
+ "beekumi-i18n",
+ "dunce",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "beekumi-home"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
+name = "beekumi-i18n"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "icu_segmenter",
+ "serde_json",
+ "sys-locale",
+]
+
+[[package]]
+name = "beekumi-mods"
+version = "0.1.0"
+dependencies = [
+ "beekumi-home",
+ "beekumi-i18n",
+ "beekumi-process",
+ "junction",
+ "regex",
+ "same-file",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+ "url",
+]
+
+[[package]]
+name = "beekumi-pe-imports"
+version = "0.1.0"
+
+[[package]]
+name = "beekumi-plugins"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "beekumi-core",
+ "beekumi-git",
+ "beekumi-i18n",
+ "beekumi-themes",
+ "dunce",
+ "getrandom 0.3.4",
+ "ignore",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "ureq",
+ "url",
+ "wasmi",
+ "wat",
+ "windows 0.61.3",
+]
+
+[[package]]
+name = "beekumi-process"
+version = "0.1.0"
+
+[[package]]
+name = "beekumi-relay"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chacha20poly1305",
+ "getrandom 0.3.4",
+ "hkdf 0.13.0",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "url",
+ "x25519-dalek",
+]
+
+[[package]]
+name = "beekumi-remote"
+version = "0.1.0"
+dependencies = [
+ "beekumi-core",
+ "beekumi-home",
+ "beekumi-i18n",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "beekumi-schedule"
+version = "0.1.0"
+dependencies = [
+ "beekumi-core",
+ "beekumi-git",
+ "beekumi-i18n",
+ "chrono",
+ "getrandom 0.3.4",
+ "hmac 0.13.0",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+]
+
+[[package]]
+name = "beekumi-secrets"
+version = "0.1.0"
+dependencies = [
+ "async-io",
+ "beekumi-core",
+ "beekumi-i18n",
+ "futures-lite",
+ "oo7",
+ "security-framework",
+ "tempfile",
+ "windows 0.61.3",
+]
+
+[[package]]
+name = "beekumi-tasks"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "beekumi-core",
+ "beekumi-git",
+ "beekumi-i18n",
+ "beekumi-secrets",
+ "chrono",
+ "rustls-native-certs",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+ "url",
+]
+
+[[package]]
+name = "beekumi-team"
+version = "0.1.0"
+dependencies = [
+ "beekumi-chat",
+ "beekumi-core",
+ "getrandom 0.3.4",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "beekumi-themes"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "beekumi-home",
+ "beekumi-i18n",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "unicode-normalization",
+ "ureq",
+]
+
+[[package]]
+name = "beekumi-usage"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "beekumi-i18n",
+ "chrono",
+ "regex",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "beekumi-voice"
+version = "0.1.0"
+dependencies = [
+ "beekumi-core",
+ "beekumi-home",
+ "beekumi-i18n",
+ "cpal",
+ "sha2 0.11.1",
+ "ureq",
+ "whisper-rs",
+]
+
+[[package]]
 name = "bincode"
 version = "1.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10065,379 +10452,6 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
-
-[[package]]
-name = "wraithgrid"
-version = "2.19.0"
-dependencies = [
- "alacritty_terminal",
- "anyhow",
- "ashpd",
- "base64 0.22.1",
- "block2 0.6.2",
- "cairo-rs",
- "chrono",
- "dunce",
- "embed-resource",
- "futures",
- "gio",
- "gpui-kit",
- "gpui-webview",
- "gtk",
- "javascriptcore-rs",
- "ksni",
- "lb-wry",
- "libc",
- "markdown",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "objc2-web-kit",
- "png 0.17.16",
- "raw-window-handle",
- "serde",
- "serde_json",
- "tray-icon",
- "ttf-parser",
- "tungstenite",
- "url",
- "usvg 0.46.0",
- "webkit2gtk",
- "webview2-com",
- "windows 0.61.3",
- "wraithgrid-bots",
- "wraithgrid-chat",
- "wraithgrid-cloud",
- "wraithgrid-computer",
- "wraithgrid-core",
- "wraithgrid-docs",
- "wraithgrid-files",
- "wraithgrid-git",
- "wraithgrid-i18n",
- "wraithgrid-mods",
- "wraithgrid-plugins",
- "wraithgrid-process",
- "wraithgrid-relay",
- "wraithgrid-remote",
- "wraithgrid-schedule",
- "wraithgrid-secrets",
- "wraithgrid-tasks",
- "wraithgrid-team",
- "wraithgrid-themes",
- "wraithgrid-usage",
- "wraithgrid-voice",
-]
-
-[[package]]
-name = "wraithgrid-bots"
-version = "0.1.0"
-dependencies = [
- "getrandom 0.3.4",
- "serde",
- "serde_json",
- "tempfile",
- "tungstenite",
- "ureq",
- "url",
- "wraithgrid-chat",
- "wraithgrid-core",
- "wraithgrid-i18n",
- "wraithgrid-secrets",
-]
-
-[[package]]
-name = "wraithgrid-chat"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "image",
- "libc",
- "markdown",
- "regex",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "wraithgrid-core",
- "wraithgrid-i18n",
- "wraithgrid-process",
-]
-
-[[package]]
-name = "wraithgrid-cloud"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "getrandom 0.3.4",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "ureq",
- "wraithgrid-i18n",
- "wraithgrid-process",
-]
-
-[[package]]
-name = "wraithgrid-computer"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "image",
- "libc",
- "serde",
- "serde_json",
- "wraithgrid-core",
- "wraithgrid-i18n",
- "x11rb",
- "zbus 5.19.0",
-]
-
-[[package]]
-name = "wraithgrid-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "getrandom 0.3.4",
- "image",
- "libc",
- "regex",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "tokio",
- "ureq",
- "wraithgrid-i18n",
- "wraithgrid-process",
-]
-
-[[package]]
-name = "wraithgrid-docs"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "docx-rs",
- "flate2",
- "image",
- "markdown",
- "pdf-writer",
- "ttf-parser",
-]
-
-[[package]]
-name = "wraithgrid-files"
-version = "0.1.0"
-dependencies = [
- "dunce",
- "ignore",
- "image",
- "serde",
- "serde_json",
- "similar",
- "syntect",
- "tempfile",
- "trash",
- "two-face",
- "wraithgrid-git",
- "wraithgrid-i18n",
-]
-
-[[package]]
-name = "wraithgrid-git"
-version = "0.1.0"
-dependencies = [
- "dunce",
- "regex",
- "serde",
- "serde_json",
- "tempfile",
- "wraithgrid-core",
- "wraithgrid-i18n",
-]
-
-[[package]]
-name = "wraithgrid-i18n"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "icu_segmenter",
- "serde_json",
- "sys-locale",
-]
-
-[[package]]
-name = "wraithgrid-mods"
-version = "0.1.0"
-dependencies = [
- "junction",
- "regex",
- "same-file",
- "serde",
- "serde_json",
- "tempfile",
- "ureq",
- "url",
- "wraithgrid-i18n",
- "wraithgrid-process",
-]
-
-[[package]]
-name = "wraithgrid-pe-imports"
-version = "0.1.0"
-
-[[package]]
-name = "wraithgrid-plugins"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "dunce",
- "getrandom 0.3.4",
- "ignore",
- "libc",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "tempfile",
- "ureq",
- "url",
- "wasmi",
- "wat",
- "windows 0.61.3",
- "wraithgrid-core",
- "wraithgrid-git",
- "wraithgrid-i18n",
- "wraithgrid-themes",
-]
-
-[[package]]
-name = "wraithgrid-process"
-version = "0.1.0"
-
-[[package]]
-name = "wraithgrid-relay"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "chacha20poly1305",
- "getrandom 0.3.4",
- "hkdf 0.13.0",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "url",
- "x25519-dalek",
-]
-
-[[package]]
-name = "wraithgrid-remote"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "tempfile",
- "wraithgrid-core",
- "wraithgrid-i18n",
-]
-
-[[package]]
-name = "wraithgrid-schedule"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "getrandom 0.3.4",
- "hmac 0.13.0",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "tempfile",
- "wraithgrid-core",
- "wraithgrid-git",
- "wraithgrid-i18n",
-]
-
-[[package]]
-name = "wraithgrid-secrets"
-version = "0.1.0"
-dependencies = [
- "async-io",
- "futures-lite",
- "oo7",
- "security-framework",
- "tempfile",
- "windows 0.61.3",
- "wraithgrid-core",
- "wraithgrid-i18n",
-]
-
-[[package]]
-name = "wraithgrid-tasks"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "chrono",
- "rustls-native-certs",
- "serde",
- "serde_json",
- "tempfile",
- "ureq",
- "url",
- "wraithgrid-core",
- "wraithgrid-git",
- "wraithgrid-i18n",
- "wraithgrid-secrets",
-]
-
-[[package]]
-name = "wraithgrid-team"
-version = "0.1.0"
-dependencies = [
- "getrandom 0.3.4",
- "serde",
- "serde_json",
- "wraithgrid-chat",
- "wraithgrid-core",
-]
-
-[[package]]
-name = "wraithgrid-themes"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "regex",
- "serde",
- "serde_json",
- "tempfile",
- "unicode-normalization",
- "ureq",
- "wraithgrid-i18n",
-]
-
-[[package]]
-name = "wraithgrid-usage"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "regex",
- "serde",
- "serde_json",
- "ureq",
- "wraithgrid-i18n",
-]
-
-[[package]]
-name = "wraithgrid-voice"
-version = "0.1.0"
-dependencies = [
- "cpal",
- "sha2 0.11.1",
- "ureq",
- "whisper-rs",
- "wraithgrid-core",
- "wraithgrid-i18n",
-]
 
 [[package]]
 name = "writeable"

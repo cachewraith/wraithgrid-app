@@ -4,8 +4,8 @@
 //! except the seed's place in the view.
 
 use super::ChatView;
-use wraithgrid_chat::{ApprovalDecision, ChatItem};
-use wraithgrid_i18n::t;
+use beekumi_chat::{ApprovalDecision, ChatItem};
+use beekumi_i18n::t;
 
 pub const FORK_SEED_HEADER: &str = "Earlier in this conversation (this chat was copied from another one to carry on from here; files were not changed):\n\n";
 
@@ -168,7 +168,7 @@ mod tests {
         fork_divider, fork_items, fork_title, has_message, seed, seed_field, settle_approvals,
         with_seed_field, FORK_SEED_HEADER,
     };
-    use wraithgrid_chat::{ApprovalDecision, ChatItem, ToolApproval, ToolItem, ToolKind};
+    use beekumi_chat::{ApprovalDecision, ChatItem, ToolApproval, ToolItem, ToolKind};
 
     fn user(id: &str) -> ChatItem {
         ChatItem::User {

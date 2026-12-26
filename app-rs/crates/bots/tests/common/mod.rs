@@ -10,11 +10,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use beekumi_bots::*;
+use beekumi_chat::{ApprovalDecision, ChatItem, ToolApproval, ToolItem, ToolKind, ToolPreview};
+use beekumi_core::chats;
+use beekumi_core::config::{parse_config, Config, Pane};
 use serde_json::json;
-use wraithgrid_bots::*;
-use wraithgrid_chat::{ApprovalDecision, ChatItem, ToolApproval, ToolItem, ToolKind, ToolPreview};
-use wraithgrid_core::chats;
-use wraithgrid_core::config::{parse_config, Config, Pane};
 
 /// Waits for something the bot's threads do.
 pub fn until<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {

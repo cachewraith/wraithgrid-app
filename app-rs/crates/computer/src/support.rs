@@ -1,6 +1,6 @@
 //! Which systems computer use works on, and what to say on the others.
 
-use wraithgrid_i18n::{mark, t, tr};
+use beekumi_i18n::{mark, t, tr};
 
 /// What the check reads, so that every case is tested.
 pub struct Session<'a> {
@@ -40,7 +40,7 @@ pub fn support(s: &Session) -> Result<(), &'static str> {
 }
 
 pub const WAYLAND: &str = mark!("Not available in a Wayland session. Wayland doesn’t tell an app which \
-    window is in front or whose it is, nor that you moved the mouse, so Wraithgrid could not keep \
+    window is in front or whose it is, nor that you moved the mouse, so Beekumi could not keep \
     an agent to the apps you allowed or pause for you. The desktop’s own sharing (the RemoteDesktop \
     and ScreenCast portals) only gives control of the whole desktop, or a picture of a window you \
     pick. Log in with an X11 session to use it.");

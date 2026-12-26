@@ -1,15 +1,15 @@
 //! Paced streaming (#240, 2.16 `usePacedText` in `ChatView.tsx`): the answer being written
 //! shows a word at a time every 50ms instead of in the bursts it arrives in
-//! (`wraithgrid_chat::pace`). Only the drawing waits; the thread and the saved view hold all of
+//! (`beekumi_chat::pace`). Only the drawing waits; the thread and the saved view hold all of
 //! it. Everything shows at once when the turn ends (or a step comes next), when the reader
 //! scrolls, and when the view was away (another chat, a hidden pane); with motion off it is
 //! never paced.
 
 use std::time::{Duration, Instant};
 
+use beekumi_chat::pace::{StreamPace, REVEAL_MS};
+use beekumi_chat::ChatItem;
 use gpui_kit::*;
-use wraithgrid_chat::pace::{StreamPace, REVEAL_MS};
-use wraithgrid_chat::ChatItem;
 
 use super::ChatView;
 

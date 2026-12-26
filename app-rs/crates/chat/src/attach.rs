@@ -1,6 +1,7 @@
 //! Files and images going into a chat message, ported from `src/main/chat/attach.ts` and
 //! `images.ts`. Picked files: images are read and sent as images (the paths came from the
-//! app's own dialog), everything else goes on as a path. Up to [`CHAT_ATTACH_MAX`] of them a
+//! app's own dialog), everything else goes on as a path. The CLIs read PNG, JPEG, GIF and WebP;
+//! any other kind becomes a PNG or JPEG first ([`to_image`]). Up to [`CHAT_ATTACH_MAX`] of them a
 //! message; a large image is scaled down and re-encoded first ([`fit_image`], #206) so twenty
 //! photos still fit what the CLIs pass on. A sent image is saved once per chat, named by its
 //! content ([`store_image`]); CLIs that read images from a file (agy's `@path`, codex's
@@ -60,7 +61,105 @@ pub fn fit_image(bytes: Vec<u8>, media_type: ChatImageType) -> Option<ChatImage>
     shrink(&bytes)
 }
 
+/// The kind the bytes are, whatever the name or the clipboard says.
+fn kind_of(bytes: &[u8]) -> Option<ChatImageType> {
+    Some(match image::guess_format(bytes).ok()? {
+        image::ImageFormat::Png => ChatImageType::Png,
+        image::ImageFormat::Jpeg => ChatImageType::Jpeg,
+        image::ImageFormat::Gif => ChatImageType::Gif,
+        image::ImageFormat::WebP => ChatImageType::Webp,
+        _ => return None,
+    })
+}
+
+/// Any image as one the CLIs can read: PNG, JPEG, GIF and WebP as [`fit_image`] has them, the
+/// rest (BMP and TIFF from the Windows and Mac clipboards, SVG, ICO, …) turned into PNG, or JPEG
+/// when that is too big. None when it can't be read, or stays too big.
+pub fn to_image(bytes: Vec<u8>) -> Option<ChatImage> {
+    if let Some(kind) = kind_of(&bytes) {
+        return fit_image(bytes, kind);
+    }
+    if image::guess_format(&bytes).is_ok() {
+        return encode(decode(&bytes)?, true);
+    }
+    encode(draw_svg(&bytes)?, true)
+}
+
+/// The computer's fonts, with a plain one for a drawing whose own font isn't here: without it
+/// letters come from any font that has them, a symbol font too.
+fn load_fonts(db: &mut resvg::usvg::fontdb::Database) {
+    db.load_system_fonts();
+    let first = |names: &[&str]| {
+        let has = |n: &str| {
+            db.faces()
+                .any(|f| f.families.iter().any(|(name, _)| name == n))
+        };
+        names.iter().find(|n| has(n)).map(|n| n.to_string())
+    };
+    let sans = first(&[
+        "Arial",
+        "Helvetica",
+        "Liberation Sans",
+        "Noto Sans",
+        "DejaVu Sans",
+        "Segoe UI",
+        "Adwaita Sans",
+        "Cantarell",
+    ]);
+    let mono = first(&[
+        "Consolas",
+        "Menlo",
+        "Liberation Mono",
+        "Noto Sans Mono",
+        "DejaVu Sans Mono",
+        "Courier New",
+    ]);
+    if let Some(name) = sans {
+        db.set_sans_serif_family(name.clone());
+        db.set_serif_family(name);
+    }
+    if let Some(name) = mono {
+        db.set_monospace_family(name);
+    }
+}
+
+/// An SVG drawn at its own size, or up to [`SEND_SIDE`] when that is bigger. Files it links to
+/// are not read.
+fn draw_svg(bytes: &[u8]) -> Option<DynamicImage> {
+    use resvg::{tiny_skia, usvg};
+    let mut opt = usvg::Options::default();
+    opt.image_href_resolver.resolve_string = Box::new(|_, _| None);
+    if bytes.windows(5).any(|w| w == b"<text") {
+        load_fonts(opt.fontdb_mut());
+    }
+    let tree = usvg::Tree::from_data(bytes, &opt).ok()?;
+    let size = tree.size();
+    let scale = (SEND_SIDE as f32 / size.width().max(size.height())).min(1.0);
+    let side = |v: f32| ((v * scale).ceil() as u32).clamp(1, SEND_SIDE);
+    let (w, h) = (side(size.width()), side(size.height()));
+    let mut map = tiny_skia::Pixmap::new(w, h)?;
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut map.as_mut(),
+    );
+    let rgba = map
+        .pixels()
+        .iter()
+        .flat_map(|p| {
+            let c = p.demultiply();
+            [c.red(), c.green(), c.blue(), c.alpha()]
+        })
+        .collect();
+    image::RgbaImage::from_raw(w, h, rgba).map(DynamicImage::ImageRgba8)
+}
+
 fn shrink(bytes: &[u8]) -> Option<ChatImage> {
+    encode(decode(bytes)?, false)
+}
+
+/// The picture, turned upright.
+fn decode(bytes: &[u8]) -> Option<DynamicImage> {
     let mut decoder = ImageReader::new(io::Cursor::new(bytes))
         .with_guessed_format()
         .ok()?
@@ -71,7 +170,20 @@ fn shrink(bytes: &[u8]) -> Option<ChatImage> {
     if let Some(o) = orientation {
         img.apply_orientation(o);
     }
-    let alpha = img.color().has_alpha();
+    // Some programs leave the fourth byte of a bitmap at 0: that isn't a see-through picture.
+    if img.color().has_alpha() && image::guess_format(bytes).ok() == Some(image::ImageFormat::Bmp) {
+        let rgba = img.to_rgba8();
+        if rgba.pixels().all(|p| p.0[3] == 0) {
+            img = DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(rgba).to_rgb8());
+        }
+    }
+    Some(img)
+}
+
+/// Scaled down until it fits: PNG for one with transparency, or that was `sharp` (not a photo
+/// format: a screenshot's text stays clean), else JPEG.
+fn encode(img: DynamicImage, sharp: bool) -> Option<ChatImage> {
+    let png = sharp || img.color().has_alpha();
     let mut side = SEND_SIDE;
     for _ in 0..5 {
         let scaled = if img.width().max(img.height()) > side {
@@ -79,9 +191,12 @@ fn shrink(bytes: &[u8]) -> Option<ChatImage> {
         } else {
             img.clone()
         };
-        if alpha {
+        if png {
             let mut out = io::Cursor::new(Vec::new());
-            if scaled.write_to(&mut out, image::ImageFormat::Png).is_ok() {
+            if eight_bit(&scaled)
+                .write_to(&mut out, image::ImageFormat::Png)
+                .is_ok()
+            {
                 let out = out.into_inner();
                 if b64_len(out.len()) <= SEND_IMAGE_MAX {
                     return Some(ChatImage {
@@ -107,6 +222,15 @@ fn shrink(bytes: &[u8]) -> Option<ChatImage> {
         side = side * 3 / 4;
     }
     None
+}
+
+/// Eight bits a channel: all a CLI's model sees, and what PNG can always hold.
+fn eight_bit(img: &DynamicImage) -> DynamicImage {
+    if img.color().has_alpha() {
+        DynamicImage::ImageRgba8(img.to_rgba8())
+    } else {
+        DynamicImage::ImageRgb8(img.to_rgb8())
+    }
 }
 
 /// RGB with any transparency laid over white (JPEG has none).
@@ -136,19 +260,120 @@ pub fn read_picked_into(paths: &[PathBuf], room: usize) -> ChatPickResult {
             out.left_out += 1;
             continue;
         }
-        let image = ChatImageType::from_ext(&ext_of(p)).and_then(|media_type| {
-            // Too big to read: a path, claude can still read it.
-            if fs::metadata(p).ok()?.len() > READ_MAX {
-                return None;
-            }
-            fit_image(fs::read(p).ok()?, media_type)
-        });
+        let ext = ext_of(p);
+        let image = is_image_file(p)
+            .then(|| {
+                // Too big to read: a path, claude can still read it.
+                if fs::metadata(p).ok()?.len() > READ_MAX {
+                    return None;
+                }
+                if CONVERTED.contains(&ext.as_str()) {
+                    return to_image(convert(p)?);
+                }
+                let bytes = fs::read(p).ok()?;
+                match ChatImageType::from_ext(&ext) {
+                    Some(t) if kind_of(&bytes).is_none() => fit_image(bytes, t),
+                    _ => to_image(bytes),
+                }
+            })
+            .flatten();
         match image {
-            Some(img) => out.images.push(img),
+            Some(img) => {
+                out.images.push(img);
+                // An SVG is code too: the agent may have to change it.
+                if ext == ".svg" {
+                    out.files.push(p.to_string_lossy().into_owned());
+                }
+            }
             None => out.files.push(p.to_string_lossy().into_owned()),
         }
     }
     out
+}
+
+/// Image files read here, besides [`ChatImageType::from_ext`]'s.
+const READ: [&str; 13] = [
+    ".jfif", ".jpe", ".bmp", ".dib", ".tif", ".tiff", ".ico", ".svg", ".pbm", ".pgm", ".ppm",
+    ".pnm", ".qoi",
+];
+/// Image files a program of the computer turns into PNG ([`convert`]).
+const CONVERTED: [&str; 3] = [".heic", ".heif", ".avif"];
+
+/// An image by its name.
+pub fn is_image_file(p: &Path) -> bool {
+    let ext = ext_of(p);
+    ChatImageType::from_ext(&ext).is_some()
+        || READ.contains(&ext.as_str())
+        || CONVERTED.contains(&ext.as_str())
+}
+
+/// HEIC and AVIF as PNG, through macOS's own `sips`, elsewhere ImageMagick when it is installed.
+/// None without them: the file goes on as a path.
+fn convert(p: &Path) -> Option<Vec<u8>> {
+    let dir = std::env::temp_dir().join(format!("beekumi-convert-{}", random_token()));
+    private_dir(&dir).ok()?;
+    let out = dir.join("image.png");
+    let mut cmd = if cfg!(target_os = "macos") {
+        let mut c = beekumi_process::background("/usr/bin/sips");
+        c.args(["-s", "format", "png"]).arg(p).arg("--out");
+        c
+    } else {
+        let mut c = beekumi_process::background("magick");
+        c.arg(p).arg("-auto-orient");
+        c
+    };
+    let done = cmd
+        .arg(&out)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    let png = done
+        .is_ok_and(|s| s.success())
+        .then(|| fs::read(&out).ok())
+        .flatten();
+    let _ = fs::remove_dir_all(&dir);
+    png
+}
+
+/// The image files a copied text names, when it names nothing else: file managers on Linux give
+/// a copied file as its path or `file://` address, one a line.
+pub fn copied_images(text: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let path = match line.strip_prefix("file://") {
+            Some(rest) => PathBuf::from(unescape(rest)),
+            None => PathBuf::from(line),
+        };
+        if out.len() > CHAT_ATTACH_MAX * 5
+            || !path.is_absolute()
+            || !is_image_file(&path)
+            || !path.is_file()
+        {
+            return Vec::new();
+        }
+        out.push(path);
+    }
+    out
+}
+
+/// `%20` and the like in a file address.
+fn unescape(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = (b[i] == b'%')
+            .then(|| b.get(i + 1..i + 3))
+            .flatten()
+            .and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok());
+        match hex {
+            Some(c) => out.push(c),
+            None => out.push(b[i]),
+        }
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn ext_for(t: ChatImageType) -> &'static str {
@@ -225,7 +450,7 @@ const KEEP_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// The default folder for [`save_chat_images`].
 pub fn chat_images_dir() -> PathBuf {
-    std::env::temp_dir().join("wraithgrid-chat-images")
+    std::env::temp_dir().join("beekumi-chat-images")
 }
 
 /// Writes each image to a file in `dir` and returns their paths, in order. `now` is ms.
@@ -345,5 +570,102 @@ mod thumb_tests {
             path: None,
         })
         .is_none());
+    }
+}
+
+#[cfg(test)]
+mod kind_tests {
+    use super::*;
+
+    fn picture(format: image::ImageFormat) -> Vec<u8> {
+        let img = image::RgbImage::from_fn(60, 40, |x, _| image::Rgb([x as u8 * 4, 90, 30]));
+        let mut img = DynamicImage::ImageRgb8(img);
+        if format == image::ImageFormat::Ico {
+            img = DynamicImage::ImageRgba8(img.to_rgba8());
+        }
+        let mut out = io::Cursor::new(Vec::new());
+        img.write_to(&mut out, format).unwrap();
+        out.into_inner()
+    }
+
+    fn read_back(img: &ChatImage) -> DynamicImage {
+        image::load_from_memory(&STANDARD.decode(&img.data).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn every_kind_becomes_one_the_clis_read() {
+        use image::ImageFormat as F;
+        for (from, to) in [
+            (F::Png, ChatImageType::Png),
+            (F::Jpeg, ChatImageType::Jpeg),
+            (F::Gif, ChatImageType::Gif),
+            (F::WebP, ChatImageType::Webp),
+            (F::Bmp, ChatImageType::Png),
+            (F::Tiff, ChatImageType::Png),
+            (F::Ico, ChatImageType::Png),
+            (F::Pnm, ChatImageType::Png),
+            (F::Qoi, ChatImageType::Png),
+        ] {
+            let img = to_image(picture(from)).unwrap_or_else(|| panic!("{from:?}"));
+            assert_eq!(img.media_type, to, "{from:?}");
+            let back = read_back(&img);
+            assert_eq!((back.width(), back.height()), (60, 40), "{from:?}");
+        }
+        assert!(to_image(b"not an image".to_vec()).is_none());
+        assert!(to_image(Vec::new()).is_none());
+    }
+
+    #[test]
+    fn a_bitmap_with_an_empty_fourth_byte_is_not_see_through() {
+        let img = image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 30, 30, 0]));
+        let mut bmp = io::Cursor::new(Vec::new());
+        DynamicImage::ImageRgba8(img)
+            .write_to(&mut bmp, image::ImageFormat::Bmp)
+            .unwrap();
+        let back = read_back(&to_image(bmp.into_inner()).unwrap()).to_rgba8();
+        assert_eq!(back.get_pixel(4, 4).0, [200, 30, 30, 255]);
+    }
+
+    #[test]
+    fn an_svg_is_drawn_and_reads_no_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let secret = dir.path().join("secret.png");
+        fs::write(&secret, picture(image::ImageFormat::Png)).unwrap();
+        let svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="1000"><rect width="2000" height="1000" fill="#f00"/><image href="{}" x="2000" width="2000" height="1000"/></svg>"##,
+            secret.display()
+        );
+        let back = read_back(&to_image(svg.into_bytes()).unwrap()).to_rgba8();
+        assert_eq!((back.width(), back.height()), (SEND_SIDE, 392));
+        assert_eq!(back.get_pixel(100, 100).0, [255, 0, 0, 255]);
+        assert_eq!(back.get_pixel(1200, 200).0[3], 0);
+    }
+
+    #[test]
+    fn copied_files_are_images_only_when_all_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("my shot.bmp");
+        let b = dir.path().join("b.png");
+        let c = dir.path().join("notes.txt");
+        for p in [&a, &b, &c] {
+            fs::write(p, picture(image::ImageFormat::Bmp)).unwrap();
+        }
+        let url = format!("file://{}", a.display()).replace(' ', "%20");
+        let text = format!("{url}\r\n{}\n", b.display());
+        if cfg!(unix) {
+            assert_eq!(copied_images(&text), vec![a.clone(), b.clone()]);
+        }
+        assert!(copied_images(&format!("{}\n{}", b.display(), c.display())).is_empty());
+        assert!(copied_images("look at b.png").is_empty());
+        assert!(copied_images("").is_empty());
+        assert!(copied_images(&dir.path().join("gone.png").to_string_lossy()).is_empty());
+
+        // Named PNG, really a bitmap: sent as what it is.
+        let picked = read_picked(&[a, b, c]);
+        assert_eq!((picked.images.len(), picked.files.len()), (2, 1));
+        assert!(picked
+            .images
+            .iter()
+            .all(|i| i.media_type == ChatImageType::Png && read_back(i).width() == 60));
     }
 }

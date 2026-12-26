@@ -1,7 +1,7 @@
 //! How usage reads on screen (`src/renderer/lib/usage-format.ts`): compact costs, token
 //! counts, time until a reset, and how full a limit is.
 
-use wraithgrid_i18n::t;
+use beekumi_i18n::t;
 
 /// `$0`, `<$0.01`, `$3.18`, `$1.2K`.
 pub fn fmt_cost(usd: f64) -> String {
@@ -87,7 +87,7 @@ pub fn reset_label(at: i64, now: i64) -> String {
     match chrono::Local.timestamp_millis_opt(at).single() {
         Some(t) => t!(
             "resets {when}",
-            when = format!("{} {}", wraithgrid_i18n::weekday(&t), t.format("%H:%M"))
+            when = format!("{} {}", beekumi_i18n::weekday(&t), t.format("%H:%M"))
         ),
         None => t!("resets in {time}", time = fmt_until(at, now)),
     }

@@ -3,11 +3,11 @@
 //! marketplaces, each through the account's own claude. It remembers what it last listed
 //! and offered, so an action can only name a row the user was shown.
 
+use beekumi_i18n::{mark, t, tr};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
-use wraithgrid_i18n::{mark, t, tr};
 
 use serde::Serialize;
 
@@ -570,7 +570,7 @@ mod tests {
             id: id.into(),
             name: format!("{id}-name"),
             cli: cli.into(),
-            config_dir: format!("~/.wraithgrid/accounts/{id}"),
+            config_dir: format!("~/.beekumi/accounts/{id}"),
         }
     }
 

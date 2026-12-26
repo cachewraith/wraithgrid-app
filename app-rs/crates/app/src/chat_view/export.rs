@@ -1,19 +1,19 @@
 //! Answers, plans and whole chats saved as PDF, Word or Markdown (#204): rendered on device by
-//! `wraithgrid-docs` off the UI thread, written where the system save dialog says (Cancel does
+//! `beekumi-docs` off the UI thread, written where the system save dialog says (Cancel does
 //! nothing), then a quiet note with "Show in folder". And documents the agent wrote in a turn
 //! (`.pdf`, `.docx`, `.doc`) as file cards with Open and Save as… under the turn.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
+use beekumi_chat::{ApprovalDecision, ChatItem, ToolKind, ToolPreview};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::{ApprovalDecision, ChatItem, ToolKind, ToolPreview};
 
 use super::ChatView;
 use crate::a11y::A11y as _;
@@ -162,7 +162,7 @@ fn is_doc(s: &str) -> bool {
 
 /// The document paths a step names: an edit's file, or the words of a command that end in
 /// `.pdf`, `.docx` or `.doc` (`-o report.pdf`, `--output=report.pdf`, `> report.docx`).
-fn named_docs(t: &wraithgrid_chat::ToolItem) -> Vec<String> {
+fn named_docs(t: &beekumi_chat::ToolItem) -> Vec<String> {
     let mut texts = vec![t.subtitle.as_str()];
     match &t.preview {
         Some(ToolPreview::Diff { path, .. }) => texts.push(path.as_str()),
@@ -227,16 +227,11 @@ fn write_doc(kind: Kind, title: &str, md: &str, base: PathBuf, path: &Path) -> R
         Kind::Markdown => md.as_bytes().to_vec(),
         Kind::Pdf | Kind::Docx => {
             let format = if kind == Kind::Pdf {
-                wraithgrid_docs::Format::Pdf
+                beekumi_docs::Format::Pdf
             } else {
-                wraithgrid_docs::Format::Docx
+                beekumi_docs::Format::Docx
             };
-            wraithgrid_docs::render(
-                format,
-                title,
-                md,
-                &wraithgrid_docs::local_images(Some(base)),
-            )?
+            beekumi_docs::render(format, title, md, &beekumi_docs::local_images(Some(base)))?
         }
     };
     std::fs::write(path, bytes).map_err(|e| e.to_string())
@@ -253,7 +248,7 @@ impl ChatView {
     ) {
         self.exp.menu = None;
         let title = self.plan_title();
-        let name = wraithgrid_docs::file_name(prefix, &title, kind.ext());
+        let name = beekumi_docs::file_name(prefix, &title, kind.ext());
         let dir = self.setup.cwd.clone();
         let pick = cx.prompt_for_new_path(&dir, Some(&name));
         let doc_title = if title.is_empty() {
@@ -318,7 +313,7 @@ impl ChatView {
             .iter()
             .find_map(|i| match i {
                 ChatItem::User { text, .. } => {
-                    Some(heading_of(&wraithgrid_chat::compose::split_quotes(text).1))
+                    Some(heading_of(&beekumi_chat::compose::split_quotes(text).1))
                 }
                 _ => None,
             })
@@ -695,8 +690,8 @@ impl ChatView {
 mod tests {
     use super::*;
     // `gpui_kit::*` has a `test` of its own.
+    use beekumi_chat::ToolItem;
     use core::prelude::v1::test;
-    use wraithgrid_chat::ToolItem;
 
     fn tool(id: &str, kind: ToolKind, subtitle: &str, preview: Option<ToolPreview>) -> ChatItem {
         ChatItem::Tool(ToolItem {
@@ -746,10 +741,10 @@ mod tests {
         let long = heading_of(&"word ".repeat(40));
         assert!(long.ends_with('\u{2026}') && long.chars().count() <= 81);
         // The image line reads back as an image.
-        let blocks = wraithgrid_docs::model::parse(&md);
+        let blocks = beekumi_docs::model::parse(&md);
         assert!(blocks.iter().any(|b| matches!(
             b,
-            wraithgrid_docs::model::Block::Image { src, .. } if src == "/tmp/my shot.png"
+            beekumi_docs::model::Block::Image { src, .. } if src == "/tmp/my shot.png"
         )));
     }
 

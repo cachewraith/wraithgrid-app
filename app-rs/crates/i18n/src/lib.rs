@@ -29,14 +29,14 @@ pub use texts::{check_args, fill, find, has, rich, text, text_n, tr, Args, Rich,
 /// A text in the interface's language: `&'static str`, or a `String` when it has values.
 ///
 /// ```
-/// assert_eq!(wraithgrid_i18n::t!("Unpin {path}", path = "~/a"), "Unpin ~/a");
+/// assert_eq!(beekumi_i18n::t!("Unpin {path}", path = "~/a"), "Unpin ~/a");
 /// ```
 /// A value the text has no place for, or a place without a value, doesn't build:
 /// ```compile_fail
-/// wraithgrid_i18n::t!("Unpin {path}", folder = "~/a");
+/// beekumi_i18n::t!("Unpin {path}", folder = "~/a");
 /// ```
 /// ```compile_fail
-/// wraithgrid_i18n::t!("Unpin {path}");
+/// beekumi_i18n::t!("Unpin {path}");
 /// ```
 #[macro_export]
 macro_rules! t {

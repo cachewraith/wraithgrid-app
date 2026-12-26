@@ -1,17 +1,17 @@
 //! Finishing a pull request from its tab (#274): ready for review, close, reopen, and merge
 //! with the methods the repository allows, or why Merge is off. The rules and gh calls are in
-//! `wraithgrid_git::merge`; each runs on the user's click only, and a merge asks first, naming
+//! `beekumi_git::merge`; each runs on the user's click only, and a merge asks first, naming
 //! the branches and the method. What it was asked about is what is merged, never what the tab
 //! shows by then. Afterwards the tab reads the pull request again, without going blank.
 
+use beekumi_i18n::t;
 use std::path::Path;
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use wraithgrid_git::{
+use beekumi_git::{
     can_merge_later, merge_block, merge_question, pr_step, pr_view, pr_work, GitCli, MergeAsk,
     MergeFacts, MergeMethod, PrLookup, PrStep, PrView, PrWork,
 };

@@ -4,10 +4,10 @@
 //! says an agent is still working above Keep running / Stop team, the stop in the danger
 //! colour. A `.dlg.w4` alertdialog: 440 wide, Esc or the quiet button keeps things as they are.
 
+use beekumi_i18n::t;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_i18n::t;
 
 use crate::a11y::A11y as _;
 use crate::dialogs::ModalFocus;

@@ -7,16 +7,16 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use beekumi_core::paths::{contract_home, home_dir};
+use beekumi_i18n::t;
+use beekumi_plugins::{
+    Asks, Catalog, Field, FieldKind, Installed, Listed, Offer, Permission, Plugins, Project,
+    Source, World,
+};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
-use wraithgrid_core::paths::{contract_home, home_dir};
-use wraithgrid_i18n::t;
-use wraithgrid_plugins::{
-    Asks, Catalog, Field, FieldKind, Installed, Listed, Offer, Permission, Plugins, Project,
-    Source, World,
-};
 
 use crate::a11y::A11y as _;
 use crate::page::{btn, check_mark, field, icon_btn, labeled, pal, z, Btn, Pal};
@@ -1167,7 +1167,7 @@ impl Render for PluginsView {
         });
         let head = ui::head(
             t!("Plugins"),
-            t!("Plugins add commands and panels to Wraithgrid. Each runs closed off from the rest, and asks before it reads anything."),
+            t!("Plugins add commands and panels to Beekumi. Each runs closed off from the rest, and asks before it reads anything."),
             vec![folder.into_any_element()],
             cx,
         );

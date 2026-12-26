@@ -2,25 +2,25 @@
 //! Jira in one list, with a source, a search, a status and Assigned to me; one issue with its
 //! comments; and a chat started from it, here or on a branch of its own, the issue in its box
 //! and never sent. A tracker is asked only while the tab is open, when the choice changes, and
-//! on Refresh. The clients and the common model are `wraithgrid-tasks`; Settings → Integrations
+//! on Refresh. The clients and the common model are `beekumi-tasks`; Settings → Integrations
 //! (`integrations_row.rs`) connects them.
 //!
 //! Titles, descriptions and comments are other people's words: shown, never acted on. Links
 //! open in the browser.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{mark, t, tr};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
-use wraithgrid_i18n::{mark, t, tr};
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use wraithgrid_core::task_link::{TaskScope, TaskSource};
-use wraithgrid_git::{GhState, GitCli};
-use wraithgrid_tasks::{
+use beekumi_core::task_link::{TaskScope, TaskSource};
+use beekumi_git::{GhState, GitCli};
+use beekumi_tasks::{
     branch, gh_note, matching, merged, prompt, Comment, Connection, Fail, Filter, Github,
     Integrations, Query, Row, Stage, Task as Issue, Tracker as _,
 };

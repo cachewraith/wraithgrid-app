@@ -1,4 +1,4 @@
-//! The code editor's colours (#277): `wraithgrid_files::syntax` read off the UI thread, drawn in
+//! The code editor's colours (#277): `beekumi_files::syntax` read off the UI thread, drawn in
 //! the theme's own terminal palette so every theme's code looks like its terminal. The kit's
 //! highlighters stay off: they would colour (and re-read on every streamed word) the chats' code
 //! blocks too.
@@ -10,13 +10,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use beekumi_files::syntax::{colour_parts, Ink, Lang};
 use futures::StreamExt as _;
 use gpui_kit::component::input::{
     EditorState, FoldRange, HighlightStyleResolver, InputEdit, InputHighlighter,
     InputHighlighterFactory, Rope,
 };
 use gpui_kit::*;
-use wraithgrid_files::syntax::{colour_parts, Ink, Lang};
 
 /// Typing goes on this long before the text is read again.
 const PAUSE: Duration = Duration::from_millis(120);

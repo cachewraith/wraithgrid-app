@@ -8,11 +8,11 @@
 //! Network access is a `FetchFn` the caller passes in ([`ureq_fetch`] for real), so tests
 //! use a fake GitHub. Calls block; run them off the UI thread.
 
+use beekumi_i18n::t;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
 use regex::Regex;
 use serde::Serialize;
@@ -241,7 +241,7 @@ pub struct CommunityTheme {
     pub installed_id: Option<String>,
     pub installed_version: Option<String>,
     pub update: bool,
-    /// Needs a newer Wraithgrid than this one.
+    /// Needs a newer Beekumi than this one.
     pub too_new: bool,
 }
 
@@ -287,7 +287,7 @@ impl Lock {
 
 pub struct CommunityThemesDeps {
     pub fetch: FetchFn,
-    /// The themes folder (~/.wraithgrid/themes).
+    /// The themes folder (~/.beekumi/themes).
     pub dir: PathBuf,
     /// This app's version, for a manifest's `minAppVersion`.
     pub app_version: String,
@@ -334,7 +334,7 @@ impl CommunityThemes {
     fn get(&self, url: &str, max: usize) -> Option<FetchResponse> {
         let res = (self.deps.fetch)(&FetchRequest {
             url,
-            user_agent: "Wraithgrid",
+            user_agent: "Beekumi",
             timeout: TIMEOUT,
             max_bytes: max,
         })
@@ -479,7 +479,7 @@ impl CommunityThemes {
         if let Some(min) = &m.min_app_version {
             if newer_version(min, &self.deps.app_version) {
                 return Ok(Err(t!(
-                    "{name} needs Wraithgrid {min} or newer (this is {app_version}).",
+                    "{name} needs Beekumi {min} or newer (this is {app_version}).",
                     name = m.name,
                     min = min,
                     app_version = self.deps.app_version

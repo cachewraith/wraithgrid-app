@@ -4,9 +4,9 @@
 
 use std::sync::RwLock;
 
+use beekumi_chat::slash::{SlashGroup, SlashItem};
+use beekumi_i18n::t;
 use gpui_kit::*;
-use wraithgrid_chat::slash::{SlashGroup, SlashItem};
-use wraithgrid_i18n::t;
 
 use super::{ChatView, ChatViewEvent};
 
@@ -118,8 +118,8 @@ impl ChatView {
 #[cfg(test)]
 mod tests {
     use super::plain;
+    use beekumi_chat::slash::{leading_command, split_mentions};
     use core::prelude::v1::test;
-    use wraithgrid_chat::slash::{leading_command, split_mentions};
 
     #[test]
     fn a_plugins_text_is_no_command_and_names_no_file() {

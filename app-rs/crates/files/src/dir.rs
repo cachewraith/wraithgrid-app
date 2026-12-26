@@ -3,11 +3,11 @@
 //! way git does (`.gitignore` here and above, `.git/info/exclude`, the user's own), but a file
 //! git tracks shows even when a rule matches it.
 
+use beekumi_i18n::t;
 use std::collections::BTreeSet;
 use std::path::Path;
-use wraithgrid_i18n::t;
 
-use wraithgrid_git::GitRunner;
+use beekumi_git::GitRunner;
 
 use crate::place;
 

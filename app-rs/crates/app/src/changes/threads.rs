@@ -1,17 +1,17 @@
 //! The pull request tab's review threads (#274): the unresolved ones first, by file, each with
 //! its code lines and comments, and Reply, Resolve and Send to agent under it. Reading, posting
-//! and the agent's message are in `wraithgrid_git::threads`. A reply goes out on the button
+//! and the agent's message are in `beekumi_git::threads`. A reply goes out on the button
 //! only: no key sends it.
 
+use beekumi_i18n::t;
 use std::collections::{HashMap, HashSet};
-use wraithgrid_i18n::t;
 
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use wraithgrid_git::{
+use beekumi_git::{
     about_pr, reply_to_thread, resolve_thread, thread_place, threads_by_file, threads_message,
     DiffLineKind, PrWork, ReviewThread,
 };

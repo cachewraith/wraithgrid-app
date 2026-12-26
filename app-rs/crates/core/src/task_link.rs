@@ -145,7 +145,7 @@ mod tests {
             { "source": "linear", "id": "t1", "name": "Engineering" },
             { "source": "linear", "id": "t2", "name": "Design" },
             { "source": "jira-cloud", "id": "", "name": "x" },
-            { "source": "jira-cloud", "id": "WG", "name": "Wraithgrid" },
+            { "source": "jira-cloud", "id": "WG", "name": "Beekumi" },
         ]);
         let ids: Vec<String> = parse_task_scopes(&v)
             .unwrap()

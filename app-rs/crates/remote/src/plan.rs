@@ -4,14 +4,15 @@
 //! machine: PATH from its login shell, the first candidate binary that exists, the folder,
 //! `~` and its own environment.
 
+use beekumi_i18n::t;
 use std::collections::BTreeMap;
-use wraithgrid_i18n::t;
 
+use beekumi_core::agent_tools::{OLD_PANE_VAR, PANE_VAR};
+use beekumi_core::pane_env::{pane_env_plan, Os, PaneEnvPlan};
+use beekumi_core::platform::{extra_bin_dirs, login_probe_args, ENV_MARK};
+use beekumi_core::spawn::{agent_args, SpawnSpec};
 use serde::{Serialize, Serializer};
 use serde_json::json;
-use wraithgrid_core::pane_env::{pane_env_plan, Os, PaneEnvPlan};
-use wraithgrid_core::platform::{extra_bin_dirs, login_probe_args, ENV_MARK};
-use wraithgrid_core::spawn::{agent_args, SpawnSpec};
 
 /// The default shells to try on a Linux machine after its $SHELL (platform.ts).
 const LINUX_SHELLS: &[&str] = &["/bin/bash", "/usr/bin/bash", "/bin/zsh", "/bin/sh"];
@@ -98,9 +99,10 @@ fn env_plan<S: Serializer>(p: &PaneEnvPlan, s: S) -> Result<S::Ok, S::Error> {
 
 pub fn remote_plan(spec: &SpawnSpec) -> RemotePlan {
     let mut env = pane_env_plan(spec.shell, spec.cli, spec.config_dir.as_deref(), Os::Linux);
-    // Its own id, so an agent can name itself to `wraithgrid` (send, split, wait).
-    env.set
-        .insert("WRAITHGRID_PANE".into(), spec.pane_id.clone());
+    // Its own id, so an agent can name itself to `beekumi` (send, split, wait).
+    for var in [PANE_VAR, OLD_PANE_VAR] {
+        env.set.insert(var.into(), spec.pane_id.clone());
+    }
     let cli = spec.cli.spec();
     RemotePlan {
         pane_id: spec.pane_id.clone(),
@@ -134,7 +136,7 @@ pub fn remote_plan(spec: &SpawnSpec) -> RemotePlan {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wraithgrid_core::agent_cli::AgentCli;
+    use beekumi_core::agent_cli::AgentCli;
 
     #[test]
     fn serializes_in_the_ts_field_names() {

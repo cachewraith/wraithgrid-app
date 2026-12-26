@@ -9,13 +9,13 @@
 //! matched against the whole line, so commands are written that way, every special character
 //! escaped.
 
+use beekumi_i18n::{mark, tr};
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
-use wraithgrid_i18n::{mark, tr};
 
 use serde_json::{json, Value};
 
@@ -265,7 +265,7 @@ fn ask(
     cwd: &Path,
     env: &BTreeMap<String, String>,
 ) -> Option<String> {
-    let mut cmd = wraithgrid_process::background(program);
+    let mut cmd = beekumi_process::background(program);
     cmd.args(args)
         .current_dir(cwd)
         .env_clear()

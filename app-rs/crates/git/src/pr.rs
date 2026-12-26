@@ -7,8 +7,8 @@
 //! never logged (`gh auth status` prints part of the token). Only github.com remotes: GitLab
 //! and the rest keep the compare page (`pull_request_link`).
 
+use beekumi_i18n::{t, tr};
 use std::path::Path;
-use wraithgrid_i18n::{t, tr};
 
 use serde::Serialize;
 

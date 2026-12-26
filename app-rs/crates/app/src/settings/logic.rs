@@ -3,12 +3,12 @@
 //! menu's entries (`lib/snooze.ts`), the values of a `prefs` option, the dropdown's keys
 //! (`Select.tsx`), the Model row's choices and auto-fill grid columns.
 
+use beekumi_core::config::{parse_settings, Settings, ShortcutSetting};
+use beekumi_core::prefs::{Pref, PREFS};
+use beekumi_core::shortcuts::{chord_keys, default_entry, format_binding, same_chord, Entry};
+use beekumi_core::types::{ShortcutId, ShortcutWhen};
+use beekumi_i18n::{mark, t};
 use serde_json::{json, Map, Value};
-use wraithgrid_core::config::{parse_settings, Settings, ShortcutSetting};
-use wraithgrid_core::prefs::{Pref, PREFS};
-use wraithgrid_core::shortcuts::{chord_keys, default_entry, format_binding, same_chord, Entry};
-use wraithgrid_core::types::{ShortcutId, ShortcutWhen};
-use wraithgrid_i18n::{mark, t};
 
 // ---- prefs ---------------------------------------------------------------------------------
 
@@ -49,7 +49,7 @@ pub(crate) fn pref_max_text(key: &str) -> usize {
 pub(crate) fn pick_label(labels: &[&'static str], values: &[Value], i: usize) -> String {
     labels
         .get(i)
-        .map(|l| wraithgrid_i18n::tr(l).to_string())
+        .map(|l| beekumi_i18n::tr(l).to_string())
         .unwrap_or_else(|| match &values[i] {
             Value::String(s) => s.clone(),
             v => v.to_string(),
@@ -300,7 +300,7 @@ fn pick(from: &Map<String, Value>, keep: Option<&Settings>) -> Map<String, Value
 }
 
 pub(crate) fn export_settings(s: &Settings) -> String {
-    let doc = json!({ "wraithgridSettings": 1, "settings": pick(&settings_value(s), None) });
+    let doc = json!({ "beekumiSettings": 1, "settings": pick(&settings_value(s), None) });
     format!(
         "{}\n",
         serde_json::to_string_pretty(&doc).unwrap_or_default()
@@ -311,7 +311,11 @@ pub(crate) fn export_settings(s: &Settings) -> String {
 pub(crate) fn import_settings(text: &str, current: &Settings) -> Result<Settings, String> {
     let not_backup = || t!("That file is not a settings backup.").to_string();
     let raw: Value = serde_json::from_str(text).map_err(|_| not_backup())?;
-    let from = match (&raw["wraithgridSettings"], &raw["settings"]) {
+    // `wraithgridSettings`: a backup from when the app had that name.
+    let mark = raw
+        .get("beekumiSettings")
+        .unwrap_or(&raw["wraithgridSettings"]);
+    let from = match (mark, &raw["settings"]) {
         (v, Value::Object(from)) if v == &json!(1) => from,
         _ => return Err(not_backup()),
     };
@@ -320,7 +324,7 @@ pub(crate) fn import_settings(text: &str, current: &Settings) -> Result<Settings
     let mut next = parse_settings(&Value::Object(next))
         .map_err(|_| t!("Some settings in that file are not valid.").to_string())?;
     let imported = std::mem::take(&mut next.saved_prompts);
-    next.saved_prompts = wraithgrid_core::saved::merge(current.saved_prompts.clone(), imported)?;
+    next.saved_prompts = beekumi_core::saved::merge(current.saved_prompts.clone(), imported)?;
     Ok(next)
 }
 
@@ -606,8 +610,8 @@ mod pick_tests {
 mod tests {
     use super::*;
     // `super::*` brings gpui's `test` attribute (through `gpui_kit::*`); these are plain tests.
+    use beekumi_core::shortcuts::parse_binding;
     use core::prelude::v1::test;
-    use wraithgrid_core::shortcuts::parse_binding;
 
     fn entry(chord: Option<&str>, when: ShortcutWhen) -> Entry {
         Entry {
@@ -703,7 +707,7 @@ mod tests {
 
         assert!(import_settings("{}", &here).is_err());
         assert!(import_settings("nope", &here).is_err());
-        let bad = r#"{"wraithgridSettings":1,"settings":{"fontSize":99}}"#;
+        let bad = r#"{"beekumiSettings":1,"settings":{"fontSize":99}}"#;
         assert_eq!(
             import_settings(bad, &here).unwrap_err(),
             "Some settings in that file are not valid."
@@ -712,7 +716,7 @@ mod tests {
 
     #[test]
     fn saved_prompts_are_in_a_backup_added_by_an_import_and_kept_by_a_reset() {
-        use wraithgrid_core::saved::{SavedItem, SavedKind};
+        use beekumi_core::saved::{SavedItem, SavedKind};
         let item = |id: &str, text: &str| SavedItem {
             id: id.into(),
             name: id.into(),
@@ -737,7 +741,7 @@ mod tests {
             ]
         );
         // A backup from before there were any changes nothing.
-        let old = r#"{"wraithgridSettings":1,"settings":{"fontSize":15}}"#;
+        let old = r#"{"beekumiSettings":1,"settings":{"fontSize":15}}"#;
         let back = import_settings(old, &here).unwrap();
         assert_eq!(back.saved_prompts, here.saved_prompts);
         assert_eq!(reset_settings(&here).saved_prompts, here.saved_prompts);

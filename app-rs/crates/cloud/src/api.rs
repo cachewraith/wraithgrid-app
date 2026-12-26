@@ -1,8 +1,8 @@
 //! wraithgrid-server's desktop endpoints. Shapes follow wraithgrid-protocol; bodies the app
 //! only passes on to the renderer (user, config) stay JSON values.
 
+use beekumi_i18n::t;
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -103,7 +103,7 @@ impl Client {
     ) -> Result<Value, ApiError> {
         let mut headers = vec![
             ("accept", "application/json".to_owned()),
-            ("user-agent", format!("Wraithgrid/{}", self.app_version)),
+            ("user-agent", format!("Beekumi/{}", self.app_version)),
             (VERSION_HEADER, self.app_version.clone()),
         ];
         if let Some(t) = token {
@@ -132,7 +132,7 @@ impl Client {
     ) -> Result<Value, ApiError> {
         let mut headers = vec![
             ("accept", "application/json".to_owned()),
-            ("user-agent", format!("Wraithgrid/{}", self.app_version)),
+            ("user-agent", format!("Beekumi/{}", self.app_version)),
             (VERSION_HEADER, self.app_version.clone()),
             ("content-type", content_type.to_owned()),
         ];
@@ -152,7 +152,7 @@ impl Client {
         let res = (self.http)(req).map_err(|e| ApiError {
             status: 0,
             code: "network".into(),
-            message: t!("Can't reach the Wraithgrid server ({e})", e = e),
+            message: t!("Can't reach the Beekumi server ({e})", e = e),
         })?;
         let parsed: Value = if res.body.is_empty() {
             Value::Null
@@ -286,7 +286,7 @@ impl Client {
         let mut random = [0u8; 16];
         getrandom::fill(&mut random).map_err(bad_answer)?;
         let boundary: String = random.iter().map(|b| format!("{b:02x}")).collect();
-        let boundary = format!("wraithgrid{boundary}");
+        let boundary = format!("beekumi{boundary}");
         let body = multipart(&boundary, feedback, files);
         let kind = format!("multipart/form-data; boundary={boundary}");
         self.call_bytes("POST", "/v1/feedback", token, &kind, &body)
@@ -829,7 +829,7 @@ mod tests {
     fn server_errors_keep_code_and_message() {
         let (c, _) = client(
             426,
-            r#"{"error":{"code":"upgrade_required","message":"Update Wraithgrid to 2.4.0 or later"}}"#,
+            r#"{"error":{"code":"upgrade_required","message":"Update Beekumi to 2.4.0 or later"}}"#,
         );
         let device = DeviceInfo {
             name: "x".into(),
@@ -839,7 +839,7 @@ mod tests {
         };
         let e = c.exchange("c", "v", "r", &device).unwrap_err();
         assert_eq!(e.code, "upgrade_required");
-        assert_eq!(e.message, "Update Wraithgrid to 2.4.0 or later");
+        assert_eq!(e.message, "Update Beekumi to 2.4.0 or later");
         assert!(!e.is_signed_out());
         let (c, _) = client(401, "");
         assert!(c.me("tok").unwrap_err().is_signed_out());

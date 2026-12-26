@@ -1,11 +1,11 @@
-//! The Wraithgrid account's own screens (`ProfileDialog.tsx`, `CloudAccountRow.tsx`,
+//! The Beekumi account's own screens (`ProfileDialog.tsx`, `CloudAccountRow.tsx`,
 //! `FeedbackDialog.tsx`, `UserAvatar.tsx`): who is signed in, Edit profile (name and photo),
 //! the password, and Send feedback. Every server call runs on a background thread.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{mark, t, tr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use wraithgrid_i18n::{mark, t, tr};
 
 use crate::switch::Switch;
 use gpui_kit::component::input::{self, Input, InputState, Textarea, TextareaState};
@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use crate::a11y::A11y as _;
 use crate::cloud::Cloud;
 use crate::dialogs::ModalFocus;
-use wraithgrid_core::photo::{self as crop, Crop, Picture};
+use beekumi_core::photo::{self as crop, Crop, Picture};
 
 pub const MIN_PASSWORD: usize = 12;
 pub const MAX_PASSWORD: usize = 128;
@@ -30,8 +30,6 @@ pub struct CloudUser {
     pub name: String,
     pub email: String,
     pub image: Option<String>,
-    pub plan: String,
-    pub status: String,
     pub providers: Vec<String>,
 }
 
@@ -46,8 +44,6 @@ impl CloudUser {
             name,
             email,
             image: v["image"].as_str().map(String::from),
-            plan: s("plan"),
-            status: s("status"),
             providers: v["providers"]
                 .as_array()
                 .map(|a| {
@@ -61,31 +57,6 @@ impl CloudUser {
 
     pub fn of(cloud: &Cloud) -> Option<CloudUser> {
         cloud.user().as_ref().and_then(CloudUser::from_json)
-    }
-
-    /// "Free", "Pro", "Team" (`PLAN_LABEL`).
-    pub fn plan_label(&self) -> String {
-        match self.plan.as_str() {
-            "free" | "" => "Free".into(),
-            "pro" => "Pro".into(),
-            "team" => t!("Team").into(),
-            other => {
-                let mut c = other.chars();
-                c.next()
-                    .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
-                    .unwrap_or_default()
-            }
-        }
-    }
-
-    /// "Pro plan", with "· payment due" while a payment failed.
-    pub fn plan_line(&self) -> String {
-        let plan = t!("{name} plan", name = self.plan_label());
-        if self.status == "past_due" {
-            format!("{plan} {}", t!("· payment due"))
-        } else {
-            plan
-        }
     }
 
     /// How the account signs in: "Google, Email".
@@ -148,7 +119,7 @@ pub fn photo_problem(kind: Option<&str>, size: u64) -> Option<String> {
     (size > PHOTO_FILE_MAX).then(|| {
         t!(
             "That image is {size} MB. Choose one up to 5 MB.",
-            size = wraithgrid_i18n::decimal(size as f64 / 1_048_576.0, 1)
+            size = beekumi_i18n::decimal(size as f64 / 1_048_576.0, 1)
         )
     })
 }
@@ -187,7 +158,7 @@ pub fn photo(url: Option<&str>, cx: &mut App) -> Option<Arc<Image>> {
     let wanted = url.to_string();
     let task = cx
         .background_executor()
-        .spawn(async move { (wanted.clone(), wraithgrid_cloud::fetch_photo(&wanted)) });
+        .spawn(async move { (wanted.clone(), beekumi_cloud::fetch_photo(&wanted)) });
     cx.spawn(async move |cx| {
         let (url, got) = task.await;
         cx.update(|cx| {
@@ -540,7 +511,7 @@ fn read_photo(path: &Path) -> Result<(Picture, Vec<u8>), String> {
         return Err(photo_problem(Some("image/png"), size).unwrap_or_default());
     }
     let bytes = std::fs::read(path).map_err(|e| t!("Could not read it: {e}", e = e))?;
-    if let Some(p) = photo_problem(wraithgrid_cloud::image_kind(&bytes), bytes.len() as u64) {
+    if let Some(p) = photo_problem(beekumi_cloud::image_kind(&bytes), bytes.len() as u64) {
         return Err(p);
     }
     let picture = Picture::decode(&bytes)?;
@@ -662,7 +633,7 @@ impl ProfileDialog {
         .detach();
     }
 
-    /// Debug builds (`WRAITHGRID_PROFILE_PHOTO`): as if the server took pictures, then `path`
+    /// Debug builds (`BEEKUMI_PROFILE_PHOTO`): as if the server took pictures, then `path`
     /// as a drop gives it, for screenshots without the server or a file dialog.
     pub fn take_photo_for_test(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if cfg!(debug_assertions) {
@@ -1611,10 +1582,10 @@ impl FeedbackDialog {
             self.rating,
             self.system,
         );
-        let files: Vec<wraithgrid_cloud::UploadFile> = self
+        let files: Vec<beekumi_cloud::UploadFile> = self
             .files
             .iter()
-            .map(|f| wraithgrid_cloud::UploadFile {
+            .map(|f| beekumi_cloud::UploadFile {
                 name: f.name.clone(),
                 kind: f.kind.clone(),
                 bytes: f.bytes.as_ref().clone(),
@@ -1793,7 +1764,7 @@ impl FeedbackDialog {
             })
     }
 
-    /// "How is Wraithgrid so far?" with five stars; the same star again clears it.
+    /// "How is Beekumi so far?" with five stars; the same star again clears it.
     fn stars(&self, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme().clone();
         let fa = theme.muted_foreground.opacity(0.72);
@@ -1810,7 +1781,7 @@ impl FeedbackDialog {
                     .gap(z(6.))
                     .text_size(z(12.))
                     .text_color(theme.muted_foreground)
-                    .child(t!("How is Wraithgrid so far?"))
+                    .child(t!("How is Beekumi so far?"))
                     .child(div().text_color(fa).child(t!("Optional"))),
             )
             .child(
@@ -2007,7 +1978,7 @@ impl Render for FeedbackDialog {
                 }))
         });
         let system = format!(
-            "Wraithgrid {}\n{} {}",
+            "Beekumi {}\n{} {}",
             crate::runtime::APP_VERSION,
             std::env::consts::OS,
             std::env::consts::ARCH
@@ -2160,19 +2131,16 @@ mod tests {
     use core::prelude::v1::test;
 
     #[test]
-    fn reads_the_user_and_words_its_plan() {
+    fn reads_the_user() {
         let u = CloudUser::from_json(&json!({
-            "name": "Mara", "email": "m@x.io", "image": null, "plan": "pro",
-            "status": "past_due", "providers": ["google", "email"]
+            "name": "Mara", "email": "m@x.io", "image": null,
+            "providers": ["google", "email"]
         }))
         .unwrap();
-        assert_eq!(u.plan_line(), "Pro plan · payment due");
         assert_eq!(u.providers_label(), "Google, Email");
         assert!(u.has_password());
-        let v = CloudUser::from_json(&json!({ "name": " ", "email": "e@x.io", "plan": "free" }))
-            .unwrap();
+        let v = CloudUser::from_json(&json!({ "name": " ", "email": "e@x.io" })).unwrap();
         assert_eq!(v.name, "e@x.io");
-        assert_eq!(v.plan_line(), "Free plan");
         assert_eq!(v.providers_label(), "Email");
         assert!(!v.has_password());
         assert_eq!(CloudUser::from_json(&json!({})), None);
@@ -2225,9 +2193,9 @@ mod tests {
         let icon = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../build/icon.png");
         let (picture, preview) = read_photo(&icon).unwrap();
         assert_eq!((picture.width(), picture.height()), (512, 512));
-        assert_eq!(wraithgrid_cloud::image_kind(&preview), Some("image/jpeg"));
+        assert_eq!(beekumi_cloud::image_kind(&preview), Some("image/jpeg"));
         let jpeg = picture.crop_jpeg(Crop::default()).unwrap();
-        assert_eq!(wraithgrid_cloud::image_kind(&jpeg), Some("image/jpeg"));
+        assert_eq!(beekumi_cloud::image_kind(&jpeg), Some("image/jpeg"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

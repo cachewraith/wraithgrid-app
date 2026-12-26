@@ -1,7 +1,7 @@
 //! Text on its way to a messenger: cut to its message size, kept to one line in lists, and
 //! without a token in it.
 
-use wraithgrid_secrets::Secret;
+use beekumi_secrets::Secret;
 
 /// 16 characters nobody can guess.
 pub fn random_id() -> String {
@@ -46,7 +46,7 @@ pub fn chunks(text: &str, max: usize, most: usize) -> Vec<String> {
     let mut out = Vec::new();
     while !rest.is_empty() {
         if out.len() == most {
-            out.push("The rest of this answer is in Wraithgrid.".into());
+            out.push("The rest of this answer is in Beekumi.".into());
             break;
         }
         let end = cut(rest, max);
@@ -115,7 +115,7 @@ mod tests {
         );
         let few = chunks(&text, 100, 2);
         assert_eq!(few.len(), 3);
-        assert!(few[2].contains("in Wraithgrid"));
+        assert!(few[2].contains("in Beekumi"));
         assert!(chunks("  \n ", 100, 5).is_empty());
     }
 

@@ -10,11 +10,11 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use beekumi_core::config::Config;
+use beekumi_core::host::client::PaneHost;
+use beekumi_core::store::ConfigStore;
+use beekumi_usage::store::{PaneOwner, UsageStore, UsageStoreDeps};
 use gpui_kit::*;
-use wraithgrid_core::config::Config;
-use wraithgrid_core::host::client::PaneHost;
-use wraithgrid_core::store::ConfigStore;
-use wraithgrid_usage::store::{PaneOwner, UsageStore, UsageStoreDeps};
 
 use super::{Shell, UpdateState};
 use crate::runtime::Router;
@@ -149,7 +149,7 @@ pub struct AppState {
     /// Every window's shell, the one used last first. Closed to the tray, the last one stays,
     /// without a window.
     windows: Rc<RefCell<Vec<Open>>>,
-    /// The Wraithgrid account; until signed in a window shows only its gate.
+    /// The Beekumi account; until signed in a window shows only its gate.
     pub(super) cloud: Arc<crate::cloud::Cloud>,
     pub(super) _cloud_task: Job,
     /// The config's only writer. A window reads its own copy (`Shell::config`).
@@ -159,7 +159,7 @@ pub struct AppState {
     pub(super) terminals: ById<Entity<crate::terminal::TerminalView>>,
     pub(super) chats: ById<Entity<crate::chat_view::ChatView>>,
     /// Each chat's status, for its header dot.
-    pub(super) chat_states: ById<wraithgrid_chat::ChatStatus>,
+    pub(super) chat_states: ById<beekumi_chat::ChatStatus>,
     /// Web preview panes' views (#74), made when first shown.
     pub(super) previews: ById<Entity<crate::preview_view::PreviewView>>,
     /// The views of tabs that show a file or a diff (`docs.rs`), made when first shown.
@@ -183,7 +183,7 @@ pub struct AppState {
     /// The loops that never end were started.
     pub(super) polling: Shared<bool>,
     /// Each machine's host (H5), by machine id, with the ssh host it was made for.
-    pub(super) remotes: ById<(String, Arc<wraithgrid_remote::RemoteHost>)>,
+    pub(super) remotes: ById<(String, Arc<beekumi_remote::RemoteHost>)>,
     /// Scheduled runs started by this launch (`live_key`); others left running are stale.
     pub(super) live_runs: Shared<HashSet<String>>,
     /// Jobs that wait for a pull request, a check, an issue or a webhook (#284).
@@ -216,10 +216,10 @@ pub struct AppState {
     pub(super) gui_task: Job,
     pub(super) update: Shared<UpdateState>,
     /// Each shown pane folder's branch and changed count, polled.
-    pub(super) git_heads: ById<wraithgrid_git::GitStatus>,
+    pub(super) git_heads: ById<beekumi_git::GitStatus>,
     /// usage.json, shared with the poll; and the latest limits per account.
     pub(super) usage: Arc<Mutex<UsageStore>>,
-    pub(super) limits: Shared<BTreeMap<String, wraithgrid_usage::model::AccountLimits>>,
+    pub(super) limits: Shared<BTreeMap<String, beekumi_usage::model::AccountLimits>>,
     /// Who each pane belongs to, for the usage store's turn records.
     pub(super) owners: Arc<Mutex<HashMap<String, PaneOwner>>>,
     pub(super) _usage_save: Job,
@@ -252,7 +252,7 @@ pub struct AppState {
 
 /// A window's shell, and the window while there is one.
 struct Open {
-    /// Its record in the config (`wraithgrid_core::windows`).
+    /// Its record in the config (`beekumi_core::windows`).
     id: String,
     shell: Entity<Shell>,
     window: Option<AnyWindowHandle>,
@@ -270,7 +270,7 @@ impl AppState {
     ) -> Self {
         let owners = Arc::new(Mutex::new(super::pane_owners(store.get())));
         let usage = UsageStore::new(UsageStoreDeps::new(
-            wraithgrid_core::paths::current_user_data_dir().join("usage.json"),
+            beekumi_core::paths::current_user_data_dir().join("usage.json"),
             Box::new({
                 let owners = owners.clone();
                 move |pane| owners.lock().unwrap().get(pane).cloned()
@@ -518,7 +518,7 @@ pub struct Lead {
 impl Lead {
     /// The window that has this pane, while there is one; else the one used last.
     pub fn holding(self, pane: &str) -> Self {
-        let at = wraithgrid_core::windows::window_of(self.store.read().get(), pane);
+        let at = beekumi_core::windows::window_of(self.store.read().get(), pane);
         Lead { at, ..self }
     }
 
@@ -530,7 +530,7 @@ impl Lead {
 
     /// The window that shows this project's panes: the one used last if it does.
     pub fn showing(self, ws: &str) -> Self {
-        let holders = wraithgrid_core::windows::holders(self.store.read().get(), ws);
+        let holders = beekumi_core::windows::holders(self.store.read().get(), ws);
         let first = |w: &&Open| holders.contains(&w.id);
         let at = (self.windows.borrow().iter().find(first)).map(|w| w.id.clone());
         Lead { at, ..self }

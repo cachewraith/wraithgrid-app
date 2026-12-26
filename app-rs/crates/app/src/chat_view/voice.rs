@@ -6,8 +6,8 @@
 //! listens. The microphone and model are app-wide (`crate::voice`).
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::t;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;

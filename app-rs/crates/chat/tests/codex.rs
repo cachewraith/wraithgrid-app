@@ -2,9 +2,9 @@
 //! recording, plus the JSON-RPC edges (held messages, early stop, lost threads, approvals) and
 //! the model and skill lists. (The `AGENT_CLI_SPECS` checks belong to the app, not here.)
 
+use beekumi_chat::thread::{ChatItem, ChatThread};
+use beekumi_chat::*;
 use serde_json::{json, Value};
-use wraithgrid_chat::thread::{ChatItem, ChatThread};
-use wraithgrid_chat::*;
 
 /// Real `codex app-server` output (codex-cli 0.163.0; account details replaced): a turn with
 /// two commands that asked for approval, a turn interrupted mid-answer, then a short turn.

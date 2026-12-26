@@ -1,5 +1,5 @@
 //! Worktree cleanup (Settings → Git and worktrees → Remove idle worktrees): a worktree
-//! Wraithgrid made, whose chats are all closed or settled, goes once nothing in it can be lost
+//! Beekumi made, whose chats are all closed or settled, goes once nothing in it can be lost
 //! and git has not touched it for the chosen days. The app picks the candidates from its chats;
 //! everything that could lose work is checked again here, with git, and any doubt keeps it:
 //!
@@ -12,9 +12,9 @@
 //! The removal itself is `git worktree remove` without `--force` (git refuses dirty or locked
 //! ones too); the branch and its commits stay.
 
+use beekumi_i18n::t;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
-use wraithgrid_i18n::t;
 
 use crate::git::{
     check_worktree, current_branch, is_own_worktree, remove_worktree, worktree_git_dir,
@@ -57,7 +57,7 @@ pub fn cleanup_keep_reason(
         return Some(t!("outside the worktree folder").into());
     }
     if !is_own_worktree(&dir) {
-        return Some(t!("not made by Wraithgrid").into());
+        return Some(t!("not made by Beekumi").into());
     }
     let check = match check_worktree(run, &dir) {
         Ok(c) => c,

@@ -1,27 +1,27 @@
-//! A team with a coordinator in the window (#282): one project's run is a `wraithgrid_team`
+//! A team with a coordinator in the window (#282): one project's run is a `beekumi_team`
 //! board; this looks at the chats for it, opens and stops them as it says, and passes the
-//! coordinator's `wraithgrid team` commands to it. Chats are found by their stable id
+//! coordinator's `beekumi team` commands to it. Chats are found by their stable id
 //! (`core::chats`), so a chat continued as another account stays in the run.
 //!
 //! Commands need the run's secret, which only the coordinator's process gets, in its
 //! environment. They come as a named request of the agent tools' channel (`agent_tools.rs`),
 //! so a run never turns Settings → Command line on, nor needs it.
 
+use beekumi_i18n::t;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::t;
 
+use beekumi_core::chats::{find, Refusal};
+use beekumi_core::config::{Config, TeamAgent, Workspace};
+use beekumi_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
+use beekumi_core::types::{AutoSwitchMode, PaneView};
+use beekumi_git::{add_worktree, GitCli, WorktreeFrom};
+use beekumi_team::{coordinator_brief, Act, Board, End, Eyes, Key, Limits, Now, Setup, Worker};
+use beekumi_usage::auto_switch::peak_use;
 use gpui_kit::*;
 use serde_json::Value;
-use wraithgrid_core::chats::{find, Refusal};
-use wraithgrid_core::config::{Config, TeamAgent, Workspace};
-use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
-use wraithgrid_core::types::{AutoSwitchMode, PaneView};
-use wraithgrid_git::{add_worktree, GitCli, WorktreeFrom};
-use wraithgrid_team::{coordinator_brief, Act, Board, End, Eyes, Key, Limits, Now, Setup, Worker};
-use wraithgrid_usage::auto_switch::peak_use;
 
 use super::coordinator_dialog::{MergeDialog, RunAnswer, RunDialog, RunRow};
 use super::{Modal, Shell};
@@ -70,17 +70,13 @@ fn running_ms() -> i64 {
 }
 
 fn dir() -> PathBuf {
-    wraithgrid_core::paths::current_user_data_dir().join("team")
+    beekumi_core::paths::current_user_data_dir().join("team")
 }
 
 /// How the coordinator types the command: its name when that finds this very program, else
 /// this program's path, quoted.
 fn command_name(path: Option<&std::ffi::OsStr>, exe: &std::path::Path, windows: bool) -> String {
-    let file = if windows {
-        "wraithgrid.exe"
-    } else {
-        "wraithgrid"
-    };
+    let file = if windows { "beekumi.exe" } else { "beekumi" };
     let real = |p: &std::path::Path| std::fs::canonicalize(p).ok();
     let found = path
         .into_iter()
@@ -88,7 +84,7 @@ fn command_name(path: Option<&std::ffi::OsStr>, exe: &std::path::Path, windows: 
         .map(|d| d.join(file))
         .find(|p| p.is_file());
     if found.is_some_and(|f| real(&f).is_some() && real(&f) == real(exe)) {
-        return "wraithgrid".into();
+        return "beekumi".into();
     }
     match windows {
         true => format!("\"{}\"", exe.display()),
@@ -196,7 +192,7 @@ impl Eyes for Look<'_> {
         }
         let peak = peak_use(
             self.shell.limits.get(&account.id).as_ref(),
-            wraithgrid_usage::now_ms(),
+            beekumi_usage::now_ms(),
         )?;
         (peak.pct >= stop_at).then(|| {
             t!(
@@ -232,11 +228,11 @@ fn with_window<R>(
     })
 }
 
-/// Answers one `wraithgrid team …`. Settings → Command line has no say here: the run's secret
+/// Answers one `beekumi team …`. Settings → Command line has no say here: the run's secret
 /// does, and it opens nothing but its own team's tasks.
 pub(super) async fn answer(this: &super::Lead, action: &Value, cx: &mut AsyncApp) -> Value {
     with_window(this, cx, |s, window, cx| s.team_command(action, window, cx))
-        .unwrap_or_else(|| Refusal::Unreachable.reply("the Wraithgrid window did not answer"))
+        .unwrap_or_else(|| Refusal::Unreachable.reply("the Beekumi window did not answer"))
 }
 
 impl Shell {
@@ -244,7 +240,7 @@ impl Shell {
     pub(super) fn load_teams(&mut self, cx: &mut Context<Self>) {
         let this = self.lead();
         cx.spawn(async move |_, cx| {
-            let read = cx.background_spawn(async move { wraithgrid_team::load_all(&dir()) });
+            let read = cx.background_spawn(async move { beekumi_team::load_all(&dir()) });
             let boards = read.await;
             let _ = this.update(cx, |this, cx| {
                 for (ws, board) in boards {
@@ -290,8 +286,8 @@ impl Shell {
                     before.await;
                 }
                 for (ws, board) in new {
-                    if let Err(e) = wraithgrid_team::save(&dir(), &ws, &board) {
-                        eprintln!("[wraithgrid] could not save the team's tasks: {e}");
+                    if let Err(e) = beekumi_team::save(&dir(), &ws, &board) {
+                        eprintln!("[beekumi] could not save the team's tasks: {e}");
                     }
                 }
             }));
@@ -331,7 +327,7 @@ impl Shell {
         let Some((lead, setup, workers)) = cast(c, ws) else {
             return false;
         };
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let row = |agent: &TeamAgent, lead: bool| {
             let account = agent.account_id.as_deref().and_then(|id| c.account(id));
             let usable = account.is_some_and(|a| a.signed_in && c.opens_chat(a.cli));
@@ -529,9 +525,9 @@ impl Shell {
         self.update(cx, |c| {
             if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == ws_id) {
                 let team = team_pane_ids(&w.team, &w.panes);
-                let shown = wraithgrid_core::layout::tab_ids(w.layout.as_ref());
+                let shown = beekumi_core::layout::tab_ids(w.layout.as_ref());
                 if shown.iter().all(|p| team.contains(p)) {
-                    w.layout = wraithgrid_core::layout::auto_grid(&team);
+                    w.layout = beekumi_core::layout::auto_grid(&team);
                 }
             }
         });
@@ -548,7 +544,7 @@ impl Shell {
                 let host = host.clone();
                 let joined = cx.background_spawn(async move { host.connect() });
                 if let Err(e) = joined.await {
-                    eprintln!("[wraithgrid] host: {e}");
+                    eprintln!("[beekumi] host: {e}");
                 }
                 cx.background_executor().timer(TICK * 2).await;
             }
@@ -823,7 +819,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// Debug builds: `WRAITHGRID_OPEN=team-run[:<goal>]` opens the start dialog of the shown
+    /// Debug builds: `BEEKUMI_OPEN=team-run[:<goal>]` opens the start dialog of the shown
     /// project's team, or with a goal starts the run and shows the project page.
     pub(super) fn open_team_from_env(
         &mut self,
@@ -851,8 +847,8 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
+    use beekumi_core::config::{parse_config, Config};
     use serde_json::json;
-    use wraithgrid_core::config::{parse_config, Config};
 
     use super::{cast, unique};
 
@@ -919,11 +915,11 @@ mod tests {
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::create_dir_all(&other).unwrap();
         for d in [&bin, &other] {
-            std::fs::write(d.join("wraithgrid"), "").unwrap();
+            std::fs::write(d.join("beekumi"), "").unwrap();
         }
         let name = |exe: &Path| command_name(Some(bin.as_os_str()), exe, false);
-        assert_eq!(name(&bin.join("wraithgrid")), "wraithgrid");
-        let quoted = name(&other.join("wraithgrid"));
+        assert_eq!(name(&bin.join("beekumi")), "beekumi");
+        let quoted = name(&other.join("beekumi"));
         assert!(quoted.starts_with('\'') && quoted.contains(r"it'\''s other"));
         assert_eq!(command_name(None, Path::new("/x/w"), true), "\"/x/w\"");
         let _ = std::fs::remove_dir_all(&dir);

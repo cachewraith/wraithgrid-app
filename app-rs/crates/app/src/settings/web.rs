@@ -4,10 +4,10 @@
 //! browser, whose one-time link shows in a dialog until a browser claims it or it runs out.
 //! Hidden while signed out. The host is `shell/web.rs`.
 
+use beekumi_i18n::{mark, t, tr};
+use beekumi_relay::wire::WebApprovals;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_i18n::{mark, t, tr};
-use wraithgrid_relay::wire::WebApprovals;
 
 use super::screen::{dialog_foot, dialog_layer, seg_item, seg_track};
 use super::{error_text, hint_owned, row, z};
@@ -25,9 +25,9 @@ const SCOPES: [(WebApprovals, &str); 2] = [
 /// The row's explanation; its last words say where tool approvals are answered.
 fn explain(a: WebApprovals) -> &'static str {
     if a == WebApprovals::Off {
-        t!("Work on this computer's projects from app.wraithgrid.cachewraith.com in any browser: their folders and chats, while Wraithgrid runs here. End to end encrypted: our server passes messages on but can't read them. Tool approvals stay on this computer.")
+        t!("Work on this computer's projects from app.wraithgrid.cachewraith.com in any browser: their folders and chats, while Beekumi runs here. End to end encrypted: our server passes messages on but can't read them. Tool approvals stay on this computer.")
     } else {
-        t!("Work on this computer's projects from app.wraithgrid.cachewraith.com in any browser: their folders and chats, while Wraithgrid runs here. End to end encrypted: our server passes messages on but can't read them. Paired browsers can answer tool approvals too.")
+        t!("Work on this computer's projects from app.wraithgrid.cachewraith.com in any browser: their folders and chats, while Beekumi runs here. End to end encrypted: our server passes messages on but can't read them. Paired browsers can answer tool approvals too.")
     }
 }
 
@@ -42,7 +42,7 @@ impl SettingsView {
         cx.emit(SettingsEvent::Web(a));
     }
 
-    /// Debug builds (`WRAITHGRID_OPEN=web-pair`): the pairing dialog, as after Pair.
+    /// Debug builds (`BEEKUMI_OPEN=web-pair`): the pairing dialog, as after Pair.
     pub fn show_web_pairing(&mut self) {
         self.web_pairing = true;
     }
@@ -302,7 +302,7 @@ impl SettingsView {
         let p = pal(cx);
         let claimed = s.claimed.clone().filter(|_| s.link.is_none());
         let link = s.link.clone().and_then(|(url, until)| {
-            let left = until.map(|t| t - wraithgrid_relay::messages::now_ms());
+            let left = until.map(|t| t - beekumi_relay::messages::now_ms());
             (left.is_none_or(|l| l > 0)).then_some((url, left))
         });
         if claimed.is_none() && link.is_none() && s.link.is_none() {
@@ -331,7 +331,7 @@ impl SettingsView {
                 left.map_or_else(String::new, |l| t!(", for {time}", time = left_text(l)));
             body = body
                 .child(div().text_size(z(13.)).text_color(p.mu).child(
-                    t!("Open this link in the browser where you're signed in to the same Wraithgrid account, then press Pair there."),
+                    t!("Open this link in the browser where you're signed in to the same Beekumi account, then press Pair there."),
                 ))
                 .child(
                     btn("pair-open", t!("Open in browser"), Some("Globe"), Btn::Primary, false, true, cx)
@@ -445,7 +445,7 @@ impl SettingsView {
 #[cfg(test)]
 mod tests {
     use super::{explain, left_text};
-    use wraithgrid_relay::wire::WebApprovals;
+    use beekumi_relay::wire::WebApprovals;
 
     #[test]
     fn the_row_says_where_approvals_are_answered() {

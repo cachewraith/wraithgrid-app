@@ -7,12 +7,12 @@
 //! the same commands' voices (`voice_list_commands`, #251); the chosen one goes as an argument
 //! (on Windows a variable the fixed script reads), with a try without it after.
 
+use beekumi_i18n::t;
 use std::io::{Read as _, Write};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
 /// The most text one read speaks (`SPEAK_TEXT_MAX` in ipc-contract.ts).
 pub const TEXT_MAX: usize = 20_000;
@@ -798,7 +798,7 @@ mod tests {
     #[test]
     fn a_missing_command_is_skipped_and_a_failing_one_hands_over() {
         let s = Speaker::default();
-        let missing = || cmd("wraithgrid-no-such-speech-command", &[]);
+        let missing = || cmd("beekumi-no-such-speech-command", &[]);
         assert_eq!(s.run(vec![missing()]), Err(SpeakError::Unavailable));
         assert_eq!(s.run(vec![missing(), cmd("true", &[])]), Ok(false));
         assert_eq!(s.run(vec![cmd("false", &[]), cmd("true", &[])]), Ok(false));

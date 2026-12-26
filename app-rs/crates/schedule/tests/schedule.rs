@@ -4,12 +4,12 @@
 
 mod common;
 
-use common::{at, job, TZ};
-use serde_json::{json, Value};
-use wraithgrid_core::config::{
+use beekumi_core::config::{
     default_config, parse_config, ScheduleRun, ScheduleTarget, ScheduleWhen, ScheduledJob,
 };
-use wraithgrid_schedule::*;
+use beekumi_schedule::*;
+use common::{at, job, TZ};
+use serde_json::{json, Value};
 
 fn weekly(days: &[i64], time: &str) -> ScheduleWhen {
     ScheduleWhen::Weekly {
@@ -187,7 +187,7 @@ fn only_a_run_this_launch_started_says_done_a_stale_one_settles_quietly() {
         settle_of(&run, &v(|v| v.live = false)),
         settle(
             RunResult::Failed,
-            "interrupted: Wraithgrid closed during the run",
+            "interrupted: Beekumi closed during the run",
             false
         )
     );

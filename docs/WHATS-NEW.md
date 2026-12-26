@@ -1,13 +1,17 @@
-# What's new in the next version: Qwen Code, a Stop that stops Antigravity, and formatted messages
+# What's new in the next version: a new name, a new look, and chats that keep running
 
 | New | What it does |
 |---|---|
+| New name | Wraithgrid is now Beekumi, with a new logo. It is the same app: your projects, chats, accounts and settings stay where they are, and the `wraithgrid` command and `wraithgrid://` links keep working |
 | New look | A slim icon rail, a calmer project list, and a status line with every account's limits. New, sharper icons, and buttons that respond smoothly |
+| Sign in and register | New screens with a Beekumi that watches what you type and looks away from your password. A mistake is explained under the field it is in, and a new password shows how many characters it still needs |
+| Free and open source | Your Beekumi account no longer shows a plan: everything in Beekumi is free. Your agents' own plans (Claude Max, ChatGPT Plus…) still show beside those accounts |
+| Chat or CLI | New chat asks how to open: as a chat, or as the CLI itself (Claude CLI, Codex CLI…) in a terminal tab. Claude and Codex conversations can move between the two from the tab's ⋯ menu. Settings → Chat sets the default |
 | Tabs | Every place in the grid holds several chats and terminals as tabs. Drag a tab to another place, or to a side to split it. Your saved layouts open as they were |
 | Tool panel | Files, changes, history, pull request and tasks share one panel at the right (Ctrl+Shift+D) |
-| Plugins | Add commands, panels and themes to Wraithgrid from Settings → Plugins. Each runs in a sandbox and asks before it reads a chat or file or uses the network; none can reach your accounts or sign-ins. Mods for claude's own screen are now under Claude mods |
+| Plugins | Add commands, panels and themes to Beekumi from Settings → Plugins. Each runs in a sandbox and asks before it reads a chat or file or uses the network; none can reach your accounts or sign-ins. Mods for claude's own screen are now under Claude mods |
 | Your language | Khmer, Portuguese (Brazil) and Indonesian cover the whole app, errors and notifications included. They are Beta: tell us what reads wrong. Settings → General → Language |
-| Small windows | Wraithgrid fits a window 420 pixels wide: the project list opens from a Menu button |
+| Small windows | Beekumi fits a window 420 pixels wide: the project list opens from a Menu button |
 | Calmer chats | Answers read as text, with what the agent did in short lines you can open. The message box is simpler and the account is still one click away |
 | Fonts and contrast | Choose the interface font, the code font and the contrast in Settings → Appearance |
 | Qwen Code | Add Qwen Code accounts, each with its own sign-in, and use them in chats and terminal panes |
@@ -17,31 +21,32 @@
 | Sidebar cards | Every chat is a calm two-line card, joined to its project by a thin line: its name and state, then its provider and branch. The one you have open stands out, and a chat that needs you says so. The List and Compact styles are gone |
 | Voice typing | Ready without asking: the speech model (190 MB, once) downloads by itself in the background after you install or update |
 | Message box | It opens and folds smoothly as you move between chats, and its buttons stay in place |
-| Mac menu bar | Wraithgrid, Edit and Window menus, with ⌘Q, ⌘H, ⌘M and ⌃⌘F |
+| Mac menu bar | Beekumi, Edit and Window menus, with ⌘Q, ⌘H, ⌘M and ⌃⌘F |
 | Pull requests | Send failing checks and review comments to your agent, answer and resolve threads, and merge, all from the Pull request tab |
 | Jobs that start themselves | A scheduled job can start when a pull request opens, a check fails, an issue opens or gets a label, or a webhook on this computer calls |
 | Linear and Jira | Connect them in Settings → Integrations, then start a chat from an issue, on its own branch if you like |
 | Agents in the preview | Let your agent try the app it builds: open Preview and turn on Agent. You see each step and can pause it or take over |
 | Preview on Wayland | The preview page now shows on Wayland, in a window of its own |
 | Gemini, opencode and Copilot chats | They open as chats like Claude and Codex, and a conversation can be handed between them. Cursor can too: Settings → Agent CLIs |
-| Files | Open, read and edit your project's files without leaving Wraithgrid, each with the icon of its kind. If the agent changed a file meanwhile, you choose what to keep |
+| Files | Open, read and edit your project's files without leaving Beekumi, each with the icon of its kind. If the agent changed a file meanwhile, you choose what to keep |
 | Team coordinator | Give your team a goal: a coordinator shares out the work between your agents, and you approve the merges |
 | Telegram and Slack | Message your own bot and a chat here answers (Settings → Bots). Only people you allow are heard. Messages pass through Telegram's or Slack's servers and are not end-to-end encrypted |
 | Computer use (experimental) | Let an agent use another app: you allow each one, see every action, and Ctrl+Alt+Esc stops it. Linux with X11 only for now |
-| Chats keep running | Close Wraithgrid in the middle of an answer: the agent finishes, and the whole answer is there when you return. If it has to ask you something, it waits. After this update, choose Stop agents and quit once if terminals are still running |
+| Chats keep running | Close Beekumi in the middle of an answer: the agent finishes, and the whole answer is there when you return. If it has to ask you something, it waits. After this update, choose Stop agents and quit once if terminals are still running |
 | Comments on changes | Comment on lines of a diff, then send all comments to a chat in one message |
 | Drafted commit messages | Let an agent write the commit message or the pull request text. Files that may hold secrets are never sent, and your own words are kept |
 | Several windows | Open a project or a chat in a window of its own, for example on a second monitor. The agent keeps working while it moves, and all windows come back at the next start |
 | Search every chat | Find what was said in any chat, in all projects, with Ctrl+Shift+H (⌘⇧H on a Mac) |
 | Saved prompts and commands | Save them once, for one project or all, and use them in any chat or terminal: from `/`, the palette or the bookmark by the message box |
-| Command line for chats | `wraithgrid list`, `send`, `read` and `wait` reach chats too, and `wraithgrid new --chat "…"` starts one (Settings → Command line) |
+| Command line for chats | `beekumi list`, `send`, `read` and `wait` reach chats too, and `beekumi new --chat "…"` starts one (Settings → Machines and CLI) |
 
 | Fix | What changed |
 |---|---|
 | Stop in Antigravity chats | Stop now really ends Antigravity and the commands it started, and your next message carries on the same conversation |
+| Pasted images | Every kind of image can go into a chat, also Windows and Mac screenshots that said "Only PNG, JPEG, GIF and WebP", SVG, and image files you copied in your file manager. HEIC and AVIF files work on a Mac, elsewhere with ImageMagick installed |
 | Queued messages | Messages waiting when you press Stop, rewind or start a new conversation stay there for you to send or cancel; they never go out by themselves |
 | Mac Dock icon | Clicking it opens the window again after you closed it with agents still running |
-| Windows taskbar | One Wraithgrid icon instead of two. If you had pinned the second one, unpin it once |
+| Windows taskbar | One Beekumi icon instead of two. If you had pinned the second one, unpin it once |
 | Windows console windows | Adding an account or opening a chat no longer flashes a terminal window |
 | Long file mentions | A long @ path wraps inside your message instead of being cut off |
 | Sidebar highlight | A chat you switched away from no longer stays highlighted |

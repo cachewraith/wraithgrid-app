@@ -3,13 +3,13 @@
 //! machine (`machineOfPane`), else to this computer's. Agents there keep running when the
 //! window disconnects or quits.
 
+use beekumi_i18n::tn;
 use std::sync::Arc;
-use wraithgrid_i18n::tn;
 
+use beekumi_core::config::Machine;
+use beekumi_core::host::client::{HostEvent, MismatchChoice, PaneHost};
+use beekumi_remote::{ssh_program, BinaryFor, Probe, RemoteHost, RemoteHostDeps, SystemSsh};
 use gpui_kit::*;
-use wraithgrid_core::config::Machine;
-use wraithgrid_core::host::client::{HostEvent, MismatchChoice, PaneHost};
-use wraithgrid_remote::{ssh_program, BinaryFor, Probe, RemoteHost, RemoteHostDeps, SystemSsh};
 
 use super::Shell;
 use crate::runtime::Router;
@@ -18,11 +18,11 @@ use crate::runtime::Router;
 /// host binary in the app's resources.
 fn remote_binary() -> Arc<BinaryFor> {
     let exe = std::env::current_exe().unwrap_or_default();
-    let dir = wraithgrid_core::host::start::host_binary(&exe, |k| std::env::var(k).ok())
+    let dir = beekumi_core::host::start::host_binary(&exe, |k| std::env::var(k).ok())
         .and_then(|b| b.parent().map(|d| d.join("remote")));
     Arc::new(move |target: &str| {
         let dir = dir.as_ref()?;
-        std::fs::read(dir.join(format!("wraithgrid-host-{target}"))).ok()
+        std::fs::read(dir.join(format!("beekumi-host-{target}"))).ok()
     })
 }
 
@@ -46,17 +46,17 @@ pub fn remote_host(m: &Machine, router: Option<Arc<Router>>) -> RemoteHost {
         }),
         // Only an older host with live agents asks; they keep running.
         on_mismatch: Box::new(|_, _| MismatchChoice::Keep),
-        log: Arc::new(|m| eprintln!("[wraithgrid] machine {m}")),
+        log: Arc::new(|m| eprintln!("[beekumi] machine {m}")),
     })
 }
 
-/// "Connected: Wraithgrid 2.0.0, 1 agent running", or why not (`machines.test`).
+/// "Connected: Beekumi 2.0.0, 1 agent running", or why not (`machines.test`).
 pub fn probe_text(r: Result<Probe, String>) -> String {
     match r {
         Ok(p) => tn!(
             p.live,
-            "Connected: Wraithgrid {version}, {n} agent running",
-            "Connected: Wraithgrid {version}, {n} agents running",
+            "Connected: Beekumi {version}, {n} agent running",
+            "Connected: Beekumi {version}, {n} agents running",
             version = if p.app_version.is_empty() {
                 "?"
             } else {
@@ -71,7 +71,7 @@ impl Shell {
     /// The machine a pane's project runs on (`machineOfPane`); None: this computer.
     pub(super) fn machine_of_pane(&self, pane_id: &str) -> Option<Machine> {
         // A chat's drawer shell runs where its chat does.
-        let pane_id = wraithgrid_core::config::pane_owner(pane_id);
+        let pane_id = beekumi_core::config::pane_owner(pane_id);
         let c = self.config();
         let ws = c
             .workspaces

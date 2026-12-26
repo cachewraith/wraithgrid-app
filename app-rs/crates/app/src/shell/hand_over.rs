@@ -3,13 +3,13 @@
 //! typed there, and is never sent by itself: the user adds to it and presses Send. One place decides which
 //! chat gets it, so every panel behaves the same.
 
+use beekumi_i18n::t;
 use std::path::Path;
-use wraithgrid_i18n::t;
 
+use beekumi_core::config::Pane;
+use beekumi_core::paths::{home_dir, resolve_user_path};
+use beekumi_core::types::PaneView;
 use gpui_kit::*;
-use wraithgrid_core::config::Pane;
-use wraithgrid_core::paths::{home_dir, resolve_user_path};
-use wraithgrid_core::types::PaneView;
 
 use super::first::same_folder;
 use super::Shell;

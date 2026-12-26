@@ -4,14 +4,14 @@
 //! page, keeping one and cleaning up.
 
 use crate::tokens::cpx;
-use gpui_kit::*;
-use wraithgrid_core::config::WorktreePort;
-use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
-use wraithgrid_core::types::{ChatMode, PaneView};
-use wraithgrid_git::{
+use beekumi_core::config::WorktreePort;
+use beekumi_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
+use beekumi_core::types::{ChatMode, PaneView};
+use beekumi_git::{
     add_worktree_from, discard_runner, head_commit, keep_runner, GitCli, KeepHow, WorktreeFrom,
 };
-use wraithgrid_i18n::t;
+use beekumi_i18n::t;
+use gpui_kit::*;
 
 use super::{Modal, Shell};
 use crate::a11y::A11y as _;
@@ -79,8 +79,8 @@ impl Shell {
         cx.notify();
     }
 
-    /// Debug builds (`WRAITHGRID_OPEN=race|race-page`): the dialog with
-    /// `WRAITHGRID_RACE_PROMPT` typed, or the page of the project's newest race, once the
+    /// Debug builds (`BEEKUMI_OPEN=race|race-page`): the dialog with
+    /// `BEEKUMI_RACE_PROMPT` typed, or the page of the project's newest race, once the
     /// chats are up.
     pub(super) fn open_race_from_env(
         &mut self,
@@ -101,7 +101,7 @@ impl Shell {
                         this.open_race(&id, window, cx);
                     }
                 } else {
-                    let prompt = std::env::var("WRAITHGRID_RACE_PROMPT").unwrap_or_default();
+                    let prompt = std::env::var("BEEKUMI_RACE_PROMPT").unwrap_or_default();
                     this.open_race_dialog(prompt, window, cx);
                 }
             });
@@ -308,9 +308,9 @@ impl Shell {
             .detach();
         }
         let race = Race {
-            id: wraithgrid_core::ids::new_id("race"),
+            id: beekumi_core::ids::new_id("race"),
             prompt,
-            created_at: wraithgrid_usage::now_ms(),
+            created_at: beekumi_usage::now_ms(),
             base: RaceBase { cwd, branch, sha },
             runners,
             kept_id: None,
@@ -374,9 +374,9 @@ impl Shell {
         };
         chat.update(cx, |c, cx| {
             if let Some(err) = note.strip_prefix('!') {
-                c.add_notice(wraithgrid_chat::ItemLevel::Error, err, cx);
+                c.add_notice(beekumi_chat::ItemLevel::Error, err, cx);
             } else if !note.is_empty() {
-                c.add_notice(wraithgrid_chat::ItemLevel::Info, &note, cx);
+                c.add_notice(beekumi_chat::ItemLevel::Info, &note, cx);
             }
             c.send_now(&text, window, cx);
         });
@@ -421,7 +421,7 @@ impl Shell {
                 let started = chat.and_then(|v| v.thread().turn_started_at);
                 let turns = items
                     .iter()
-                    .any(|it| matches!(it, wraithgrid_chat::ChatItem::Turn { .. }));
+                    .any(|it| matches!(it, beekumi_chat::ChatItem::Turn { .. }));
                 let status = if race.kept_id.as_deref() == Some(r.id.as_str()) {
                     "kept"
                 } else if !open {

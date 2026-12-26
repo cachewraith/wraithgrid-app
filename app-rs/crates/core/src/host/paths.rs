@@ -1,5 +1,5 @@
 //! Where the pty host listens and keeps its token (`src/host/paths.ts`). One host per
-//! user-data dir, so a test run (WRAITHGRID_USER_DATA_DIR) never meets the user's real agents.
+//! user-data dir, so a test run (BEEKUMI_USER_DATA_DIR) never meets the user's real agents.
 //! The same hash as the Electron app, so both find the same host.
 
 use std::path::{Path, PathBuf};
@@ -41,7 +41,8 @@ pub fn host_paths(i: HostPathInput) -> HostPaths {
         let dir = i.user_data.join("run");
         return HostPaths {
             socket: PathBuf::from(format!(
-                "\\\\.\\pipe\\wraithgrid-host-{}",
+                "\\\\.\\pipe\\{}-host-{}",
+                beekumi_home::socket_name(i.user_data),
                 short_hash(&format!("{}\0{user_data}", i.user_name))
             )),
             token: dir.join("host.token"),
@@ -56,7 +57,12 @@ pub fn host_paths(i: HostPathInput) -> HostPaths {
         Some(d) => PathBuf::from(d),
         None => i.tmp_dir.to_path_buf(),
     };
-    let dir = base.join(format!("wraithgrid-{}-{}", i.uid, short_hash(&user_data)));
+    let dir = base.join(format!(
+        "{}-{}-{}",
+        beekumi_home::socket_name(i.user_data),
+        i.uid,
+        short_hash(&user_data)
+    ));
     HostPaths {
         socket: dir.join("host.sock"),
         token: dir.join("host.token"),
@@ -98,17 +104,30 @@ mod tests {
         let p = host_paths(HostPathInput {
             os: Os::Linux,
             xdg_runtime_dir: Some("/run/user/1000"),
+            user_data: Path::new("/home/u/.config/beekumi"),
+            tmp_dir: Path::new("/tmp"),
+            uid: 1000,
+            user_name: "u",
+        });
+        // sha256("/home/u/.config/beekumi") starts with this (checked against node:crypto).
+        let hash = short_hash("/home/u/.config/beekumi");
+        assert_eq!(hash.len(), 12);
+        assert_eq!(
+            p.socket,
+            PathBuf::from(format!("/run/user/1000/beekumi-1000-{hash}/host.sock"))
+        );
+        // An update from Wraithgrid joins the host that is already running.
+        let old = host_paths(HostPathInput {
+            os: Os::Linux,
+            xdg_runtime_dir: Some("/run/user/1000"),
             user_data: Path::new("/home/u/.config/wraithgrid"),
             tmp_dir: Path::new("/tmp"),
             uid: 1000,
             user_name: "u",
         });
-        // sha256("/home/u/.config/wraithgrid") starts with this (checked against node:crypto).
-        let hash = short_hash("/home/u/.config/wraithgrid");
-        assert_eq!(hash.len(), 12);
         assert_eq!(
-            p.socket,
-            PathBuf::from(format!("/run/user/1000/wraithgrid-1000-{hash}/host.sock"))
+            old.socket,
+            PathBuf::from("/run/user/1000/wraithgrid-1000-aafbc6ae9fca/host.sock")
         );
         let relative = host_paths(HostPathInput {
             xdg_runtime_dir: Some("relative"),
@@ -129,7 +148,7 @@ mod tests {
         let p = host_paths(HostPathInput {
             os: Os::Windows,
             xdg_runtime_dir: None,
-            user_data: Path::new("C:\\Users\\u\\AppData\\Roaming\\wraithgrid"),
+            user_data: Path::new("C:\\Users\\u\\AppData\\Roaming\\beekumi"),
             tmp_dir: Path::new("C:\\tmp"),
             uid: -1,
             user_name: "u",
@@ -137,6 +156,6 @@ mod tests {
         assert!(p
             .socket
             .to_string_lossy()
-            .starts_with("\\\\.\\pipe\\wraithgrid-host-"));
+            .starts_with("\\\\.\\pipe\\beekumi-host-"));
     }
 }

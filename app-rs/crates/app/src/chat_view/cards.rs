@@ -4,26 +4,26 @@
 //! side chat draws the very same ones rather than copies.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{t, t_rich, tn};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
-use wraithgrid_i18n::{t, t_rich, tn};
 
+use beekumi_chat::compose::{answer_of, next_question, split_recommended, QuestionPick};
+use beekumi_chat::present::{
+    failure, format_duration, plain_first_line, split_cd, step_ms, step_text, tool_state,
+    tool_verb, ToolState, SHOW_TIME_MS,
+};
+use beekumi_chat::{
+    ApprovalDecision, ChatAnswers, ChatItem, ChatQuestion, ChatSession, ChatThread, ToolItem,
+    ToolKind, ToolPreview,
+};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::compose::{answer_of, next_question, split_recommended, QuestionPick};
-use wraithgrid_chat::present::{
-    failure, format_duration, plain_first_line, split_cd, step_ms, step_text, tool_state,
-    tool_verb, ToolState, SHOW_TIME_MS,
-};
-use wraithgrid_chat::{
-    ApprovalDecision, ChatAnswers, ChatItem, ChatQuestion, ChatSession, ChatThread, ToolItem,
-    ToolKind, ToolPreview,
-};
 
 use super::denied::Access;
 use super::extras::NARROW_CARD_BOX;
@@ -129,7 +129,7 @@ pub(super) trait CardHost: Sized + 'static {
     /// Opens a file the chat names in the Files tab (`file_links.rs`).
     fn open_file(
         &mut self,
-        target: wraithgrid_files::link::Target,
+        target: beekumi_files::link::Target,
         near: Option<String>,
         cx: &mut Context<Self>,
     );
@@ -329,7 +329,7 @@ pub(super) fn preview(key: &str, p: &ToolPreview, cx: &App) -> AnyElement {
                 .flex_col()
                 .text_size(cpx(13.))
                 .children(items.iter().map(|i| {
-                    use wraithgrid_chat::TodoStatus as S;
+                    use beekumi_chat::TodoStatus as S;
                     div()
                         .py(cpx(2.5))
                         .flex()
@@ -401,7 +401,7 @@ pub(super) const STEP_PAD: f32 = 6.;
 const VERB_W: f32 = 74.;
 
 thread_local! {
-    static VERBS: std::cell::Cell<Option<(wraithgrid_i18n::Lang, f32)>> =
+    static VERBS: std::cell::Cell<Option<(beekumi_i18n::Lang, f32)>> =
         const { std::cell::Cell::new(None) };
 }
 
@@ -412,7 +412,7 @@ fn verb_w() -> f32 {
 
 /// Makes the verb's column wide enough for the language's longest one (once per language).
 pub(super) fn fit_verbs(window: &Window) {
-    let lang = wraithgrid_i18n::lang();
+    let lang = beekumi_i18n::lang();
     if VERBS.get().is_some_and(|(l, _)| l == lang) {
         return;
     }
@@ -499,7 +499,7 @@ pub(super) fn tool_card<V: CardHost>(
         && (this.cards().opened.contains(&key)
             != (t.tool_kind == ToolKind::Todo || super::prefs::tools_open()));
     let cwd = this.card_cwd();
-    let home = wraithgrid_core::paths::home_dir();
+    let home = beekumi_core::paths::home_dir();
     // `stepText`: a shell step's own description, else its command without a leading
     // `cd` (the folder goes to "in <dir>"); all of it as the title.
     let words = step_text(t, &cwd, &home.to_string_lossy());
@@ -534,7 +534,7 @@ pub(super) fn tool_card<V: CardHost>(
         ToolState::Running => t.at.map_or(0, |at| {
             // The clock ticks once a second while it is drawn (`keep_step_clock`).
             this.keep_step_clock(cx);
-            (wraithgrid_chat::now_ms() - at).max(0)
+            (beekumi_chat::now_ms() - at).max(0)
         }),
         _ => 0,
     };
@@ -1644,7 +1644,7 @@ pub(super) fn question_card<V: CardHost>(
 #[cfg(test)]
 mod tests {
     use super::pending_tool;
-    use wraithgrid_chat::{ChatItem, ChatThread, ToolApproval, ToolItem, ToolKind};
+    use beekumi_chat::{ChatItem, ChatThread, ToolApproval, ToolItem, ToolKind};
 
     fn asking(questions: bool) -> ChatItem {
         ChatItem::Tool(ToolItem {

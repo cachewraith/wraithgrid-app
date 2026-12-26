@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use wraithgrid_chat::*;
+use beekumi_chat::*;
 
 /// "run" starts a tool that ignores SIGTERM (in a session of its own where there is
 /// `setsid`), writes its pid to `$PIDS`, and never ends the turn; anything else is answered

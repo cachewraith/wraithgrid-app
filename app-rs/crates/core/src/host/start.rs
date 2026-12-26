@@ -1,23 +1,23 @@
-//! Starts the background pty host (`src/main/host-start.ts`) detached: the `wraithgrid-host`
-//! binary of ADR 0004, unchanged, with the same `WRAITHGRID_HOST` settings. Instead of
+//! Starts the background pty host (`src/main/host-start.ts`) detached: the `beekumi-host`
+//! binary of ADR 0004, unchanged, with the same `BEEKUMI_HOST` settings. Instead of
 //! masking inherited fds with /dev/null copies for the host to close (`maskedFds`), the child
 //! marks every fd above stderr close-on-exec before it runs the host, so `maskedFds` is 0.
 
+use beekumi_i18n::t;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use wraithgrid_i18n::t;
 
 use super::paths::HostPaths;
 
 pub const HOST_BIN: &str = if cfg!(windows) {
-    "wraithgrid-host.exe"
+    "beekumi-host.exe"
 } else {
-    "wraithgrid-host"
+    "beekumi-host"
 };
 
 /// Where the Windows and macOS packages keep the host, as the Electron ones do (its
-/// `process.resourcesPath`): `resources\` beside `Wraithgrid.exe`, and `Contents/Resources`
+/// `process.resourcesPath`): `resources\` beside `Beekumi.exe`, and `Contents/Resources`
 /// of the app bundle. The Linux packages put it beside the binary.
 fn resources_dir(exe_dir: &Path) -> Option<PathBuf> {
     if cfg!(windows) {
@@ -29,11 +29,11 @@ fn resources_dir(exe_dir: &Path) -> Option<PathBuf> {
     }
 }
 
-/// This build's host binary: `WRAITHGRID_HOST_BIN`, else beside the app's executable or in
+/// This build's host binary: `BEEKUMI_HOST_BIN`, else beside the app's executable or in
 /// its resources (the packaged layouts), else `host-rs/target/release` of a source checkout
 /// above it (development).
 pub fn host_binary(exe: &Path, env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
-    if let Some(bin) = env("WRAITHGRID_HOST_BIN").filter(|b| !b.is_empty()) {
+    if let Some(bin) = env("BEEKUMI_HOST_BIN").filter(|b| !b.is_empty()) {
         return Some(PathBuf::from(bin));
     }
     let dir = exe.parent()?;
@@ -149,7 +149,7 @@ pub fn start_host_process(
     bin: Option<&Path>,
     cwd: &Path,
 ) -> Result<(), String> {
-    let bin = bin.ok_or(t!("This build has no background host (wraithgrid-host)."))?;
+    let bin = bin.ok_or(t!("This build has no background host (beekumi-host)."))?;
     ensure_host_dir(&paths.dir)?;
     let size = fs::metadata(&paths.log).map(|m| m.len()).unwrap_or(0);
     let mut opts = fs::OpenOptions::new();
@@ -168,7 +168,7 @@ pub fn start_host_process(
         "paths": paths, "appVersion": app_version, "maskedFds": 0, "chatLogs": chat_logs,
     });
     let mut cmd = Command::new(bin);
-    cmd.env("WRAITHGRID_HOST", settings.to_string())
+    cmd.env("BEEKUMI_HOST", settings.to_string())
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(log.try_clone().map_err(|e| e.to_string())?)
@@ -211,7 +211,7 @@ pub fn start_host_process(
             Ok(())
         }
         Err(err) => {
-            eprintln!("[wraithgrid] host spawn failed: {err}");
+            eprintln!("[beekumi] host spawn failed: {err}");
             Ok(())
         }
     }
@@ -223,7 +223,7 @@ mod tests {
 
     #[test]
     fn binary_lookup() {
-        let env_bin = |k: &str| (k == "WRAITHGRID_HOST_BIN").then(|| "/opt/h".to_string());
+        let env_bin = |k: &str| (k == "BEEKUMI_HOST_BIN").then(|| "/opt/h".to_string());
         assert_eq!(
             host_binary(Path::new("/x/app"), env_bin),
             Some(PathBuf::from("/opt/h"))
@@ -233,7 +233,7 @@ mod tests {
         fs::create_dir_all(&release).unwrap();
         fs::create_dir_all(dir.join("app-rs/target/debug")).unwrap();
         fs::write(release.join(HOST_BIN), "").unwrap();
-        let exe = dir.join("app-rs/target/debug/wraithgrid");
+        let exe = dir.join("app-rs/target/debug/beekumi");
         assert_eq!(host_binary(&exe, |_| None), Some(release.join(HOST_BIN)));
         fs::write(dir.join("app-rs/target/debug").join(HOST_BIN), "").unwrap();
         assert_eq!(
@@ -256,7 +256,7 @@ mod tests {
         fs::create_dir_all(&res).unwrap();
         fs::write(res.join(HOST_BIN), "").unwrap();
         assert_eq!(
-            host_binary(&exe_dir.join("Wraithgrid"), |_| None),
+            host_binary(&exe_dir.join("Beekumi"), |_| None),
             Some(res.join(HOST_BIN))
         );
         let _ = fs::remove_dir_all(dir);

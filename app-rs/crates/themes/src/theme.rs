@@ -1,5 +1,5 @@
 //! App themes (src/shared/themes.ts): the five built in, and the shape of the theme files
-//! people make (~/.wraithgrid/themes/*.json). A theme is colors and a few fixed style
+//! people make (~/.beekumi/themes/*.json). A theme is colors and a few fixed style
 //! options only. Every color is checked against a strict hex pattern (validate.rs), so a
 //! theme file can never carry CSS or script. Also: accents laid over a theme, a theme as the
 //! CSS variables the renderer sets, and a theme's terminal colors.

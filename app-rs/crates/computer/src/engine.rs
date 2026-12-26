@@ -6,9 +6,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use wraithgrid_core::agent_tools::computer::{keysym, Action, At, Button, Key, Target};
-use wraithgrid_core::agent_tools::picture::picture;
-use wraithgrid_core::agent_tools::ToolReply;
+use beekumi_core::agent_tools::computer::{keysym, Action, At, Button, Key, Target};
+use beekumi_core::agent_tools::picture::picture;
+use beekumi_core::agent_tools::ToolReply;
 
 use crate::flow::{Call, Flow, Leave, IDLE, TURN_WAIT};
 use crate::grants::Grant;

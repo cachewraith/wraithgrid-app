@@ -1,6 +1,6 @@
 //! tests/unit/contrast.test.ts: WCAG ratios and the theme editor's contrast hints.
 
-use wraithgrid_themes::{
+use beekumi_themes::{
     built_in_themes, contrast_issues, contrast_ratio, parse_theme_file, passing_color, ThemeColor,
 };
 

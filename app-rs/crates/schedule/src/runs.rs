@@ -2,9 +2,9 @@
 //! and when a `running` run is over. Port of the run half of `src/shared/schedule.ts`; pure, so
 //! the app's tick asks and then acts.
 
-use wraithgrid_core::config::{ScheduleRun, ScheduleWhen, ScheduledJob};
-pub use wraithgrid_core::types::{SCHEDULES_MAX, SCHEDULE_RUNS_MAX};
-use wraithgrid_i18n::t;
+use beekumi_core::config::{ScheduleRun, ScheduleWhen, ScheduledJob};
+pub use beekumi_core::types::{SCHEDULES_MAX, SCHEDULE_RUNS_MAX};
+use beekumi_i18n::t;
 
 use crate::live_key;
 
@@ -148,7 +148,7 @@ pub fn settle_of(run: &ScheduleRun, v: &RunView) -> Option<Settle> {
         PaneWhere::History => end(RunResult::Done, &run.note, false),
         PaneWhere::Open if !v.live => end(
             RunResult::Failed,
-            t!("interrupted: Wraithgrid closed during the run"),
+            t!("interrupted: Beekumi closed during the run"),
             false,
         ),
         PaneWhere::Open if v.exited => end(RunResult::Failed, &run.note, false),

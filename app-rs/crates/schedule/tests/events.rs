@@ -9,13 +9,13 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use beekumi_core::config::{ScheduleRun, ScheduleTarget, ScheduleWhen, ScheduledJob};
+use beekumi_core::event_job::{EventKind, EventTrigger};
+use beekumi_git::GitError;
+use beekumi_schedule::events::{run_prompt, Engine, Event, JobHere, Tools, QUEUE_MAX};
+use beekumi_schedule::{after_event_run, start_run, AccountRef, RunContext, RunStart};
 use common::job;
 use serde_json::{json, Value};
-use wraithgrid_core::config::{ScheduleRun, ScheduleTarget, ScheduleWhen, ScheduledJob};
-use wraithgrid_core::event_job::{EventKind, EventTrigger};
-use wraithgrid_git::GitError;
-use wraithgrid_schedule::events::{run_prompt, Engine, Event, JobHere, Tools, QUEUE_MAX};
-use wraithgrid_schedule::{after_event_run, start_run, AccountRef, RunContext, RunStart};
 
 const MIN: i64 = 60_000;
 const T0: i64 = 1_800_000_000_000;
@@ -457,7 +457,7 @@ fn a_crash_as_a_run_starts_never_repeats_it_and_says_so() {
         .push(pull(2, "bbbbbbb", "ann", "2027-01-15T08:00:00Z"));
     a.step(now);
     a.engine.take(&a.job.id, &e.key, now);
-    a.job.runs = vec![wraithgrid_schedule::running(now, "p-1", "")];
+    a.job.runs = vec![beekumi_schedule::running(now, "p-1", "")];
     a.restart();
     assert!(a.step(now + MIN).is_empty());
 }
@@ -504,7 +504,7 @@ fn the_jobs_own_command_lets_an_event_pass_or_skips_it() {
         &here,
         || now,
         |cmd, _, env| {
-            let number = env.iter().find(|(k, _)| k == "WRAITHGRID_EVENT_NUMBER");
+            let number = env.iter().find(|(k, _)| k == "BEEKUMI_EVENT_NUMBER");
             seen.borrow_mut()
                 .push((cmd.to_string(), number.unwrap().1.clone()));
             Err("exited with 1".into())
@@ -658,7 +658,7 @@ fn accounts_switch_as_for_any_job() {
 #[test]
 fn an_event_waits_for_the_limit_and_for_a_chat_that_still_works() {
     let mut j = event_job(EventKind::PullRequest, |_| {});
-    j.runs = vec![wraithgrid_schedule::running(T0 - 1, "p-1", "")];
+    j.runs = vec![beekumi_schedule::running(T0 - 1, "p-1", "")];
     let busy = |s| RunContext {
         last_pane_status: Some(s),
         ..ctx(&j)
@@ -675,19 +675,19 @@ fn an_event_waits_for_the_limit_and_for_a_chat_that_still_works() {
     };
     assert!(!starts(&same_chat, &busy("approval")));
     // One skipped by the job's own command doesn't hide the run that still works.
-    let skipped = wraithgrid_schedule::run_record(
+    let skipped = beekumi_schedule::run_record(
         T0,
-        wraithgrid_schedule::RunResult::Skipped,
+        beekumi_schedule::RunResult::Skipped,
         None,
         "check before the run",
     );
-    let after = wraithgrid_schedule::with_run(j.clone(), skipped);
+    let after = beekumi_schedule::with_run(j.clone(), skipped);
     assert!(!starts(&after, &busy("running")));
 
     // The wait is said once, whatever comes after it.
-    let wait = wraithgrid_schedule::run_record(
+    let wait = beekumi_schedule::run_record(
         T0,
-        wraithgrid_schedule::RunResult::Waiting,
+        beekumi_schedule::RunResult::Waiting,
         None,
         "work is at its limit",
     );

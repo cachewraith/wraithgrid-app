@@ -1,8 +1,8 @@
 //! Chats in the background host as the window counts, opens and leaves them (ADR 0006, #285).
 
+use beekumi_core::host::chats::Running;
+use beekumi_i18n::t;
 use gpui_kit::*;
-use wraithgrid_core::host::chats::Running;
-use wraithgrid_i18n::t;
 
 use super::Shell;
 
@@ -86,7 +86,7 @@ impl Shell {
                     // Nor were the scheduled runs in them cut off by the quit (#284).
                     let jobs = this.config().schedules.clone();
                     let went_on =
-                        wraithgrid_schedule::runs_that_went_on(&jobs, |p| running.has_chat(p));
+                        beekumi_schedule::runs_that_went_on(&jobs, |p| running.has_chat(p));
                     this.live_runs.write().extend(went_on);
                     if host.is_older() {
                         let title = t!("The background host is from an older version").into();
@@ -120,7 +120,7 @@ impl Shell {
             .flat_map(|c| c.update(cx, |c, cx| c.leave(keep, cx)))
             .collect();
         // Those closed just before may still be ending.
-        waits.extend(wraithgrid_chat::ChatSession::ending_for_quit());
+        waits.extend(beekumi_chat::ChatSession::ending_for_quit());
         waits
     }
 }
@@ -128,7 +128,7 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::{tied_names, unseen};
-    use wraithgrid_core::host::chats::{ChatSummary, Running};
+    use beekumi_core::host::chats::{ChatSummary, Running};
 
     #[test]
     fn a_chat_is_counted_once_by_its_view_or_by_the_host() {

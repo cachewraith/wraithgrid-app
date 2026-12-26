@@ -13,8 +13,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
+use beekumi_themes::ThemeMotion;
 use gpui_kit::*;
-use wraithgrid_themes::ThemeMotion;
 
 /// `--motion-x` as f32 bits: 1 on, 0.5 faster, 0 off.
 static MOTION_X: AtomicU32 = AtomicU32::new(0x3f80_0000);
@@ -68,7 +68,7 @@ pub fn set_theme_motion(m: ThemeMotion) {
 
 /// Takes the `uiMotion` option into account (called whenever the config changes).
 pub fn sync(prefs: &serde_json::Map<String, serde_json::Value>) {
-    let pref = wraithgrid_core::prefs::text(prefs, "uiMotion");
+    let pref = beekumi_core::prefs::text(prefs, "uiMotion");
     let at = PREFS.iter().position(|p| *p == pref).unwrap_or(0);
     PREF_MOTION.store(at as u32, Ordering::Relaxed);
     recompute();
@@ -987,7 +987,7 @@ mod tests {
 
     #[test]
     fn motion_follows_the_option_and_the_theme() {
-        use wraithgrid_themes::ThemeMotion as M;
+        use beekumi_themes::ThemeMotion as M;
         assert_eq!(super::factor("theme", M::On), 1.);
         assert_eq!(super::factor("theme", M::Reduced), 0.);
         assert_eq!(super::factor("theme", M::Off), 0.);

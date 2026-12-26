@@ -21,7 +21,7 @@ use Pref::*;
 pub const PREFS: &[(&str, Pref)] = &[
     ("openAtLogin", Bool(false)),
     ("startInTray", Bool(false)),
-    // "system", or a code of `wraithgrid_i18n::Lang::ALL` (a test compares them).
+    // "system", or a code of `beekumi_i18n::Lang::ALL` (a test compares them).
     ("language", One(&["system", "en", "km", "pt-BR", "id", "vi", "es", "fr", "de", "ja", "ko", "zh-CN"])),
     ("confirmCloseRunning", Bool(true)),
     ("keepAwake", Bool(false)),
@@ -97,6 +97,7 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("openChangesAfterTurn", Bool(false)),
     ("filesAutosave", Bool(false)),
     ("newChatWhere", One(&["folder", "worktree"])),
+    ("newChatView", One(&["chat", "cli"])),
     ("worktreeFromRemote", Bool(false)),
     ("worktreeSubmodules", One(&["none", "recursive", "top"])),
     ("worktreeCleanupDays", Num(0, &[0, 7, 30, 90])),
@@ -219,7 +220,7 @@ mod tests {
 
     #[test]
     fn the_language_is_one_the_app_has_and_unset_is_not_written() {
-        use wraithgrid_i18n::Lang;
+        use beekumi_i18n::Lang;
         let of = |v: &str| {
             let p = parse_prefs(Some(&json!({ "language": v })));
             text(&p, "language").to_string()

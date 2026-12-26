@@ -2,11 +2,11 @@
 //! and address saved on it, "Attach to chat" handing the report to the project's chat, and the
 //! native page hidden whenever something is drawn over its pane.
 
+use beekumi_core::config::Pane;
+use beekumi_core::paths::{home_dir, resolve_user_path};
+use beekumi_core::types::PaneView;
+use beekumi_i18n::t;
 use gpui_kit::*;
-use wraithgrid_core::config::Pane;
-use wraithgrid_core::paths::{home_dir, resolve_user_path};
-use wraithgrid_core::types::PaneView;
-use wraithgrid_i18n::t;
 
 use super::Shell;
 use crate::preview_view::{PreviewView, PreviewViewEvent};

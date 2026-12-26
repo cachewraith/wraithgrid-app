@@ -5,16 +5,16 @@
 //! thread, so its error stays in the picker; the window opens the pane.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{t, tn};
 use std::path::PathBuf;
-use wraithgrid_i18n::{t, tn};
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root};
-use wraithgrid_git::{
+use beekumi_core::paths::{contract_home, home_dir, new_worktrees_root};
+use beekumi_git::{
     add_worktree, list_branches, switch_branch, valid_branch_name, GitBranches, GitCli,
     SwitchTarget, WorktreeFrom,
 };
@@ -511,7 +511,7 @@ impl Render for BranchPicker {
 #[cfg(test)]
 mod tests {
     use super::{choices, Kind, PickerMode};
-    use wraithgrid_git::{GitBranches, LocalBranch, RemoteBranch};
+    use beekumi_git::{GitBranches, LocalBranch, RemoteBranch};
 
     fn branches() -> GitBranches {
         let local = |name: &str| LocalBranch {

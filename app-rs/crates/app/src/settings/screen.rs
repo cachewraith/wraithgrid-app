@@ -332,6 +332,11 @@ pub(crate) fn provider_logo(cli: &str, name: &str, size: f32, cx: &App) -> AnyEl
     let Some((body, w, h)) = provider_logos().get(cli) else {
         return initial(name, size, cx).into_any_element();
     };
+    brand_mark(body, *w, *h, size, cx)
+}
+
+/// A brand mark from its SVG body and view box, in its own colours (`currentColor`: the text's).
+pub(crate) fn brand_mark(body: &str, w: f64, h: f64, size: f32, cx: &App) -> AnyElement {
     let c = Rgba::from(cx.theme().foreground);
     let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     let color = format!("#{:02x}{:02x}{:02x}", b(c.r), b(c.g), b(c.b));

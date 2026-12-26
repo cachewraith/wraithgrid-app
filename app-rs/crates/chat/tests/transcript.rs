@@ -4,8 +4,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use wraithgrid_chat::transcript::{copy_codex_rollout, copy_transcript, is_strictly_inside};
-use wraithgrid_chat::views;
+use beekumi_chat::transcript::{copy_codex_rollout, copy_transcript, is_strictly_inside};
+use beekumi_chat::views;
 
 const SID: &str = "bb740a2b-b0b4-422a-b18f-89ef6a25b391";
 const NOT_FOUND: &str = "This conversation’s file was not found.";

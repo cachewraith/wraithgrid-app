@@ -3,8 +3,8 @@
 //! reopen and merge. A merge is for the head commit and the base branch the user was shown: a
 //! newer push is refused by GitHub (`--match-head-commit`), a changed base here.
 
+use beekumi_i18n::t;
 use std::path::Path;
-use wraithgrid_i18n::t;
 
 use serde_json::Value;
 

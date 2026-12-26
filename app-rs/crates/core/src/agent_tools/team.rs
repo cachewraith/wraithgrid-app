@@ -1,4 +1,4 @@
-//! `wraithgrid team …` (#282): how the coordinator of a team hands out tasks. It goes to the
+//! `beekumi team …` (#282): how the coordinator of a team hands out tasks. It goes to the
 //! window as an `ask` of its own ([`TEAM_ASK`]), the way the tools do: without Settings → Command
 //! line, and as a client the host lets do nothing else. The window takes it only with the secret
 //! it put in that one chat's environment, while its run is on.
@@ -16,7 +16,7 @@ use crate::cli::{EXIT_FAILED, EXIT_NOT_FOUND, EXIT_UNREACHABLE, EXIT_USAGE};
 pub const TEAM_ASK: &str = "team";
 /// The run's secret in the coordinator's environment. Not named a key, token or secret: codex
 /// leaves such variables out of its shell.
-pub const TEAM_ENV: &str = "WRAITHGRID_TEAM_RUN";
+pub const TEAM_ENV: &str = "BEEKUMI_TEAM_RUN";
 
 /// An exit code and why.
 type Failure = (i32, String);
@@ -138,7 +138,7 @@ fn plain(op: &str, r: &Value) -> String {
     }
 }
 
-/// Runs the command; the exit status is the `wraithgrid` command's.
+/// Runs the command; the exit status is the `beekumi` command's.
 pub(super) fn run(
     args: &[String],
     deps: &ClientDeps,
@@ -166,7 +166,7 @@ pub(super) fn run(
             "{}",
             json!({ "error": { "code": code, "message": why } })
         ),
-        false => writeln!(err, "wraithgrid: {why}"),
+        false => writeln!(err, "beekumi: {why}"),
     };
     code
 }
@@ -186,7 +186,7 @@ fn order(args: &[String], deps: &ClientDeps) -> Result<String, Failure> {
     // The host's own refusal, or a window that doesn't know the request.
     if reply["ok"] != json!(true) {
         let why = match text(&reply, "error") {
-            "" => "Wraithgrid did not answer.",
+            "" => "Beekumi did not answer.",
             e => e,
         };
         return Err((EXIT_UNREACHABLE, why.into()));
@@ -329,20 +329,17 @@ mod tests {
 
         let no = Refusal::Failed.reply("not yours");
         let (code, out, _) = run_with(LEAD, Some(no), give);
-        assert_eq!(
-            (code, out.as_str()),
-            (EXIT_FAILED, "wraithgrid: not yours\n")
-        );
-        let closed = json!({ "ok": false, "error": "Wraithgrid is not open." });
+        assert_eq!((code, out.as_str()), (EXIT_FAILED, "beekumi: not yours\n"));
+        let closed = json!({ "ok": false, "error": "Beekumi is not open." });
         let (code, out, _) = run_with(LEAD, Some(closed), &["list", "--json"]);
         assert_eq!(code, EXIT_UNREACHABLE);
         let out: Value = serde_json::from_str(&out).unwrap();
-        assert_eq!(out["error"]["message"], "Wraithgrid is not open.");
+        assert_eq!(out["error"]["message"], "Beekumi is not open.");
 
         // A host still running from before the tools says what to do, and is not waited for.
         let (code, out, _) = run_with(LEAD, None, give);
         assert_eq!(code, EXIT_UNREACHABLE);
-        assert!(out.contains("from an older Wraithgrid. Quit"), "{out}");
+        assert!(out.contains("from an older Beekumi. Quit"), "{out}");
 
         // Any other chat or terminal has no secret: the host isn't even called.
         let (code, out, ask) = run_with(&[(PANE_VAR, "c1")], None, give);

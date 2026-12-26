@@ -1,4 +1,4 @@
-//! The Wraithgrid account on the window side (`AccountSwitcher` in Sidebar.tsx, #174): the
+//! The Beekumi account on the window side (`AccountSwitcher` in Sidebar.tsx, #174): the
 //! footer shows who is signed in, its menu leads to the profile, Settings, feedback and Sign
 //! out; Settings' Profile page and About lead here too.
 
@@ -25,9 +25,9 @@ impl Shell {
         CloudUser::of(&self.cloud)
     }
 
-    /// The footer while signed in: the user's name and plan, in place of the agent account.
-    pub(super) fn cloud_footer(&self) -> Option<(String, String)> {
-        self.cloud_user().map(|u| (u.name.clone(), u.plan_line()))
+    /// The footer while signed in: the user's name, in place of the agent account.
+    pub(super) fn cloud_footer(&self) -> Option<String> {
+        self.cloud_user().map(|u| u.name)
     }
 
     /// The user's picture or letter, `size` CSS px.
@@ -75,10 +75,10 @@ impl Shell {
         };
         let cloud = self.cloud.clone();
         let dialog = cx.new(|cx| ProfileDialog::new(cloud, user, window, cx));
-        // Debug builds: `WRAITHGRID_PROFILE_PHOTO=<path>` takes that file as a dropped photo
+        // Debug builds: `BEEKUMI_PROFILE_PHOTO=<path>` takes that file as a dropped photo
         // (the crop step, or why it can't be one) once the dialog is up.
         if let Some(path) =
-            std::env::var_os("WRAITHGRID_PROFILE_PHOTO").filter(|_| cfg!(debug_assertions))
+            std::env::var_os("BEEKUMI_PROFILE_PHOTO").filter(|_| cfg!(debug_assertions))
         {
             let d = dialog.clone();
             cx.spawn(async move |_, cx| {
@@ -112,11 +112,11 @@ impl Shell {
     ) {
         let cloud = self.cloud.clone();
         let dialog = cx.new(|cx| FeedbackDialog::new(cloud, report, window, cx));
-        // Debug builds: `WRAITHGRID_FEEDBACK_ATTACH=<path>[:<path>…]` attaches files as a drop
-        // does once the server said it takes them; `WRAITHGRID_FEEDBACK_CLIP=<png>` puts a
+        // Debug builds: `BEEKUMI_FEEDBACK_ATTACH=<path>[:<path>…]` attaches files as a drop
+        // does once the server said it takes them; `BEEKUMI_FEEDBACK_CLIP=<png>` puts a
         // picture on the clipboard for a Ctrl+V test.
         if cfg!(debug_assertions) {
-            if let Ok(png) = std::env::var("WRAITHGRID_FEEDBACK_CLIP") {
+            if let Ok(png) = std::env::var("BEEKUMI_FEEDBACK_CLIP") {
                 if let Ok(bytes) = std::fs::read(png) {
                     cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(
                         ImageFormat::Png,
@@ -124,7 +124,7 @@ impl Shell {
                     )));
                 }
             }
-            if let Ok(paths) = std::env::var("WRAITHGRID_FEEDBACK_ATTACH") {
+            if let Ok(paths) = std::env::var("BEEKUMI_FEEDBACK_ATTACH") {
                 let paths: Vec<std::path::PathBuf> = std::env::split_paths(&paths).collect();
                 let d = dialog.clone();
                 cx.spawn(async move |_, cx| {

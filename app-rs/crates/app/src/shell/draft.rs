@@ -1,13 +1,13 @@
 //! What a drafted commit message needs from the window (#275): the account that writes it, as a
 //! process to start, and its use of the plan counted. The chat itself is not touched.
 
+use beekumi_chat::{one_off, ChatLaunch, TurnUsage};
+use beekumi_core::draft::draft_writer;
+use beekumi_core::pane_env::{build_pane_env, Os, PaneEnvInput};
+use beekumi_core::paths::{current_user_data_dir, home_dir, resolve_user_path};
+use beekumi_i18n::t;
+use beekumi_usage::store::PaneOwner;
 use gpui_kit::*;
-use wraithgrid_chat::{one_off, ChatLaunch, TurnUsage};
-use wraithgrid_core::draft::draft_writer;
-use wraithgrid_core::pane_env::{build_pane_env, Os, PaneEnvInput};
-use wraithgrid_core::paths::{current_user_data_dir, home_dir, resolve_user_path};
-use wraithgrid_i18n::t;
-use wraithgrid_usage::store::PaneOwner;
 
 use super::Shell;
 
@@ -61,7 +61,7 @@ impl Shell {
             workspace_id: None,
             title: t!("Commit and pull request drafts").into(),
         };
-        let usage = wraithgrid_usage::model::TurnUsage {
+        let usage = beekumi_usage::model::TurnUsage {
             model: u.model.clone(),
             cost_usd: u.cost_usd,
             input: u.input,

@@ -11,13 +11,13 @@
 //! refs are outside refs/heads and refs/tags, so a plain `git push` (and `--all`, `--tags`)
 //! never sends them; only `--mirror` or a user's own `refs/*` push refspec would.
 
+use beekumi_i18n::t;
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::time::{SystemTime, UNIX_EPOCH};
-use wraithgrid_i18n::t;
 
 use serde::Serialize;
 
@@ -169,7 +169,7 @@ impl TempIndex {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.subsec_nanos());
         let name = format!(
-            "{}.wraithgrid-{}-{}-{nanos}",
+            "{}.beekumi-{}-{}-{nanos}",
             repo.index
                 .file_name()
                 .map_or("index".into(), |n| n.to_string_lossy()),
@@ -273,14 +273,14 @@ fn head(git: &GitCli, top: &Path) -> Option<String> {
     .filter(|s| !s.is_empty())
 }
 
-/// A commit of `tree` on top of HEAD (when there is one), by Wraithgrid, never signed.
+/// A commit of `tree` on top of HEAD (when there is one), by Beekumi, never signed.
 fn commit_tree(git: &GitCli, top: &Path, tree: &str, message: &str) -> Result<String, String> {
     let g = with_env(
         git,
         &[
-            ("GIT_AUTHOR_NAME", "Wraithgrid"),
+            ("GIT_AUTHOR_NAME", "Beekumi"),
             ("GIT_AUTHOR_EMAIL", "checkpoint@wraithgrid.invalid"),
-            ("GIT_COMMITTER_NAME", "Wraithgrid"),
+            ("GIT_COMMITTER_NAME", "Beekumi"),
             ("GIT_COMMITTER_EMAIL", "checkpoint@wraithgrid.invalid"),
         ],
     );
@@ -307,7 +307,7 @@ fn set_ref(git: &GitCli, top: &Path, name: &str, commit: &str) -> Result<(), Str
             "core.logAllRefUpdates=false",
             "update-ref",
             "-m",
-            "wraithgrid checkpoint",
+            "beekumi checkpoint",
             name,
             commit,
         ],
@@ -343,7 +343,7 @@ pub fn snapshot(git: &GitCli, cwd: &Path, pane: &str, turn: &str) -> Result<Snap
     };
     // A newer checkpoint by this name: its old end no longer follows it.
     delete_ref(git, &repo.top, &format!("{name}{END}"));
-    let msg = format!("Wraithgrid checkpoint\n\npane: {pane}\nturn: {turn}\n");
+    let msg = format!("Beekumi checkpoint\n\npane: {pane}\nturn: {turn}\n");
     match save_work_tree(git, &repo, &name, &msg) {
         Ok(saved) => {
             let _ = prune(git, &repo.top, pane, CHECKPOINTS_KEPT);
@@ -367,7 +367,7 @@ pub fn mark_turn_end(git: &GitCli, cwd: &Path, pane: &str, turn: &str) -> Result
     if resolve(git, &repo.top, &name).is_none() {
         return Ok(());
     }
-    let msg = format!("Wraithgrid turn end\n\npane: {pane}\nturn: {turn}\n");
+    let msg = format!("Beekumi turn end\n\npane: {pane}\nturn: {turn}\n");
     save_work_tree(git, &repo, &format!("{name}{END}"), &msg).map(drop)
 }
 
@@ -737,7 +737,7 @@ pub fn rewind_files(
         git,
         &top,
         &now_tree,
-        &format!("Wraithgrid: before rewinding to {turn}\n\npane: {pane}\n"),
+        &format!("Beekumi: before rewinding to {turn}\n\npane: {pane}\n"),
     )?;
     set_ref(git, &top, &format!("{UNDO_NS}/{pane}"), &undo)?;
     let target_tree = tree_of(git, &top, target)?;

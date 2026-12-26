@@ -1,5 +1,5 @@
-//! macOS in-app updates (#188): the release's `Wraithgrid-<ver>-mac-<arch>.zip` (made by
-//! `app-rs/packaging/macos/package.sh` with `ditto`) replaces the installed `Wraithgrid.app`.
+//! macOS in-app updates (#188): the release's `Beekumi-<ver>-mac-<arch>.zip` (made by
+//! `app-rs/packaging/macos/package.sh` with `ditto`) replaces the installed `Beekumi.app`.
 //!
 //! No Developer ID is needed: that was Squirrel.Mac's rule, and this is our own updater. The zip
 //! is downloaded by the app itself, so it never gets `com.apple.quarantine` and Gatekeeper
@@ -14,20 +14,20 @@
 //! to be moved to Applications. Commands run through an injected runner, so all of this is
 //! tested on any OS with real folders.
 
+use beekumi_i18n::mark;
 use std::path::{Path, PathBuf};
-use wraithgrid_i18n::mark;
 
 /// Shown for a translocated copy; nothing is downloaded or changed.
-pub const MOVE_TO_APPLICATIONS: &str = mark!("Move Wraithgrid to Applications, then update.");
+pub const MOVE_TO_APPLICATIONS: &str = mark!("Move Beekumi to Applications, then update.");
 /// Shown when the swap failed: the old app is back and still works.
 pub const SWAP_FAILED: &str = mark!(
-    "The update could not be installed. Wraithgrid is unchanged; download the new version instead."
+    "The update could not be installed. Beekumi is unchanged; download the new version instead."
 );
 /// The admin password was refused (or the prompt cancelled): download it by hand instead.
 pub const ADMIN_REFUSED: &str =
-    mark!("Wraithgrid needs your password to replace itself in this folder. Download the new version instead.");
+    mark!("Beekumi needs your password to replace itself in this folder. Download the new version instead.");
 
-/// The `.app` this executable runs from (`…/Wraithgrid.app/Contents/MacOS/wraithgrid`); None for
+/// The `.app` this executable runs from (`…/Beekumi.app/Contents/MacOS/beekumi`); None for
 /// a build run from `target/` (those stay manual).
 pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
     let macos = exe.parent()?;
@@ -51,7 +51,7 @@ pub fn is_translocated(bundle: &Path) -> bool {
 /// The release file for this Mac: Apple Silicon or Intel.
 pub fn asset_name(version: &str, arm: bool) -> String {
     format!(
-        "Wraithgrid-{version}-mac-{}.zip",
+        "Beekumi-{version}-mac-{}.zip",
         if arm { "arm64" } else { "x64" }
     )
 }
@@ -76,7 +76,7 @@ fn s(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
-/// The only `.app` in a folder (the zip holds `Wraithgrid.app`, made with `--keepParent`).
+/// The only `.app` in a folder (the zip holds `Beekumi.app`, made with `--keepParent`).
 fn app_in(dir: &Path) -> Option<PathBuf> {
     let mut apps = std::fs::read_dir(dir)
         .ok()?
@@ -92,7 +92,7 @@ fn backup_of(bundle: &Path) -> PathBuf {
     let name = bundle
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "Wraithgrid.app".into());
+        .unwrap_or_else(|| "Beekumi.app".into());
     bundle.with_file_name(format!(".{name}.old-{}", std::process::id()))
 }
 
@@ -119,7 +119,7 @@ fn install_with(zip: &Path, bundle: &Path, run: Runner, mv: Mover) -> Result<Ins
     }
     let parent = bundle.parent().ok_or(SWAP_FAILED)?;
     // Unzipped next to the bundle: the same disk, so moving it in is a rename.
-    let staging = parent.join(format!(".wraithgrid-update-{}", std::process::id()));
+    let staging = parent.join(format!(".beekumi-update-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&staging);
     match std::fs::create_dir(&staging) {
         Ok(()) => {}
@@ -189,7 +189,7 @@ pub fn admin_script(zip: &Path, bundle: &Path) -> String {
         sh_quote(&backup_of(bundle)),
     );
     format!(
-        "set -e; d=$(mktemp -d {p}/.wraithgrid-update.XXXXXX); trap 'rm -rf \"$d\"' EXIT; \
+        "set -e; d=$(mktemp -d {p}/.beekumi-update.XXXXXX); trap 'rm -rf \"$d\"' EXIT; \
          ditto -x -k {z} \"$d\"; a=$(ls -d \"$d\"/*.app | head -n 1); codesign --verify \"$a\"; \
          rm -rf {k}; mv {b} {k}; if mv \"$a\" {b}; then rm -rf {k}; else mv {k} {b}; exit 1; fi; \
          touch {b}",
@@ -238,24 +238,23 @@ mod tests {
     fn finds_the_bundle_and_translocation() {
         assert_eq!(
             bundle_of(Path::new(
-                "/Applications/Wraithgrid.app/Contents/MacOS/wraithgrid"
+                "/Applications/Beekumi.app/Contents/MacOS/beekumi"
             )),
-            Some(PathBuf::from("/Applications/Wraithgrid.app"))
+            Some(PathBuf::from("/Applications/Beekumi.app"))
         );
         assert_eq!(
             bundle_of(Path::new("/Users/a/Applications/W.App/Contents/MacOS/w")),
             Some(PathBuf::from("/Users/a/Applications/W.App"))
         );
         assert_eq!(
-            bundle_of(Path::new("/src/desktop-rs/target/release/wraithgrid")),
+            bundle_of(Path::new("/src/desktop-rs/target/release/beekumi")),
             None
         );
         assert_eq!(bundle_of(Path::new("/Contents/MacOS/w")), None);
-        assert_eq!(bundle_of(Path::new("wraithgrid")), None);
-        let t =
-            Path::new("/private/var/folders/xy/abc/T/AppTranslocation/1D2E-33/d/Wraithgrid.app");
+        assert_eq!(bundle_of(Path::new("beekumi")), None);
+        let t = Path::new("/private/var/folders/xy/abc/T/AppTranslocation/1D2E-33/d/Beekumi.app");
         assert!(is_translocated(t));
-        assert!(!is_translocated(Path::new("/Applications/Wraithgrid.app")));
+        assert!(!is_translocated(Path::new("/Applications/Beekumi.app")));
         assert!(!is_translocated(Path::new(
             "/Applications/AppTranslocationFan.app"
         )));
@@ -263,11 +262,8 @@ mod tests {
 
     #[test]
     fn asset_names() {
-        assert_eq!(
-            asset_name("2.13.0", true),
-            "Wraithgrid-2.13.0-mac-arm64.zip"
-        );
-        assert_eq!(asset_name("2.13.0", false), "Wraithgrid-2.13.0-mac-x64.zip");
+        assert_eq!(asset_name("2.13.0", true), "Beekumi-2.13.0-mac-arm64.zip");
+        assert_eq!(asset_name("2.13.0", false), "Beekumi-2.13.0-mac-x64.zip");
     }
 
     /// An Applications folder with an old app, a "zip", and a runner that plays ditto (writes the
@@ -284,10 +280,10 @@ mod tests {
             let root = std::env::temp_dir().join(format!("wg-mac-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
             let apps = root.join("Applications");
-            let bundle = apps.join("Wraithgrid.app");
+            let bundle = apps.join("Beekumi.app");
             std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
-            std::fs::write(bundle.join("Contents/MacOS/wraithgrid"), "old").unwrap();
-            let zip = root.join("Wraithgrid-2.13.0-mac-arm64.zip");
+            std::fs::write(bundle.join("Contents/MacOS/beekumi"), "old").unwrap();
+            let zip = root.join("Beekumi-2.13.0-mac-arm64.zip");
             std::fs::write(&zip, "zip").unwrap();
             Mac {
                 root,
@@ -304,16 +300,16 @@ mod tests {
                     return Err(format!("{program} failed"));
                 }
                 if program == "ditto" {
-                    let app = Path::new(&args[3]).join("Wraithgrid.app/Contents/MacOS");
+                    let app = Path::new(&args[3]).join("Beekumi.app/Contents/MacOS");
                     std::fs::create_dir_all(&app).unwrap();
-                    std::fs::write(app.join("wraithgrid"), "new").unwrap();
+                    std::fs::write(app.join("beekumi"), "new").unwrap();
                 }
                 Ok(())
             }
         }
 
         fn binary(&self) -> String {
-            std::fs::read_to_string(self.bundle.join("Contents/MacOS/wraithgrid")).unwrap()
+            std::fs::read_to_string(self.bundle.join("Contents/MacOS/beekumi")).unwrap()
         }
 
         /// Nothing left beside the bundle: no staging folder, no backup.
@@ -322,7 +318,7 @@ mod tests {
                 .unwrap()
                 .flatten()
                 .map(|e| e.file_name().to_string_lossy().into_owned())
-                .filter(|n| n != "Wraithgrid.app")
+                .filter(|n| n != "Beekumi.app")
                 .collect()
         }
     }
@@ -375,7 +371,7 @@ mod tests {
     #[test]
     fn translocated_changes_nothing() {
         let m = Mac::new("transloc");
-        let t = m.root.join("AppTranslocation/X/d/Wraithgrid.app");
+        let t = m.root.join("AppTranslocation/X/d/Beekumi.app");
         std::fs::create_dir_all(&t).unwrap();
         assert_eq!(
             install(&m.zip, &t, &m.run("")),
@@ -424,11 +420,11 @@ mod tests {
 
     #[test]
     fn relaunches_after_this_process_quits() {
-        let (sh, args) = relaunch_command(4242, Path::new("/Applications/Wraithgrid.app"));
+        let (sh, args) = relaunch_command(4242, Path::new("/Applications/Beekumi.app"));
         assert_eq!(sh, "/bin/sh");
         assert_eq!(
             args[1],
-            "while kill -0 4242 2>/dev/null; do sleep 0.2; done; open -n '/Applications/Wraithgrid.app'"
+            "while kill -0 4242 2>/dev/null; do sleep 0.2; done; open -n '/Applications/Beekumi.app'"
         );
     }
 }

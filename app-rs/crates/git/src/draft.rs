@@ -3,12 +3,12 @@
 //! request: what the branch's commits change), a file that may hold secrets never does, and a
 //! large diff is cut to the file list and a fair part of each file, which [`DraftInput::note`]
 //! says. The field's own history ([`DraftField`]) is here too, so typed text is never lost. The
-//! turn itself is run by `wraithgrid_chat::one_off`.
+//! turn itself is run by `beekumi_chat::one_off`.
 
+use beekumi_i18n::{mark, t, tr};
 use std::collections::{HashMap, HashSet};
 use std::io::Read as _;
 use std::path::Path;
-use wraithgrid_i18n::{mark, t, tr};
 
 use crate::files::{list_changes, literal, parse_name_status, plain_path, GitChange};
 use crate::git::{cut, diff_args, pick_remote, COMMIT_MESSAGE_MAX};

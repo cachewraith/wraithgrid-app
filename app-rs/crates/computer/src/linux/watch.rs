@@ -91,7 +91,7 @@ impl Watch {
     pub fn show(&self, app: &str) -> Result<(), String> {
         const GONE: &str = "The stop shortcut is no longer listened for: computer use ended.";
         let text = format!(
-            "Wraithgrid: an agent is using {app}. {} stops it.",
+            "Beekumi: an agent is using {app}. {} stops it.",
             self.shortcut
         );
         let (tx, rx) = sync_channel(1);
@@ -370,7 +370,7 @@ impl Listener {
                 window,
                 xproto::AtomEnum::WM_NAME,
                 xproto::AtomEnum::STRING,
-                b"Wraithgrid computer use",
+                b"Beekumi computer use",
             )
             .map_err(lost)?;
         self.conn

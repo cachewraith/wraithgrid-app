@@ -29,7 +29,7 @@ pub trait Processes {
     fn below(&self, pid: u32) -> Vec<Process>;
 }
 
-/// Wraithgrid itself.
+/// Beekumi itself.
 #[derive(Clone, Debug, Default)]
 pub struct Me {
     pub pid: u32,
@@ -57,7 +57,7 @@ impl App {
 /// Never allowed, whatever the user says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Never {
-    Wraithgrid,
+    Beekumi,
     PasswordManager,
     Security,
     Permission,
@@ -71,7 +71,7 @@ pub enum Never {
 impl Never {
     pub fn why(self) -> &'static str {
         match self {
-            Never::Wraithgrid => "it is Wraithgrid itself, where the user allows what agents do",
+            Never::Beekumi => "it is Beekumi itself, where the user allows what agents do",
             Never::PasswordManager => "it keeps passwords",
             Never::Security => "it changes system or security settings",
             Never::Permission => "it asks the user for permission or a password",
@@ -89,7 +89,7 @@ impl Never {
 
 /// Program names, in lower case. A name also matches with a suffix (`keepassxc-2.7`,
 /// `bitwarden-app`), so none here may be a common word.
-const WRAITHGRID: &[&str] = &["wraithgrid"];
+const BEEKUMI: &[&str] = &["beekumi", "wraithgrid"];
 const PASSWORDS: &[&str] = &[
     "1password",
     "authenticator",
@@ -328,7 +328,7 @@ const DESKTOP: &[&str] = &[
 /// Lists whose names also count as a folder on a script's path (`/usr/lib/bitwarden/app.asar`)
 /// or as a window's class.
 const LISTS: &[(&[&str], Never)] = &[
-    (WRAITHGRID, Never::Wraithgrid),
+    (BEEKUMI, Never::Beekumi),
     (PASSWORDS, Never::PasswordManager),
     (SECURITY, Never::Security),
     (PERMISSION, Never::Permission),
@@ -490,7 +490,7 @@ pub fn program(p: &Process) -> String {
 /// The app a process is, or why it is never allowed. `below` are the processes it started.
 pub fn judge(p: &Process, below: &[Process], class: &str, me: &Me) -> Result<App, Never> {
     if p.pid == me.pid {
-        return Err(Never::Wraithgrid);
+        return Err(Never::Beekumi);
     }
     if p.uid != me.uid {
         return Err(Never::OtherUser);
@@ -498,7 +498,7 @@ pub fn judge(p: &Process, below: &[Process], class: &str, me: &Me) -> Result<App
     let exe = p.exe.as_deref().filter(|e| !e.is_empty());
     let exe = exe.ok_or(Never::Unknown)?;
     if !me.exe.is_empty() && exe == me.exe {
-        return Err(Never::Wraithgrid);
+        return Err(Never::Beekumi);
     }
     if let Some(why) = called(&base(exe)) {
         return Err(why);
@@ -513,7 +513,7 @@ pub fn judge(p: &Process, below: &[Process], class: &str, me: &Me) -> Result<App
         {
             let a = a.split_once('=').map_or(a.as_str(), |(_, v)| v);
             let what = folders(a);
-            // The project's own folder may be called wraithgrid; its app is judged by its file.
+            // The project's own folder may be called beekumi; its app is judged by its file.
             let last = what.len().saturating_sub(1);
             let hit = what.iter().enumerate().find_map(|(i, f)| {
                 named(f).filter(|w| {
@@ -547,9 +547,9 @@ pub fn judge(p: &Process, below: &[Process], class: &str, me: &Me) -> Result<App
     }
     for c in below {
         // Whatever started it, an app with a shell in it can run commands past the agent's own
-        // rules; one with Wraithgrid or its host in it can answer for the user.
+        // rules; one with Beekumi or its host in it can answer for the user.
         let runs = c.exe.as_deref().map(base).unwrap_or_default();
-        if (c.tty != 0 && c.tty != p.tty) || named(&runs) == Some(Never::Wraithgrid) {
+        if (c.tty != 0 && c.tty != p.tty) || named(&runs) == Some(Never::Beekumi) {
             return Err(Never::Terminal);
         }
     }
@@ -588,7 +588,7 @@ mod tests {
         Me {
             pid: 1,
             uid: 1000,
-            exe: "/opt/Wraithgrid/app".into(),
+            exe: "/opt/Beekumi/app".into(),
         }
     }
 
@@ -644,9 +644,9 @@ mod tests {
             ("/usr/bin/st", Never::Terminal),
             ("/opt/brave.com/brave/brave", Never::Browser),
             ("/usr/lib/firefox/firefox", Never::Browser),
-            ("/home/me/bin/wraithgrid", Never::Wraithgrid),
-            ("/usr/bin/wraithgrid-host (deleted)", Never::Wraithgrid),
-            ("/opt/Wraithgrid/app", Never::Wraithgrid),
+            ("/home/me/bin/beekumi", Never::Beekumi),
+            ("/usr/bin/beekumi-host (deleted)", Never::Beekumi),
+            ("/opt/Beekumi/app", Never::Beekumi),
         ] {
             assert_eq!(of(exe, &[]), Err(why), "{exe}");
         }
@@ -696,11 +696,7 @@ mod tests {
         assert_eq!(of("/usr/bin/minetest", &[]).unwrap(), "minetest");
         assert_eq!(of("/usr/bin/gimp-3.0", &[]).unwrap(), "gimp-3.0");
         assert_eq!(
-            of(
-                "/usr/bin/python3",
-                &["/home/firefox/wraithgrid-src/tool.py"]
-            )
-            .unwrap(),
+            of("/usr/bin/python3", &["/home/firefox/beekumi-src/tool.py"]).unwrap(),
             "tool"
         );
         assert_eq!(
@@ -718,7 +714,7 @@ mod tests {
         p.exe = None;
         assert_eq!(judge(&p, &[], "", &me()), Err(Never::Unknown));
         p.pid = 1;
-        assert_eq!(judge(&p, &[], "", &me()), Err(Never::Wraithgrid));
+        assert_eq!(judge(&p, &[], "", &me()), Err(Never::Beekumi));
 
         // An editor with a shell open in it, or a terminal nobody has heard of.
         let editor = proc("/usr/share/code/code", &[]);
@@ -733,7 +729,7 @@ mod tests {
         let mut from = editor.clone();
         from.tty = 34817;
         assert!(judge(&from, &[shell], "", &me()).is_ok());
-        let host = proc("/usr/bin/wraithgrid-host", &[]);
+        let host = proc("/usr/bin/beekumi-host", &[]);
         assert_eq!(judge(&editor, &[host], "", &me()), Err(Never::Terminal));
     }
 

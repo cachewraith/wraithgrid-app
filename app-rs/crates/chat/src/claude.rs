@@ -4,8 +4,8 @@
 //! claude 2.1.306 output (tests/fixtures/claude-chat.ndjson). Decoding is pure: a line in,
 //! events and replies out, so it is tested without a process.
 
+use beekumi_i18n::t;
 use std::collections::{HashMap, HashSet, VecDeque};
-use wraithgrid_i18n::t;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -655,7 +655,7 @@ impl ClaudeAdapter {
             // Hooks or MCP calls meant for an SDK host: say no, or claude waits for ever.
             out.replies.push(json!({
                 "type": "control_response",
-                "response": { "subtype": "error", "request_id": id, "error": "Not supported by Wraithgrid" }
+                "response": { "subtype": "error", "request_id": id, "error": "Not supported by Beekumi" }
             }));
             return;
         }
@@ -813,7 +813,7 @@ impl ChatAdapter for ClaudeAdapter {
     ) -> Option<Value> {
         let req = self.pending.remove(req_id)?;
         let response = if decision == ApprovalDecision::Deny {
-            json!({ "behavior": "deny", "message": "The user denied this in Wraithgrid." })
+            json!({ "behavior": "deny", "message": "The user denied this in Beekumi." })
         } else {
             let mut r = Map::new();
             r.insert("behavior".into(), "allow".into());

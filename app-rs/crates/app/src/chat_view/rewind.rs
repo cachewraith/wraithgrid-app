@@ -6,20 +6,20 @@
 //! thread, in order, off the UI thread.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{mark, t, tn, tr};
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
-use wraithgrid_i18n::{mark, t, tn, tr};
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
-use wraithgrid_chat::{now_ms, ChatItem, ChatThread, ItemLevel};
-use wraithgrid_git::{
+use beekumi_chat::{now_ms, ChatItem, ChatThread, ItemLevel};
+use beekumi_git::{
     mark_turn_end, rewind_files, rewind_preview, snapshot, FileChange, GitCli, RewindFile,
     RewindPlan, Unavailable,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
 
 use super::{ChatView, ChatViewEvent};
 use crate::a11y::A11y as _;
@@ -388,7 +388,7 @@ impl ChatView {
             ..ChatThread::default()
         };
         thread.restored = self.thread.restored.min(at);
-        let time = wraithgrid_usage::format::local_hhmm(now_ms());
+        let time = beekumi_usage::format::local_hhmm(now_ms());
         thread.add_notice(ItemLevel::Divider, &rewind_divider(mode, files, &time));
         self.thread = thread;
         self.seed = (!seed.is_empty()).then_some(seed);
@@ -816,7 +816,7 @@ pub fn prune(dirs: Vec<PathBuf>, keep_days: i64) {
     let before = now_ms() / 1000 - keep_days * 86_400;
     run_later(move |git| {
         for d in dirs {
-            let _ = wraithgrid_git::prune_checkpoints_before(git, &d, before);
+            let _ = beekumi_git::prune_checkpoints_before(git, &d, before);
         }
     });
 }
@@ -824,14 +824,14 @@ pub fn prune(dirs: Vec<PathBuf>, keep_days: i64) {
 /// A chat deleted for good: its checkpoints go too.
 pub fn forget(cwd: PathBuf, pane: String) {
     run_later(move |git| {
-        let _ = wraithgrid_git::delete_checkpoints(git, &cwd, &pane);
+        let _ = beekumi_git::delete_checkpoints(git, &cwd, &pane);
     });
 }
 
 #[cfg(test)]
 mod tests {
     use super::{code_rewind_notice, files_summary, rewind_divider, Mode};
-    use wraithgrid_git::{FileChange, RewindFile};
+    use beekumi_git::{FileChange, RewindFile};
 
     #[test]
     fn words_as_in_rewind_ts() {

@@ -1,4 +1,4 @@
-//! Windows only: links the app icon (packaging/windows/wraithgrid.rc) into wraithgrid.exe.
+//! Windows only: links the app icon (packaging/windows/beekumi.rc) into beekumi.exe.
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -8,14 +8,14 @@ fn main() {
     let dir = std::path::Path::new("../../packaging/windows");
     println!(
         "cargo:rerun-if-changed={}",
-        dir.join("wraithgrid.rc").display()
+        dir.join("beekumi.rc").display()
     );
     println!(
         "cargo:rerun-if-changed={}",
-        dir.join("wraithgrid.ico").display()
+        dir.join("beekumi.ico").display()
     );
     embed_resource::compile(
-        dir.join("wraithgrid.rc"),
+        dir.join("beekumi.rc"),
         embed_resource::ParamsIncludeDirs([dir]),
     )
     .manifest_optional()

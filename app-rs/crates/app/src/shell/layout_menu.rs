@@ -4,13 +4,13 @@
 //! width is worked out from the window and the sidebar.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::cell::RefCell;
 use std::rc::Rc;
-use wraithgrid_i18n::t;
 
+use beekumi_core::layout::{detect_preset, shown_layout, Preset};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_core::layout::{detect_preset, shown_layout, Preset};
 
 use super::icons::{small, z, Glyph};
 use super::menu::MenuItem;

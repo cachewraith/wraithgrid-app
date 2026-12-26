@@ -4,8 +4,8 @@
 //! the frame, as in 2.16. The window only draws; decoding, cropping, scaling and encoding live
 //! here so they can be tested.
 
+use beekumi_i18n::{mark, tr};
 use std::io::Cursor;
-use wraithgrid_i18n::{mark, tr};
 
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageDecoder as _, ImageReader, Limits, RgbImage};

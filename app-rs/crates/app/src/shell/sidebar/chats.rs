@@ -6,9 +6,9 @@
 //! always a word or an icon beside its color. The rules are `crate::chat_places`.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
 use super::*;
 use crate::chat_places::{
@@ -17,7 +17,7 @@ use crate::chat_places::{
     snooze_choices, snoozed_until, wake_label, ChatPlace, RowIcon, RowState, RowTone, CARD_PR_W,
     DEFAULT_SNOOZE_PRESETS,
 };
-use wraithgrid_core::config::Workspace;
+use beekumi_core::config::Workspace;
 
 /// Settle and snooze offer Undo for this long (`HIDE_UNDO_MS`); the rest for `UNDO_MS`. Paused
 /// while the pointer or the keyboard is on it.
@@ -132,7 +132,7 @@ impl Shell {
 
     /// `snoozePane`: hidden in its project's Snoozed group until `at` (ms).
     pub(in crate::shell) fn snooze_pane(&mut self, id: &str, at: i64, cx: &mut Context<Self>) {
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let Some(p) = self.find_pane(id) else { return };
         if at <= now {
             return;
@@ -176,13 +176,13 @@ impl Shell {
             .workspaces
             .iter()
             .find_map(|w| w.panes.iter().find(|p| p.id == id).map(|p| (w, p)))?;
-        let presets = wraithgrid_core::prefs::text(&config.settings.prefs, "snoozePresets");
+        let presets = beekumi_core::prefs::text(&config.settings.prefs, "snoozePresets");
         let presets = if presets.trim().is_empty() {
             DEFAULT_SNOOZE_PRESETS
         } else {
             presets
         };
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         Some(crate::dialogs::PaletteChat {
             id: pane.id.clone(),
             title: if pane.title.is_empty() {
@@ -192,7 +192,7 @@ impl Shell {
             },
             project: ws.name.clone(),
             pinned: pane.pinned,
-            chat: pane.view == wraithgrid_core::types::PaneView::Chat,
+            chat: pane.view == beekumi_core::types::PaneView::Chat,
             snoozed: pane.snooze_until.is_some(),
             settled: pane.settled,
             snooze: snooze_choices(&chrono::Local, now, presets)
@@ -303,14 +303,14 @@ impl Shell {
         cx.notify();
     }
 
-    /// `WRAITHGRID_PLACES_DEMO=menu:<pane>|snooze:<pane>|settle:<pane>` (debug builds), once,
+    /// `BEEKUMI_PLACES_DEMO=menu:<pane>|snooze:<pane>|settle:<pane>` (debug builds), once,
     /// a few seconds in: the chat's menu, its Snooze menu, or Settle with its Undo.
     fn places_demo(&mut self, cx: &mut Context<Self>) {
         static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if !cfg!(debug_assertions) || DONE.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
-        let Ok(demo) = std::env::var("WRAITHGRID_PLACES_DEMO") else {
+        let Ok(demo) = std::env::var("BEEKUMI_PLACES_DEMO") else {
             return;
         };
         DONE.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -334,7 +334,7 @@ impl Shell {
     /// the list; snoozes that ran out end. While any snooze is set, a tick looks again.
     pub(super) fn places_tick(&mut self, cx: &mut Context<Self>) {
         self.places_demo(cx);
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let panes: Vec<Pane> = self
             .config()
             .workspaces
@@ -411,7 +411,7 @@ impl Shell {
         let p = pal(cx);
         let lane = self.side_lane(cx);
         let sec = if lane { p.mu } else { p.fa };
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let c = self.config().clone();
         let mut out = vec![];
         let pins: Vec<(&Pane, &Workspace)> = c
@@ -435,7 +435,7 @@ impl Shell {
             );
             out.push(section(rows).into_any_element());
         }
-        if wraithgrid_core::prefs::flag(&c.settings.prefs, "workingSection") {
+        if beekumi_core::prefs::flag(&c.settings.prefs, "workingSection") {
             let busy: Vec<(&Pane, &Workspace)> = c
                 .workspaces
                 .iter()
@@ -461,11 +461,11 @@ impl Shell {
     /// default), then its Snoozed and Settled groups; an empty project offers "New chat".
     pub(super) fn project_chat_list(&mut self, w: &Workspace, cx: &mut Context<Self>) -> Div {
         let p = pal(cx);
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let row_h = crate::tokens::ROW * crate::theme::density(cx);
         let r2 = crate::tokens::radius(crate::tokens::R2);
         let order =
-            wraithgrid_core::prefs::text(&self.config().settings.prefs, "chatOrder").to_string();
+            beekumi_core::prefs::text(&self.config().settings.prefs, "chatOrder").to_string();
         let listed = listed(w);
         let sorted = order_chats(&listed, &order, |pane| self.chat_active_at(pane));
         let groups = group_chats(&sorted, |id| self.pane_status(id), now);
@@ -609,7 +609,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = pal(cx);
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let (fill_hover, fill_on) = cards::fills(&p);
         // From the keyboard (#231): the row and its buttons are Tab stops; focus anywhere in
         // the row shows the buttons, Shift+F10 or the Menu key opens its menu under it.
@@ -781,7 +781,7 @@ impl Shell {
             );
             // A wake time needs line 2's room from the pull request.
             let snoozed = until.is_some();
-            let terminal = pane.view == wraithgrid_core::types::PaneView::Terminal;
+            let terminal = pane.view == beekumi_core::types::PaneView::Terminal;
             // The row has no room for these at every width, the time at none.
             let more = [
                 terminal.then(|| t!("terminal").to_string()),
@@ -1015,7 +1015,7 @@ impl Shell {
             at,
             snooze_only,
             place,
-            opened_at: wraithgrid_usage::now_ms(),
+            opened_at: beekumi_usage::now_ms(),
         });
         self.menu_opened(false);
         cx.notify();
@@ -1036,7 +1036,7 @@ impl Shell {
         };
         let id = pane.id.clone();
         let g = |g: Glyph| glyph(g, 14., p.mu, p.panel);
-        let presets = wraithgrid_core::prefs::text(&self.config().settings.prefs, "snoozePresets");
+        let presets = beekumi_core::prefs::text(&self.config().settings.prefs, "snoozePresets");
         let presets = if presets.trim().is_empty() {
             DEFAULT_SNOOZE_PRESETS
         } else {

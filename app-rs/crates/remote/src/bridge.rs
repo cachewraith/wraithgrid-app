@@ -1,4 +1,4 @@
-//! `wraithgrid host-stdio` (H5, `src/main/host-bridge.ts`): runs on a remote machine, started
+//! `beekumi host-stdio` (H5, `src/main/host-bridge.ts`): runs on a remote machine, started
 //! by the window over `ssh`, and joins the ssh channel to that machine's background host. ssh
 //! already proved who the user is, so the bridge puts in the host's token itself. It also
 //! turns `spawn` frames into `create` ones, resolving the CLI, folder and env on this machine.
@@ -8,10 +8,10 @@ use std::io::{Read, Write};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use beekumi_core::host::client::{Reader, Writer};
+use beekumi_core::host::protocol::{FrameReader, SpawnRequest};
+use beekumi_core::spawn::SpawnSpec;
 use serde_json::{json, Value};
-use wraithgrid_core::host::client::{Reader, Writer};
-use wraithgrid_core::host::protocol::{FrameReader, SpawnRequest};
-use wraithgrid_core::spawn::SpawnSpec;
 
 use crate::spec::parse_spawn_spec;
 

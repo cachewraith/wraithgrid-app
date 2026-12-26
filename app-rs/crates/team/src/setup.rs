@@ -1,8 +1,8 @@
 //! What the user sets for a coordinated team, kept on the project, and the secret of one run.
 
+use beekumi_core::types::TEAM_MAX;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use wraithgrid_core::types::TEAM_MAX;
 
 /// The choices the start dialog offers.
 pub const TASKS: [u32; 5] = [3, 5, 10, 20, 40];

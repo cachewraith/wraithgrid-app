@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
+use beekumi_core::paths::{home_dir, resolve_user_path};
+use beekumi_files::link::Target;
 use gpui_kit::*;
-use wraithgrid_core::paths::{home_dir, resolve_user_path};
-use wraithgrid_files::link::Target;
 
 use super::hand_over::HandOver;
 use super::Shell;
@@ -65,7 +65,7 @@ impl Shell {
         self.hand_over(&what, window, cx).map(|_| ())
     }
 
-    /// `WRAITHGRID_OPEN=files` or `files:src/a.rs:12` (debugging aid): the tab, at a file.
+    /// `BEEKUMI_OPEN=files` or `files:src/a.rs:12` (debugging aid): the tab, at a file.
     pub(super) fn open_files_from_env(
         &mut self,
         what: &str,
@@ -78,7 +78,7 @@ impl Shell {
         }
         let target = what
             .strip_prefix("files:")
-            .and_then(wraithgrid_files::link::target);
+            .and_then(beekumi_files::link::target);
         if let (Some(t), Some(pane)) = (target, self.changes_pane(cx)) {
             self.open_chat_file(&pane.id, &t, None, window, cx);
         }

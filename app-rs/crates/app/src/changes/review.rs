@@ -5,12 +5,12 @@
 //! issues are in `tasks.rs`.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{mark, t, tr};
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_i18n::{mark, t, tr};
 
-use wraithgrid_git::{gh_cli, CheckState, GhComment, GhState, GitCli, PrLookup, PrState, PrView};
+use beekumi_git::{gh_cli, CheckState, GhComment, GhState, GitCli, PrLookup, PrState, PrView};
 
 use super::ui::{self, z, Btn, Pal};
 use super::{now_ms, ChangesPanel, Load};
@@ -623,7 +623,7 @@ fn title_line(title: &str, number: u64, p: &Pal) -> Div {
 #[cfg(test)]
 mod tests {
     use super::{check_summary, gh_note, gh_time, state_words, web_page};
-    use wraithgrid_git::{CheckState, GhState};
+    use beekumi_git::{CheckState, GhState};
 
     #[test]
     fn only_web_pages_open_from_other_peoples_text() {

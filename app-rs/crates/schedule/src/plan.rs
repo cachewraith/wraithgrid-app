@@ -5,9 +5,9 @@
 //! `saveJob`/`setJobEnabled`/`runJobNow`/`queueMessage`/`tickSchedules` logic in
 //! `src/renderer/app/store.ts`.
 
+use beekumi_core::config::{ScheduleRun, ScheduleTarget, ScheduleWhen, ScheduledJob};
+use beekumi_i18n::t;
 use chrono::TimeZone;
-use wraithgrid_core::config::{ScheduleRun, ScheduleTarget, ScheduleWhen, ScheduledJob};
-use wraithgrid_i18n::t;
 
 use crate::events::Event;
 use crate::runs::{
@@ -360,12 +360,7 @@ pub fn tick_job<Tz: TimeZone>(
             let mut j = job.clone();
             j.next_at = next_of(tz, &j, now, limits);
             j.enabled = !matches!(j.when, ScheduleWhen::Once { .. });
-            let run = run_record(
-                now,
-                RunResult::Missed,
-                None,
-                t!("Wraithgrid was not running"),
-            );
+            let run = run_record(now, RunResult::Missed, None, t!("Beekumi was not running"));
             Tick::Update(with_run(j, run))
         }
     }

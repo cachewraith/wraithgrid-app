@@ -8,15 +8,15 @@
 //! drawn in the page, and so the pins are in the screenshot (`shot.rs`).
 
 use crate::tokens::cpx;
+use beekumi_i18n::{t, tn};
 use std::collections::HashMap;
 use std::time::Duration;
-use wraithgrid_i18n::{t, tn};
 
+use beekumi_core::preview::{is_local_url, PreviewFailure};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::{json, Value};
-use wraithgrid_core::preview::{is_local_url, PreviewFailure};
 
 use super::PreviewView;
 
@@ -738,8 +738,8 @@ mod tests {
         annotation_report, element_tag, injection, note_label, parse_msg, problem_lines, Note,
         Picked, PickerMsg, Rect,
     };
+    use beekumi_core::preview::PreviewFailure;
     use serde_json::json;
-    use wraithgrid_core::preview::PreviewFailure;
 
     #[test]
     fn the_cards_line_as_in_note_card() {

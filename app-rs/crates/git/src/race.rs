@@ -6,8 +6,8 @@
 //! A runner's work is read as a tree written from a throwaway index (`snapshot_tree`), so
 //! uncommitted and new files count and the runner's own index is never touched.
 
+use beekumi_i18n::{t, tn};
 use std::path::Path;
-use wraithgrid_i18n::{t, tn};
 
 use serde::{Deserialize, Serialize};
 

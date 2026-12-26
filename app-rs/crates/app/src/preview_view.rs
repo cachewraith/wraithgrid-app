@@ -8,8 +8,8 @@
 //! own (`page_window.rs`, ADR 0008); without XWayland the pane offers the browser.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::path::PathBuf;
-use wraithgrid_i18n::t;
 
 use futures::StreamExt as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -22,12 +22,12 @@ mod annotate;
 mod page_window;
 mod shot;
 mod world;
-use gpui_webview::WebView;
-use page_window::{Page, PageWindow};
-use wraithgrid_core::preview::{
+use beekumi_core::preview::{
     detect_dev_command, is_local_url, preview_report, read_project_files, shell_launch, DevServer,
     PreviewEvent, PreviewFailure, PREVIEW_REPORT_MAX,
 };
+use gpui_webview::WebView;
+use page_window::{Page, PageWindow};
 
 /// Posts the page's console errors, uncaught exceptions, rejections and failed requests back
 /// over Wry's IPC.
@@ -701,7 +701,7 @@ fn button(id: impl Into<SharedString>, label: impl Into<SharedString>, cx: &App)
 
 /// The folder as the pane stores it: the home folder as `~`.
 fn cwd_label(cwd: &std::path::Path) -> String {
-    let home = wraithgrid_core::paths::home_dir();
+    let home = beekumi_core::paths::home_dir();
     match cwd.strip_prefix(&home) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
         Ok(rest) => format!("~/{}", rest.display()),

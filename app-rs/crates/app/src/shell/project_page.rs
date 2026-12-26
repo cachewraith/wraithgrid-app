@@ -3,12 +3,12 @@
 //! them in the config, running an action in a new terminal in the project's folder, and opening
 //! a CLI's session as a chat that resumes it.
 
+use beekumi_i18n::t;
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
+use beekumi_core::config::{ProjectAction, WorktreeSetup};
+use beekumi_core::paths::home_dir;
 use gpui_kit::*;
-use wraithgrid_core::config::{ProjectAction, WorktreeSetup};
-use wraithgrid_core::paths::home_dir;
 
 use super::Shell;
 use crate::project_sections::{
@@ -160,7 +160,7 @@ impl Shell {
     /// in the folder it ran in, resuming it.
     /// Why a CLI session didn't open, in the section's note (not only the log).
     fn cli_session_failed(&mut self, error: String, cx: &mut Context<Self>) {
-        eprintln!("wraithgrid: couldn't open the session: {error}");
+        eprintln!("beekumi: couldn't open the session: {error}");
         if let Some(view) = self.project_view.clone() {
             let (_, _, cli) = view.read(cx).sections();
             cli.update(cx, |s, cx| s.open_failed(error, cx));
@@ -170,7 +170,7 @@ impl Shell {
     fn open_cli_session(
         &mut self,
         ws_id: String,
-        row: wraithgrid_chat::cli_sessions::CliSession,
+        row: beekumi_chat::cli_sessions::CliSession,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -207,12 +207,12 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let found = cx
                 .background_spawn(async move {
-                    wraithgrid_chat::cli_sessions::read_transcript(&cli, &folders, &session)
+                    beekumi_chat::cli_sessions::read_transcript(&cli, &folders, &session)
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
-                let cwd = match found {
-                    Ok((_, cwd)) => cwd,
+                let (entries, cwd) = match found {
+                    Ok(found) => found,
                     Err(e) => {
                         this.refresh_project_view(cx);
                         return this.cli_session_failed(e.to_string(), cx);
@@ -233,6 +233,7 @@ impl Shell {
                     true,
                     cx,
                 );
+                super::as_cli::add_to_view(&id, &entries, &row.session_id);
                 let (pid, title, sid) = (id.clone(), row.title.clone(), row.session_id.clone());
                 this.update(cx, |c| {
                     if let Some(p) = c

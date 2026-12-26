@@ -1,14 +1,14 @@
 //! Several windows (#280, ADR 0011): opening one with a chat or a project, moving a chat between
 //! them, closing one, and getting them back at the next start. What a window shows is in
-//! `wraithgrid_core::windows`; here are the windows themselves.
+//! `beekumi_core::windows`; here are the windows themselves.
 
+use beekumi_i18n::t;
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
+use beekumi_core::config::{drawer_pane_id, Config};
+use beekumi_core::ids::new_id;
+use beekumi_core::windows::{self, Display, Place, MAIN};
 use gpui_kit::*;
-use wraithgrid_core::config::{drawer_pane_id, Config};
-use wraithgrid_core::ids::new_id;
-use wraithgrid_core::windows::{self, Display, Place, MAIN};
 
 use super::icons::z;
 use super::sidebar::pal;
@@ -91,7 +91,7 @@ impl AppState {
         });
         self.join(shell.clone(), cx);
         if let Err(e) = crate::open_shell_window(shell.clone(), cx) {
-            eprintln!("[wraithgrid] window: {e}");
+            eprintln!("[beekumi] window: {e}");
             self.forget(&shell);
             if let Some(lead) = self.lead().upgrade() {
                 let id = id.to_string();
@@ -273,7 +273,7 @@ impl Shell {
     /// that has it open, else here with all the others show of it.
     pub(super) fn go_to_workspace(&mut self, ws: String, cx: &mut Context<Self>) {
         let c = self.config();
-        let has = |l| !wraithgrid_core::layout::tab_ids(l).is_empty();
+        let has = |l| !beekumi_core::layout::tab_ids(l).is_empty();
         let mine = c.workspaces.iter().find(|w| w.id == ws);
         let mine = mine.is_some_and(|w| has(w.layout.as_ref()));
         let theirs: Vec<_> = (c.windows.iter())
@@ -408,7 +408,7 @@ impl Shell {
     pub(super) fn alone(&self, pane: &str) -> bool {
         let panes = |c: &Config| -> Vec<String> {
             (c.workspaces.iter())
-                .flat_map(|w| wraithgrid_core::layout::tab_ids(w.layout.as_ref()))
+                .flat_map(|w| beekumi_core::layout::tab_ids(w.layout.as_ref()))
                 .collect()
         };
         self.id != MAIN && panes(self.config()) == [pane]

@@ -5,9 +5,9 @@
 //! LanguageNames is only the letters of 日本語, 한국어 and 简体中文 for Settings → Language.
 //! Without them GPUI fell back to the system sans, with no real medium or bold.
 
+use beekumi_i18n::mark;
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use wraithgrid_i18n::mark;
 
 use gpui_kit::*;
 
@@ -64,7 +64,7 @@ fn chosen(list: &[&str], pick: &str, installed: &[String]) -> usize {
 
 /// Takes Appearance → Interface font and Code font from the config's prefs.
 pub fn sync(prefs: &serde_json::Map<String, serde_json::Value>, cx: &App) {
-    use wraithgrid_core::prefs::text;
+    use beekumi_core::prefs::text;
     let (u, m) = (text(prefs, "uiFont"), text(prefs, "codeFont"));
     let named = |pick: &str| !matches!(pick, "theme" | "System");
     // Listing the system's fonts takes a moment: only when one of them is asked for.
@@ -88,7 +88,7 @@ pub fn load(cx: &mut App) {
         Cow::Borrowed(include_bytes!("../assets/fonts/LanguageNames.ttf")),
     ];
     if let Err(e) = cx.text_system().add_fonts(fonts) {
-        eprintln!("wraithgrid: couldn't load the bundled fonts: {e}");
+        eprintln!("beekumi: couldn't load the bundled fonts: {e}");
     }
 }
 
@@ -121,8 +121,8 @@ pub fn width(
 
 #[cfg(test)]
 mod tests {
+    use beekumi_i18n::Lang;
     use core::prelude::v1::test;
-    use wraithgrid_i18n::Lang;
 
     #[test]
     fn a_font_that_is_not_installed_falls_back_to_the_bundled_one() {
@@ -133,8 +133,8 @@ mod tests {
         assert_eq!(super::chosen(&super::UI, "Noto Sans", &have), 0);
         // Everything Settings offers is known here.
         for (key, list) in [("uiFont", super::UI), ("codeFont", super::MONO)] {
-            let known = wraithgrid_core::prefs::PREFS;
-            let Some((_, wraithgrid_core::prefs::Pref::One(all))) =
+            let known = beekumi_core::prefs::PREFS;
+            let Some((_, beekumi_core::prefs::Pref::One(all))) =
                 known.iter().find(|(k, _)| *k == key)
             else {
                 panic!("{key} isn't a choice");
@@ -155,7 +155,7 @@ mod tests {
     fn the_bundled_font_has_the_letters_of_its_languages() {
         let locales = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../i18n/locales");
         for lang in Lang::ALL {
-            if wraithgrid_core::ui_fonts::for_lang(lang).is_some() {
+            if beekumi_core::ui_fonts::for_lang(lang).is_some() {
                 continue;
             }
             let mut text = lang.native_name().to_string();

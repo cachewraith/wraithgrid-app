@@ -1,23 +1,21 @@
 //! A machine's host (`remoteHost(m)` in `src/main/app.ts`): core's `PaneHost` over
-//! `ssh … wraithgrid host-stdio` (H5), or over the Rust host's bridge copied there (ADR 0004
+//! `ssh … beekumi host-stdio` (H5), or over the Rust host's bridge copied there (ADR 0004
 //! phase 5). Core's client has no `spawn`/`plan` request, no "lost" text for a remote link and
 //! no probe, so this wraps the ssh stream: the writer turns a marked `create` into the `spawn`
 //! or `plan` frame, the reader notes the welcome's version, and exits are reworded.
 
+use beekumi_i18n::{mark, t};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use wraithgrid_i18n::{mark, t};
 
+use beekumi_core::config::Machine;
+use beekumi_core::host::client::{HostEvent, MismatchAsk, PaneHost, PaneHostDeps, Reader, Writer};
+use beekumi_core::host::protocol::{parse_host_frame, HostFrame, SpawnRequest};
+use beekumi_core::spawn::SpawnSpec;
 use serde_json::{json, Value};
-use wraithgrid_core::config::Machine;
-use wraithgrid_core::host::client::{
-    HostEvent, MismatchAsk, PaneHost, PaneHostDeps, Reader, Writer,
-};
-use wraithgrid_core::host::protocol::{parse_host_frame, HostFrame, SpawnRequest};
-use wraithgrid_core::spawn::SpawnSpec;
 
 use crate::plan::remote_plan;
 use crate::remote_bin::{prepare_remote, PrepareDeps};
@@ -28,7 +26,7 @@ use crate::ssh::{ssh_args, SshRunner, StderrTail};
 pub const LOCAL_LOST: &str = mark!("The background host stopped.");
 
 /// Stands in for the file of a `create` that is really a `spawn`: no real path holds a NUL.
-const SPAWN_MARK: &str = "\0wraithgrid-remote-spawn";
+const SPAWN_MARK: &str = "\0beekumi-remote-spawn";
 
 /// What a pane of this machine says when the link drops; its process may still run there.
 pub fn lost_message(m: &Machine) -> String {
@@ -44,7 +42,7 @@ pub type BinaryFor = dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync;
 pub struct RemoteHostDeps {
     pub machine: Machine,
     pub app_version: String,
-    /// `ssh_program(env)`: ssh, or the WRAITHGRID_SSH stand-in.
+    /// `ssh_program(env)`: ssh, or the BEEKUMI_SSH stand-in.
     pub program: String,
     pub ssh: Arc<dyn SshRunner>,
     /// This build's static host for a target (`remoteHostBinary` in app.ts), or None.
@@ -142,7 +140,7 @@ impl RemoteHost {
                     )
                 } else {
                     t!(
-                        "Could not reach {place}{why}. It needs ssh with a key or agent, and Wraithgrid installed there with wraithgrid on PATH.",
+                        "Could not reach {place}{why}. It needs ssh with a key or agent, and Beekumi installed there with beekumi on PATH.",
                         place = place,
                         why = why
                     )
@@ -189,7 +187,7 @@ impl RemoteHost {
     }
 
     /// Starts a pane the machine resolves: a `plan` for the Rust bridge, else a `spawn` for
-    /// `wraithgrid host-stdio`. Ok is the pid.
+    /// `beekumi host-stdio`. Ok is the pid.
     pub fn spawn(&self, spec: &SpawnSpec) -> Result<i64, String> {
         // Sent as a marked `create`, so core tracks the pane like one it created.
         self.host.create(SpawnRequest {

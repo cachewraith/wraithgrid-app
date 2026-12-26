@@ -5,7 +5,7 @@
 //!
 //! What an issue says was written by other people. It is shown and quoted, never acted on.
 
-use wraithgrid_core::task_link::{TaskLink, TaskScope, TaskSource, TASK_KEY_MAX, TASK_TITLE_MAX};
+use beekumi_core::task_link::{TaskLink, TaskScope, TaskSource, TASK_KEY_MAX, TASK_TITLE_MAX};
 
 mod adf;
 mod connect;
@@ -190,7 +190,7 @@ pub fn branch(r: &Row) -> String {
     .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
     .collect();
     let words = r.title.split_whitespace().take(6).collect::<Vec<_>>();
-    let slug: String = wraithgrid_core::paths::slugify(&words.join(" "))
+    let slug: String = beekumi_core::paths::slugify(&words.join(" "))
         .replace('_', "-")
         .chars()
         .take(40)
@@ -323,7 +323,7 @@ mod tests {
         assert_eq!(b("ABC_D-1", "\u{1780}\u{1781}"), "ABC-D-1");
         for t in ["..", "a/../b.lock", "~^:?*[\\", &"long word ".repeat(30)] {
             let b = b("ENG-1", t);
-            assert!(wraithgrid_core::git_url::valid_branch_name(&b), "{b}");
+            assert!(beekumi_core::git_url::valid_branch_name(&b), "{b}");
         }
     }
 

@@ -7,14 +7,14 @@
 //! connection the messages since the last one heard are read from the conversation as well;
 //! `Book::take` drops those that came both ways.
 
+use beekumi_i18n::t;
 use std::net::{TcpStream, ToSocketAddrs as _};
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::t;
 
+use beekumi_secrets::Secret;
 use serde_json::{json, Value};
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
-use wraithgrid_secrets::Secret;
 
 use crate::book::{Arrived, Attached, Book, Heard};
 use crate::net::{local, time_for, Body, Fail, Http, NoAnswer, Request};
@@ -55,10 +55,10 @@ fn s<'a>(v: &'a Value, key: &str) -> &'a str {
 /// The page that makes a new app with everything set (the user still says yes there).
 pub fn new_app_url() -> String {
     let manifest = json!({
-        "display_information": { "name": "Wraithgrid" },
+        "display_information": { "name": "Beekumi" },
         "features": {
             "app_home": { "home_tab_enabled": false, "messages_tab_enabled": true, "messages_tab_read_only_enabled": false },
-            "bot_user": { "display_name": "Wraithgrid", "always_online": false },
+            "bot_user": { "display_name": "Beekumi", "always_online": false },
         },
         "oauth_config": { "scopes": { "bot": ["chat:write", "im:history", "im:write", "files:read", "files:write"] } },
         "settings": {

@@ -6,8 +6,8 @@
 
 use super::*;
 use crate::chat_places::{CardLine2, CardPart, RowIcon, RowState};
-use wraithgrid_git::PrState;
-use wraithgrid_i18n::t;
+use beekumi_git::PrState;
+use beekumi_i18n::t;
 
 /// How far a project's cards sit in from the list's left edge, past the tree line (CSS px).
 pub(super) const TREE_INDENT: f32 = 24.;
@@ -260,7 +260,7 @@ impl Shell {
     }
 
     /// The distinct pull requests known for a project's chats.
-    pub(super) fn project_prs(&self, w: &wraithgrid_core::config::Workspace) -> usize {
+    pub(super) fn project_prs(&self, w: &beekumi_core::config::Workspace) -> usize {
         let home = home_dir();
         w.panes
             .iter()

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Beekumi
+Exec=/opt/Beekumi/beekumi %U
+Terminal=false
+Type=Application
+Icon=beekumi
+StartupWMClass=beekumi
+Comment=All your coding agents, side by side.
+Categories=Development;
+MimeType=x-scheme-handler/beekumi;x-scheme-handler/wraithgrid;

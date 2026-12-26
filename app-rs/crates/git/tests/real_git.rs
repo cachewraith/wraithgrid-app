@@ -6,8 +6,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use beekumi_git::*;
 use tempfile::{NamedTempFile, TempDir};
-use wraithgrid_git::*;
 
 /// A real git with a fixed identity and an empty global config. Not /dev/null for the config:
 /// on Windows that is `\\.\nul`, which git refuses to open. Timeouts are long: these spawn
@@ -1295,7 +1295,7 @@ fn cleanup_removes_only_idle_clean_worktrees_with_nothing_only_there() {
     );
     assert_eq!(
         cleanup_keep_reason(run, &theirs, wt, 0, now).as_deref(),
-        Some("not made by Wraithgrid")
+        Some("not made by Beekumi")
     );
     assert!(cleanup_worktree(run, &theirs, wt, 0, now).is_err());
     assert!(theirs.join(".git").exists());

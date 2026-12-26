@@ -3,9 +3,9 @@
 use std::fs;
 use std::path::PathBuf;
 
+use beekumi_git::draft::{commit_input, pr_input};
+use beekumi_git::{commit_files, GitCli, GitRunner};
 use tempfile::TempDir;
-use wraithgrid_git::draft::{commit_input, pr_input};
-use wraithgrid_git::{commit_files, GitCli, GitRunner};
 
 struct Repo {
     git: GitCli,

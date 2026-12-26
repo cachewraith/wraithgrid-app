@@ -10,11 +10,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use beekumi_bots::*;
+use beekumi_secrets::{Secret, Store};
 use common::{serve, until, window, Req, Window};
 use serde_json::{json, Value};
 use tungstenite::Message;
-use wraithgrid_bots::*;
-use wraithgrid_secrets::{Secret, Store};
 
 const BOT: &str = "xoxb-SECRET-BOT";
 const APP: &str = "xapp-SECRET-APP";
@@ -144,7 +144,7 @@ fn answer(r: &Req, st: &Mutex<Server>, (base, ws): &(String, String)) -> Option<
     };
     let mut s = st.lock().unwrap();
     match method {
-        "auth.test" => ok(json!({ "user_id": "U0BOT000", "user": "wraithgrid", "team": "Acme" })),
+        "auth.test" => ok(json!({ "user_id": "U0BOT000", "user": "beekumi", "team": "Acme" })),
         "apps.connections.open" => ok(json!({ "url": ws })),
         "conversations.open" => ok(json!({ "channel": { "id": "D1" } })),
         "conversations.history" => {

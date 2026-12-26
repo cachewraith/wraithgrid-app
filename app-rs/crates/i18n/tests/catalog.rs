@@ -5,8 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use beekumi_i18n::{scan, Lang};
 use serde_json::{Map, Value};
-use wraithgrid_i18n::{scan, Lang};
 
 type Texts = Map<String, Value>;
 

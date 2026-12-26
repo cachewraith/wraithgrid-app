@@ -1,8 +1,8 @@
 //! A chat as a team's board sees it (#282, `shell/coordinator.rs`).
 
-use wraithgrid_chat::said::said;
-use wraithgrid_chat::ChatStatus;
-use wraithgrid_team::Now;
+use beekumi_chat::said::said;
+use beekumi_chat::ChatStatus;
+use beekumi_team::Now;
 
 use super::ChatView;
 

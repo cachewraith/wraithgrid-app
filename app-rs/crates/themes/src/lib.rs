@@ -1,6 +1,6 @@
-//! Wraithgrid's themes for the GPUI app (#166, ADR 0005), ported from the Electron app:
+//! Beekumi's themes for the GPUI app (#166, ADR 0005), ported from the Electron app:
 //! the built-in themes and the theme file format (src/shared/themes.ts), the user's theme
-//! files in ~/.wraithgrid/themes (src/main/themes.ts), community themes from GitHub
+//! files in ~/.beekumi/themes (src/main/themes.ts), community themes from GitHub
 //! (src/main/community-themes.ts), the theme editor's contrast checks (src/shared/contrast.ts)
 //! and the terminal palettes (src/renderer/lib/term-theme.ts).
 //!

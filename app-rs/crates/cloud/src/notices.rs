@@ -112,7 +112,7 @@ mod tests {
     #[test]
     fn new_fields_are_checked_and_bad_items_dropped() {
         let answer = json!({ "announcements": [
-            { "id": "ann_2", "title": "Update", "body": "Line one\nline two\u{7}", "url": "https://wraithgrid.dev/x", "level": "important", "extra": 1 },
+            { "id": "ann_2", "title": "Update", "body": "Line one\nline two\u{7}", "url": "https://beekumi.dev/x", "level": "important", "extra": 1 },
             { "id": "ann_3", "title": "Link", "body": "", "url": "javascript:alert(1)", "level": "urgent" },
             { "id": "ann_4", "title": "Plain", "body": "b", "url": "http://insecure.dev" },
             { "id": "ann_5", "title": "Spaces", "body": "b", "url": "https://a.dev/ x" },
@@ -123,7 +123,7 @@ mod tests {
         let got = parse_announcements(&answer);
         assert_eq!(got.len(), 4);
         assert_eq!(got[0]["level"], "important");
-        assert_eq!(got[0]["url"], "https://wraithgrid.dev/x");
+        assert_eq!(got[0]["url"], "https://beekumi.dev/x");
         assert_eq!(got[0]["body"], "Line one\nline two");
         assert!(got[0].get("extra").is_none());
         assert_eq!(got[1]["level"], "info");

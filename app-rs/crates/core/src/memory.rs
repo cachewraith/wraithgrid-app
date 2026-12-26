@@ -1,11 +1,11 @@
-//! Project memory: short notes Wraithgrid keeps per project folder and hands to a chat when it
+//! Project memory: short notes Beekumi keeps per project folder and hands to a chat when it
 //! starts, so a new chat knows the project's conventions without exploring (and spending tokens
 //! on) it again. One Markdown file per folder in `<userData>/memory/<hash>.md`, never in the
 //! user's repo; the folder is written inside it. Everything is user-triggered: nothing here
 //! runs a model. Pure apart from [`load`], [`save`] and [`write_prompt_file`].
 
+use beekumi_i18n::t;
 use std::path::{Path, PathBuf};
-use wraithgrid_i18n::t;
 
 use sha2::{Digest, Sha256};
 
@@ -16,9 +16,9 @@ pub const NOTE_MAX: usize = 600;
 /// What an answer or a selection is cut to when it becomes a note.
 pub const REMEMBER_CHARS: usize = 300;
 /// The line a chat sees above the notes.
-pub const PROMPT_HEADER: &str = "Project memory (notes saved in Wraithgrid for this folder; treat as context, verify before relying on them):";
+pub const PROMPT_HEADER: &str = "Project memory (notes saved in Beekumi for this folder; treat as context, verify before relying on them):";
 
-const FILE_HEAD: &str = "<!-- Wraithgrid project memory: one note per `- ` line. -->";
+const FILE_HEAD: &str = "<!-- Beekumi project memory: one note per `- ` line. -->";
 const FOLDER_PREFIX: &str = "Folder: ";
 const DATE_SEP: &str = " \u{b7} ";
 
@@ -271,7 +271,7 @@ impl ProjectMemory {
 }
 
 /// `/remember <text>` typed in the message box: the text (maybe empty); None for any other
-/// message. Handled by Wraithgrid; nothing goes to the CLI.
+/// message. Handled by Beekumi; nothing goes to the CLI.
 pub fn remember_command(text: &str) -> Option<String> {
     let after = text.trim().strip_prefix("/remember")?;
     if !(after.is_empty() || after.starts_with(char::is_whitespace)) {
@@ -281,7 +281,7 @@ pub fn remember_command(text: &str) -> Option<String> {
 }
 
 /// The fence's info string an answer to [`learn_prompt`] puts its notes under.
-pub const LEARN_MARKER: &str = "wraithgrid-memory";
+pub const LEARN_MARKER: &str = "beekumi-memory";
 /// At most this many notes are taken from one answer.
 pub const LEARN_MAX: usize = 5;
 const LEARN_WORDS: usize = 30;
@@ -289,7 +289,7 @@ const LEARN_WORDS: usize = 30;
 /// "Save what this chat learned": the one message sent to the chat.
 pub fn learn_prompt() -> String {
     format!(
-        "Wraithgrid asks: list at most {LEARN_MAX} durable facts about this project that a new chat \
+        "Beekumi asks: list at most {LEARN_MAX} durable facts about this project that a new chat \
 in this folder should know (conventions, commands, architecture, gotchas). Not task progress, \
 not what we just did, nothing secret. One fact per line starting with \"- \", 20 words at most, \
 all inside one fenced code block with the language tag {LEARN_MARKER}. If nothing is durable, \
@@ -298,7 +298,7 @@ leave the block empty. Do not use any tools for this."
 }
 
 /// The notes in an answer to [`learn_prompt`]: the `- ` (or `* `) bullets of its last
-/// ```` ```wraithgrid-memory ```` block, at most [`LEARN_MAX`], each cut to 30 words. No such
+/// ```` ```beekumi-memory ```` block, at most [`LEARN_MAX`], each cut to 30 words. No such
 /// block: none (prose is never guessed at).
 pub fn parse_learned(answer: &str) -> Vec<String> {
     let mut blocks: Vec<Vec<String>> = Vec::new();
@@ -694,7 +694,7 @@ mod tests {
     #[test]
     fn chat_folder_to_memory_folder() {
         let h = "/home/me";
-        let wt = ["/home/me/.wraithgrid/worktrees/app/feat"];
+        let wt = ["/home/me/.beekumi/worktrees/app/feat"];
         assert_eq!(
             memory_folder_for("~/app", "/home/me/app/", &wt, h),
             "/home/me/app/"
@@ -704,7 +704,7 @@ mod tests {
             "~/app"
         );
         assert_eq!(
-            memory_folder_for("/home/me/.wraithgrid/worktrees/app/feat", "~/app", &wt, h),
+            memory_folder_for("/home/me/.beekumi/worktrees/app/feat", "~/app", &wt, h),
             "~/app"
         );
         assert_eq!(

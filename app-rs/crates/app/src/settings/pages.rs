@@ -6,7 +6,7 @@
 // i18n: tables
 
 use super::icons::PageIcon;
-use wraithgrid_i18n::{lang, mark, tr, Lang};
+use beekumi_i18n::{lang, mark, tr, Lang};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum PageId {
@@ -253,7 +253,7 @@ pub(crate) struct Page {
     pub label: &'static str,
     pub desc: &'static str,
     pub icon: PageIcon,
-    /// Only with a Wraithgrid account signed in.
+    /// Only with a Beekumi account signed in.
     pub cloud: bool,
     /// A screen of its own (Accounts, MCP servers, Mods), drawn in the panel beside the nav.
     pub view: bool,
@@ -289,9 +289,9 @@ const fn sec(title: Option<&'static str>, items: &'static [Item]) -> Section {
 pub(crate) const PAGES: &[Page] = &[
     Page {
         id: PageId::Profile, group: "", label: "Profile", icon: PageIcon::User, cloud: true, view: false,
-        desc: mark!("Your Wraithgrid sign-in on this computer."),
+        desc: mark!("Your Beekumi sign-in on this computer."),
         sections: &[sec(None, &[
-            hand("Profile", Hand::Profile, mark!("photo name password plan sign out email devices computers")),
+            hand("Profile", Hand::Profile, mark!("photo name password sign out email devices computers")),
         ])],
     },
     Page {
@@ -302,7 +302,7 @@ pub(crate) const PAGES: &[Page] = &[
                 hand(super::language::TITLE, Hand::Language, "language locale translation english khmer portuguese indonesian vietnamese spanish french german japanese korean chinese ខ្មែរ português bahasa tiếng việt español français deutsch 日本語 한국어 中文"),
             ]),
             sec(Some("Starting"), &[
-                sw("openAtLogin", "Open at login", Some("Starts Wraithgrid when you sign in.")),
+                sw("openAtLogin", "Open at login", Some("Starts Beekumi when you sign in.")),
                 sw("startInTray", "Start in the tray", Some("The tray icon opens the window. Where there is no tray, the window opens.")),
             ]),
             sec(Some("While agents run"), &[
@@ -368,7 +368,7 @@ pub(crate) const PAGES: &[Page] = &[
     },
     Page {
         id: PageId::Notifications, group: "App", label: "Notifications", icon: PageIcon::Bell, cloud: false, view: false,
-        desc: mark!("When Wraithgrid may interrupt you."),
+        desc: mark!("When Beekumi may interrupt you."),
         sections: &[
             sec(None, &[hand(mark!("Show notifications"), Hand::Notify, "")]),
             sec(Some(mark!("Notify me when")), &[
@@ -394,7 +394,7 @@ pub(crate) const PAGES: &[Page] = &[
     },
     Page {
         id: PageId::Plugins, group: "App", label: mark!("Plugins"), icon: PageIcon::Plug, cloud: false, view: true,
-        desc: mark!("Plugins add commands and panels to Wraithgrid."),
+        desc: mark!("Plugins add commands and panels to Beekumi."),
         sections: &[],
     },
     Page {
@@ -407,6 +407,7 @@ pub(crate) const PAGES: &[Page] = &[
         desc: mark!("What new chats start with and how they read."),
         sections: &[
             sec(Some(mark!("New chats")), &[
+                pick("newChatView", mark!("New chats open as"), &[mark!("Chat"), mark!("The agent's own CLI")], Some(mark!("The CLI runs in a terminal tab. New chat lets you choose each time."))),
                 hand(mark!("Model"), Hand::Model, ""),
                 hand(mark!("Effort"), Hand::Effort, "thinking"),
                 hand(mark!("Mode"), Hand::Mode, mark!("permission approval plan")),
@@ -416,7 +417,7 @@ pub(crate) const PAGES: &[Page] = &[
                 pick("sendWith", mark!("Send with"), SEND_WITH, Some(mark!("The other one starts a new line."))),
                 pick("whileWorking", mark!("Message sent while it works"), &[mark!("Joins the turn"), mark!("Waits for the turn to end")], Some(mark!("claude and codex can take it into the turn. Others always wait."))),
                 pick("voiceLanguage", mark!("Voice typing language"), &[mark!("Detect"), mark!("English"), mark!("Khmer"), mark!("French"), mark!("German"), mark!("Spanish"), mark!("Japanese"), mark!("Chinese")], Some(mark!("A chosen one is faster and steadier than detecting it."))),
-                sw("slashSkills", mark!("Skills in the / menu"), Some(mark!("Off: Wraithgrid and built-in commands only. Typing $ still lists codex skills."))),
+                sw("slashSkills", mark!("Skills in the / menu"), Some(mark!("Off: Beekumi and built-in commands only. Typing $ still lists codex skills."))),
             ]),
             sec(Some(mark!("Conversation")), &[
                 pick("chatTextSize", mark!("Text size"), &[mark!("From theme"), "13 px", "14 px", "15 px", "16 px", "17 px"], None),
@@ -452,7 +453,7 @@ pub(crate) const PAGES: &[Page] = &[
                 hand(mark!("Switch account"), Hand::AutoSwitch, "auto"),
                 hand(mark!("Counts as reached at"), Hand::SwitchAt, mark!("percent threshold")),
                 pick("switchOrder", mark!("Switch order"), &[mark!("Order in Accounts"), mark!("Most room left")], None),
-                pick("atLimitNoAccount", mark!("When no account has room"), &[mark!("Stop"), mark!("Carry on at the reset"), mark!("Snooze until the reset")], Some(mark!("Carry on sends \"Continue.\" to a turn the limit cut off, once the limit resets while Wraithgrid is open."))),
+                pick("atLimitNoAccount", mark!("When no account has room"), &[mark!("Stop"), mark!("Carry on at the reset"), mark!("Snooze until the reset")], Some(mark!("Carry on sends \"Continue.\" to a turn the limit cut off, once the limit resets while Beekumi is open."))),
                 pick("warnAt", mark!("Warn me at"), &[mark!("Off"), "70%", "80%", "90%"], Some(mark!("One notification."))).notify(),
             ]),
         ],
@@ -523,7 +524,7 @@ pub(crate) const PAGES: &[Page] = &[
                 pick("newChatWhere", mark!("New chats start"), &[mark!("In the project folder"), mark!("On a new branch")], Some(mark!("What \"Work on a new branch\" in New chat starts as."))),
                 sw("worktreeFromRemote", mark!("Branch from the remote"), Some(mark!("New branches start from origin's default branch, fetched first. Offline, from this folder's commit."))),
                 pick("worktreeSubmodules", mark!("Submodules"), &[mark!("Leave out"), mark!("Check out, nested ones too"), mark!("Check out, top level only")], Some(mark!("In new worktrees."))),
-                pick("worktreeCleanupDays", mark!("Remove idle worktrees"), &[mark!("Never"), mark!("After 7 days"), mark!("After 30 days"), mark!("After 90 days")], Some(mark!("Only ones Wraithgrid made, with every chat closed or settled, nothing uncommitted and no commit that is only there. The branch stays."))),
+                pick("worktreeCleanupDays", mark!("Remove idle worktrees"), &[mark!("Never"), mark!("After 7 days"), mark!("After 30 days"), mark!("After 90 days")], Some(mark!("Only ones Beekumi made, with every chat closed or settled, nothing uncommitted and no commit that is only there. The branch stays."))),
             ]),
             sec(Some(mark!("Changes panel")), &[
                 pick("diffLayout", mark!("Diff layout"), &[mark!("Unified"), mark!("Split")], None),
@@ -564,10 +565,10 @@ pub(crate) const PAGES: &[Page] = &[
     },
     Page {
         id: PageId::Machines, group: "Connections", label: "Machines and CLI", icon: PageIcon::Monitor, cloud: false, view: false,
-        desc: mark!("Other computers over SSH, and the wraithgrid command."),
+        desc: mark!("Other computers over SSH, and the beekumi command."),
         sections: &[sec(None, &[
             hand(mark!("Machines"), Hand::Machines, mark!("ssh remote")),
-            hand(mark!("Command line"), Hand::Cli, mark!("wraithgrid command")),
+            hand(mark!("Command line"), Hand::Cli, mark!("beekumi command")),
         ])],
     },
     Page {
@@ -584,8 +585,8 @@ pub(crate) const PAGES: &[Page] = &[
                 pick("usageKeepDays", mark!("Keep usage for"), &[mark!("Always"), mark!("30 days"), mark!("90 days"), mark!("One year")], None),
                 pick("checkpointKeepDays", mark!("Keep rewind checkpoints for"), &[mark!("Always"), mark!("7 days"), mark!("30 days")], Some(mark!("The newest 50 of each chat at most. Older messages can no longer rewind files."))),
             ]),
-            sec(Some(mark!("Sent to Wraithgrid")), &[
-                sw("shareUsageStats", mark!("Share usage statistics"), Some(mark!("Sends hours used and feature counts to Wraithgrid. Never prompts, code, file paths or terminal output."))),
+            sec(Some(mark!("Sent to Beekumi")), &[
+                sw("shareUsageStats", mark!("Share usage statistics"), Some(mark!("Sends hours used and feature counts to Beekumi. Never prompts, code, file paths or terminal output."))),
             ]),
         ],
     },
@@ -596,7 +597,7 @@ pub(crate) const PAGES: &[Page] = &[
             hand(mark!("Updates"), Hand::Updates, mark!("version release")),
             pick("channel", mark!("Update channel"), &[mark!("Stable"), "Beta"], Some(mark!("Beta also offers versions still being tried out."))),
             sw("backgroundDownload", mark!("Download updates in the background"), Some(mark!("Installed when you restart."))),
-            pick("updateAlerts", mark!("Update alerts"), &[mark!("Bar and notification"), mark!("Bar only"), mark!("Off")], Some(mark!("When a new version or a note from Wraithgrid arrives while the app is open. Off leaves the status bar item only."))),
+            pick("updateAlerts", mark!("Update alerts"), &[mark!("Bar and notification"), mark!("Bar only"), mark!("Off")], Some(mark!("When a new version or a note from Beekumi arrives while the app is open. Off leaves the status bar item only."))),
             hand(mark!("Send feedback"), Hand::Feedback, mark!("bug idea report attach")),
             hand(mark!("System details"), Hand::SystemDetails, mark!("report problem copy")),
             hand(mark!("What's new"), Hand::WhatsNew, mark!("release notes changelog")),
@@ -660,8 +661,8 @@ pub(crate) fn step_page(pages: &[&'static Page], at: PageId, key: &str) -> Optio
 mod tests {
     use super::*;
     // `super::*` brings gpui's `test` attribute (through `gpui_kit::*`); these are plain tests.
+    use beekumi_core::prefs::{Pref, PREFS};
     use core::prelude::v1::test;
-    use wraithgrid_core::prefs::{Pref, PREFS};
 
     #[test]
     fn every_pref_row_names_a_real_option_of_its_kind() {
@@ -711,13 +712,13 @@ mod tests {
         }
         // Both systems' wordings, whichever this one is.
         texts.extend(["Quit with ⌘Q", "Quit with Ctrl+Q"]);
-        texts.retain(|t| !t.is_empty() && !wraithgrid_i18n::has(t));
+        texts.retain(|t| !t.is_empty() && !beekumi_i18n::has(t));
         assert!(texts.is_empty(), "in no en.json: {texts:?}");
     }
 
     #[test]
     fn search_finds_a_row_in_the_language_shown_and_in_english() {
-        use wraithgrid_i18n::with;
+        use beekumi_i18n::with;
         let all = pages(false);
         let found = |q: &str| {
             search(q, &all)

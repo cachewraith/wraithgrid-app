@@ -3,8 +3,8 @@
 //! beside what the agent has, and [`Settings::next`] gives the one request that brings them
 //! closer.
 
+use beekumi_i18n::t;
 use std::collections::{HashMap, HashSet};
-use wraithgrid_i18n::t;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

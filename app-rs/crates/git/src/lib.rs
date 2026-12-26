@@ -1,4 +1,4 @@
-//! Git for Wraithgrid's panes (port of `src/main/git.ts` and the renderer's `diff.ts` and
+//! Git for Beekumi's panes (port of `src/main/git.ts` and the renderer's `diff.ts` and
 //! `commit-graph.ts`): status, diff, commit, push/pull, branches, worktrees and history, a
 //! clone for a new project, pull requests through `gh` (pr.rs), the Changes panel's branch diff
 //! and its pull request / issues reading through `gh` (review.rs), a failed check's message for an agent (checks.rs), its review threads (threads.rs) and merge

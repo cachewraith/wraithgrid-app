@@ -5,17 +5,17 @@
 //! dialog's body, embedded); the name then comes from the email the CLI reports.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::collections::HashSet;
-use wraithgrid_i18n::t;
 
+use beekumi_core::add_account::{free_name, login_twin, name_from_email, same_name};
+use beekumi_core::agent_cli::{AgentCli, SignIn};
+use beekumi_core::config::Config;
+use beekumi_core::login::{login_service, AuthStatus};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_core::add_account::{free_name, login_twin, name_from_email, same_name};
-use wraithgrid_core::agent_cli::{AgentCli, SignIn};
-use wraithgrid_core::config::Config;
-use wraithgrid_core::login::{login_service, AuthStatus};
 
 mod missing;
 use missing::Then;
@@ -92,12 +92,12 @@ impl AddDialog {
     }
 }
 
-/// The CLIs whose sign-in runs in Wraithgrid's own dialog (`DIALOG_LOGIN_CLIS`).
+/// The CLIs whose sign-in runs in Beekumi's own dialog (`DIALOG_LOGIN_CLIS`).
 fn can_dialog(cli: AgentCli) -> bool {
-    wraithgrid_core::login::login_flow(cli).is_some()
+    beekumi_core::login::login_flow(cli).is_some()
 }
 
-/// The folder each CLI uses when started without Wraithgrid (`HOME_DIRS`).
+/// The folder each CLI uses when started without Beekumi (`HOME_DIRS`).
 fn home_dir_of(cli: AgentCli) -> Option<&'static str> {
     match cli {
         AgentCli::Claude => Some(".claude"),
@@ -128,8 +128,8 @@ fn sign_in_hint(cli: AgentCli) -> Option<&'static str> {
 
 /// Whether `dir` is already an account's config dir.
 fn is_account_dir(config: &Config, dir: &str) -> bool {
-    let home = wraithgrid_core::paths::home_dir();
-    let r = |d: &str| wraithgrid_core::paths::resolve_user_path(d, &home);
+    let home = beekumi_core::paths::home_dir();
+    let r = |d: &str| beekumi_core::paths::resolve_user_path(d, &home);
     config.accounts.iter().any(|a| r(&a.config_dir) == r(dir))
 }
 
@@ -153,7 +153,7 @@ impl AddDialog {
 
 impl AccountsView {
     pub(super) fn open_add(&mut self, import: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let home = wraithgrid_core::paths::home_dir();
+        let home = beekumi_core::paths::home_dir();
         let home_dirs = [".claude", ".codex", ".qwen"]
             .into_iter()
             .filter(|d| home.join(d).is_dir())
@@ -279,7 +279,7 @@ impl AccountsView {
         }
         d.waiting = Some(Waiting::SignIn);
         let name = free_name(cli.spec().provider_label, &config.accounts, None);
-        let color = wraithgrid_core::accounts::next_free_color(&config.accounts);
+        let color = beekumi_core::accounts::next_free_color(&config.accounts);
         cx.emit(AccountsEvent::Add { name, cli, color });
         cx.notify();
     }
@@ -298,10 +298,10 @@ impl AccountsView {
             let Some(dir) = paths.into_iter().next() else {
                 return;
             };
-            let home = wraithgrid_core::paths::home_dir()
+            let home = beekumi_core::paths::home_dir()
                 .to_string_lossy()
                 .into_owned();
-            let dir = wraithgrid_core::paths::contract_home(&dir.to_string_lossy(), &home);
+            let dir = beekumi_core::paths::contract_home(&dir.to_string_lossy(), &home);
             let _ = this.update(cx, |this, cx| {
                 if let Some(d) = &mut this.add {
                     d.reuse_dir = Some(dir);
@@ -352,7 +352,7 @@ impl AccountsView {
             None => {
                 d.waiting = Some(Waiting::Done { folder, open });
                 let cli = d.cli;
-                let color = wraithgrid_core::accounts::next_free_color(&config.accounts);
+                let color = beekumi_core::accounts::next_free_color(&config.accounts);
                 cx.emit(AccountsEvent::Add { name, cli, color });
             }
         }
@@ -582,7 +582,7 @@ impl AccountsView {
     /// a down chevron, and the list under it once clicked.
     fn folder_select(
         &self,
-        folders: &[wraithgrid_core::config::AccountFolder],
+        folders: &[beekumi_core::config::AccountFolder],
         current: Option<String>,
         open: bool,
         window: &Window,

@@ -5,11 +5,11 @@
 //! download into a mod folder instead. Nothing here is trusted: every repository,
 //! marketplace and mod name is checked before it can reach a `claude plugin` command.
 
+use beekumi_i18n::t;
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use wraithgrid_i18n::t;
 
 use regex::Regex;
 use serde::Serialize;
@@ -290,7 +290,7 @@ impl CommunityCatalog {
     fn fetch_text(&self, url: &str, max_bytes: usize) -> Result<Option<String>, String> {
         let res = self.fetch.fetch(&FetchRequest {
             url,
-            headers: &[("User-Agent", "Wraithgrid")],
+            headers: &[("User-Agent", "Beekumi")],
             timeout: TIMEOUT,
         })?;
         if !(200..300).contains(&res.status) {
@@ -331,7 +331,7 @@ impl CommunityCatalog {
         };
         let entries = parse_community_page(&page);
         if entries.is_empty() {
-            return Err(t!("claudemod.com listed no mods Wraithgrid can read.").into());
+            return Err(t!("claudemod.com listed no mods Beekumi can read.").into());
         }
         let mut found = Vec::new();
         for batch in entries.chunks(PARALLEL) {
@@ -549,7 +549,7 @@ mod tests {
         let page = page();
         let catalog = CommunityCatalog::with_clock(
             move |req: &FetchRequest<'_>| {
-                assert_eq!(req.headers, [("User-Agent", "Wraithgrid")]);
+                assert_eq!(req.headers, [("User-Agent", "Beekumi")]);
                 let url = req.url;
                 log.lock().unwrap().push(url.to_string());
                 if url == COMMUNITY_URL {
@@ -620,7 +620,7 @@ mod tests {
         let empty = CommunityCatalog::new(|_: &FetchRequest<'_>| ok("<html></html>"));
         assert_eq!(
             empty.read().unwrap_err(),
-            "claudemod.com listed no mods Wraithgrid can read."
+            "claudemod.com listed no mods Beekumi can read."
         );
         let big = "x".repeat(MAX_PAGE_BYTES + 1);
         let huge = CommunityCatalog::new(move |_: &FetchRequest<'_>| ok(big.clone()));

@@ -2,20 +2,20 @@
 //! made, the provider list says which are missing, and this step says how to get one. The
 //! install command is only shown and copied, never run.
 
+use beekumi_i18n::t;
 use std::collections::HashMap;
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
+use beekumi_core::agent_cli::AgentCli;
+use beekumi_core::cli_install::{
+    check_program, cli_problem, cli_state, install_command, set_path_of, CliState,
+};
+use beekumi_core::config::Config;
+use beekumi_core::pane_env::Os;
+use beekumi_core::paths::home_dir;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_core::agent_cli::AgentCli;
-use wraithgrid_core::cli_install::{
-    check_program, cli_problem, cli_state, install_command, set_path_of, CliState,
-};
-use wraithgrid_core::config::Config;
-use wraithgrid_core::pane_env::Os;
-use wraithgrid_core::paths::home_dir;
 
 use super::{AccountsEvent, AccountsView, Step};
 use crate::a11y::A11y as _;

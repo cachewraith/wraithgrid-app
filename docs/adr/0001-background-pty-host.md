@@ -1,7 +1,7 @@
 # ADR 0001: Agents keep running after Wraithgrid closes (background pty host)
 
 > Since #211 the TypeScript/Electron/Tauri files this names (`src/...`, `tests/...`, `desktop-rs/...`) are at tag
-> [`react-reference-2.16`](https://github.com/cachewraith/wraithgrid-app/tree/react-reference-2.16).
+> [`react-reference-2.16`](https://github.com/cachewraith/beekumi-desktop/tree/react-reference-2.16).
 
 - Status: **Accepted with amendments** (reviewed 2026-10-19; see "Review" at the end, which
   overrides the sections above where they differ). The host itself is now the Rust binary of

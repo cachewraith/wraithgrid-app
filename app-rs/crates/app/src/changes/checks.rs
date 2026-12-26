@@ -1,11 +1,11 @@
 //! Fix failing checks (#273): the pull request tab's button on the failed checks. It reads each
-//! one's job, step and log end through `gh` (`wraithgrid_git::fix_checks`), off the UI thread,
+//! one's job, step and log end through `gh` (`beekumi_git::fix_checks`), off the UI thread,
 //! and puts the message in the box of the chat on this folder; the user sends it.
 
+use beekumi_i18n::t;
 use gpui_kit::*;
-use wraithgrid_i18n::t;
 
-use wraithgrid_git::{fix_checks, CheckState, GitCli, PrCheck, PrView, LOG_BUFFER};
+use beekumi_git::{fix_checks, CheckState, GitCli, PrCheck, PrView, LOG_BUFFER};
 
 use super::review::{gh, gh_note};
 use super::ui::{self, z, Btn, Pal};

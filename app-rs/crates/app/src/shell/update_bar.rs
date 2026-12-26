@@ -1,16 +1,16 @@
 //! The update bar (2.16, `LiveBars.tsx` UpdateRow, `.live-bar` in ui.css): one plain row at the
-//! top of the main area, "Wraithgrid X is ready", with Update now (or Download where the build
+//! top of the main area, "Beekumi X is ready", with Update now (or Download where the build
 //! can't update itself), What's new and Later. While it downloads or installs it says so in
 //! the same row; otherwise the release's headline. Later hides it for that version for a day
 //! (or until the next launch); Settings → Updates → Update alerts `off` hides it. Text only;
 //! color marks nothing here. The other rows and the live checks are in `live_bars.rs`.
 
+use beekumi_i18n::t;
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
+use beekumi_core::live::Trigger;
+use beekumi_core::update;
 use gpui_kit::*;
-use wraithgrid_core::live::Trigger;
-use wraithgrid_core::update;
 
 use super::live_bars::{live_row, Live, Row};
 use super::{sidebar::pal, ui_btn, BtnKind, Shell, UpdateState};
@@ -19,7 +19,7 @@ use crate::a11y::A11y as _;
 /// Later hides the bar this long (or until the next launch).
 const LATER_MS: i64 = 24 * 60 * 60 * 1000;
 /// The live checks' timer (`live::EVERY_MS`; `live::due` doubles the wait on battery).
-const CHECK_EVERY: Duration = Duration::from_millis(wraithgrid_core::live::EVERY_MS as u64);
+const CHECK_EVERY: Duration = Duration::from_millis(beekumi_core::live::EVERY_MS as u64);
 /// Where Download goes when no release has been found yet (`LATEST_RELEASE_URL`).
 const LATEST_RELEASE_URL: &str = "https://github.com/cachewraith/wraithgrid/releases/latest";
 
@@ -91,24 +91,23 @@ impl Shell {
             *self.update.read(),
             UpdateState::Idle | UpdateState::Current(_) | UpdateState::Error(_)
         );
-        let off =
-            wraithgrid_core::prefs::text(&self.config().settings.prefs, "updateAlerts") == "off";
+        let off = beekumi_core::prefs::text(&self.config().settings.prefs, "updateAlerts") == "off";
         if quiet && !off && self.config().settings.check_updates_on_launch {
             self.check_updates(true, cx);
         }
     }
 
-    /// `WRAITHGRID_FAKE_UPDATE=<version>` (debug builds): a newer release is known, for a look.
-    /// `WRAITHGRID_FAKE_UPDATE_STATE=checking|downloading|verifying|installing` holds the
+    /// `BEEKUMI_FAKE_UPDATE=<version>` (debug builds): a newer release is known, for a look.
+    /// `BEEKUMI_FAKE_UPDATE_STATE=checking|downloading|verifying|installing` holds the
     /// updater there instead (About's sweep and "X MB / Y MB"), without any download.
     pub(super) fn fake_update(&mut self) {
         if !cfg!(debug_assertions) {
             return;
         }
-        let Ok(version) = std::env::var("WRAITHGRID_FAKE_UPDATE") else {
+        let Ok(version) = std::env::var("BEEKUMI_FAKE_UPDATE") else {
             return;
         };
-        let forced = std::env::var("WRAITHGRID_FAKE_UPDATE_STATE").ok();
+        let forced = std::env::var("BEEKUMI_FAKE_UPDATE_STATE").ok();
         if forced.is_some() && !matches!(*self.update.read(), UpdateState::Idle) {
             return;
         }
@@ -172,7 +171,7 @@ impl Shell {
             ),
             UpdateState::Installing(v) => (
                 Some(t!(
-                    "Installing {v}. Wraithgrid restarts when it is done.",
+                    "Installing {v}. Beekumi restarts when it is done.",
                     v = v
                 )),
                 vec![],
@@ -244,22 +243,18 @@ impl Shell {
         }
     }
 
-    /// `UpdateRow`: "Wraithgrid X is ready", the action, What's new and Later; the detail is
+    /// `UpdateRow`: "Beekumi X is ready", the action, What's new and Later; the detail is
     /// the action's line, else the release's headline. None when there is nothing to say.
     pub(super) fn update_row(
         &mut self,
         narrow: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if wraithgrid_core::prefs::text(&self.config().settings.prefs, "updateAlerts") == "off" {
+        if beekumi_core::prefs::text(&self.config().settings.prefs, "updateAlerts") == "off" {
             return None;
         }
         let version = bar_version(&self.update.read())?;
-        if later_holds(
-            &self.alerts.read().later,
-            &version,
-            wraithgrid_usage::now_ms(),
-        ) {
+        if later_holds(&self.alerts.read().later, &version, beekumi_usage::now_ms()) {
             return None;
         }
         let p = pal(cx);
@@ -268,7 +263,7 @@ impl Shell {
             UpdateState::Available(r)
             | UpdateState::Ready { release: r, .. }
             | UpdateState::Failed { release: r, .. } => {
-                wraithgrid_core::release_notes::headline(&r.notes)
+                beekumi_core::release_notes::headline(&r.notes)
             }
             _ => None,
         };
@@ -288,7 +283,7 @@ impl Shell {
                 .child(t!("Later"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.alerts.write().later =
-                        Some((later.clone(), wraithgrid_usage::now_ms() + LATER_MS));
+                        Some((later.clone(), beekumi_usage::now_ms() + LATER_MS));
                     cx.notify();
                 }))
                 .into_any_element(),
@@ -299,7 +294,7 @@ impl Shell {
                 label: t!("Update"),
                 key: format!("upd-{version}"),
                 warn: false,
-                title: t!("Wraithgrid {version} is ready", version = version),
+                title: t!("Beekumi {version} is ready", version = version),
                 detail,
             },
             buttons,

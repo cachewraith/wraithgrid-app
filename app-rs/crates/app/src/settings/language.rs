@@ -1,9 +1,9 @@
 //! Settings → General → Language (#287): the system's or one of the app's, each by its own name.
 //! All but English are marked Beta until a fluent speaker has read them in the running app.
 
+use beekumi_i18n::{decimal, mark, percent, t, tr, Lang};
 use gpui_kit::*;
 use serde_json::Value;
-use wraithgrid_i18n::{decimal, mark, percent, t, tr, Lang};
 
 use super::{set_row, small_button, z, SettingsView};
 use crate::lang::{self, FontState};
@@ -78,8 +78,7 @@ impl SettingsView {
         let get = match font {
             FontState::Missing => Some(t!(
                 "Download font ({size} MB)",
-                size =
-                    megabytes(wraithgrid_core::ui_fonts::for_lang(chosen).map_or(0, |f| f.bytes()))
+                size = megabytes(beekumi_core::ui_fonts::for_lang(chosen).map_or(0, |f| f.bytes()))
             )),
             FontState::Failed(_) => Some(t!("Try again").to_string()),
             _ => None,
@@ -112,8 +111,8 @@ impl SettingsView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use beekumi_i18n::with;
     use core::prelude::v1::test;
-    use wraithgrid_i18n::with;
 
     #[test]
     fn every_language_is_listed_by_its_own_name_in_the_options_order() {

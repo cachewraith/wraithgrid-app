@@ -104,8 +104,8 @@ mod tests {
             ("uiDensity", super::density_of as fn(&str) -> Option<f32>),
             ("uiCorners", super::corners_of),
         ] {
-            let known = wraithgrid_core::prefs::PREFS;
-            let Some((_, wraithgrid_core::prefs::Pref::One(all))) =
+            let known = beekumi_core::prefs::PREFS;
+            let Some((_, beekumi_core::prefs::Pref::One(all))) =
                 known.iter().find(|(k, _)| *k == key)
             else {
                 panic!("{key} is a choice");

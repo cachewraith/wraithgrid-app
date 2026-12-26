@@ -3,11 +3,11 @@
 //! View changes shows its diff in the Changes tab.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_i18n::t;
 
-use wraithgrid_git::{
+use beekumi_git::{
     git_log, git_show, layout_graph, parse_patch, ref_labels, GitCli, GitCommit, GraphCommit,
     GraphRow, RefKind,
 };

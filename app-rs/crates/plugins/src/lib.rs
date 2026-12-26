@@ -1,4 +1,4 @@
-//! Plugins for Wraithgrid's own window (#290, ADR 0007): a WebAssembly file and a manifest that
+//! Plugins for Beekumi's own window (#290, ADR 0007): a WebAssembly file and a manifest that
 //! add palette commands, a side panel, settings and themes, and hear about events. A plugin runs
 //! in a sandbox on a thread of its own (`engine`, `run`) and reaches the app only through the
 //! `broker`, which checks what the user agreed to at every call.
@@ -22,18 +22,18 @@ mod tests;
 mod text;
 mod themes;
 
+use beekumi_i18n::t;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, Weak};
 use std::time::{Duration, Instant, SystemTime};
-use wraithgrid_i18n::t;
 
+use beekumi_core::store::write_file_atomic;
+use beekumi_themes::{AppTheme, FetchFn};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use wraithgrid_core::store::write_file_atomic;
-use wraithgrid_themes::{AppTheme, FetchFn};
 
 pub use broker::{Chat, Desk, Happened, Message, Out, Project, Tool, World};
 pub use catalog::{Blocked, Catalog, Entry, Listed, CATALOG_URL, SHOT};
@@ -798,7 +798,7 @@ impl Plugins {
             .filter(|(id, _)| on(id))
             .flat_map(|(id, m)| {
                 m.themes.iter().map(move |t| {
-                    let mut name = format!("{id}__{}", wraithgrid_themes::theme_slug(&t.name));
+                    let mut name = format!("{id}__{}", beekumi_themes::theme_slug(&t.name));
                     name.truncate(64);
                     let theme = AppTheme {
                         id: name,

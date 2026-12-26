@@ -1,12 +1,12 @@
 [package]
-name = "wraithgrid-schedule"
+name = "beekumi-schedule"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
-wraithgrid-i18n = { path = "../i18n" }
+beekumi-i18n = { path = "../i18n" }
 # Local wall-clock maths (09:00 stays 09:00 across daylight saving). Same version as usage.
 chrono = { version = "=0.4.45", default-features = false, features = ["clock", "std"] }
 serde.workspace = true
@@ -15,8 +15,8 @@ serde_json.workspace = true
 getrandom = "=0.3.4"
 hmac = "=0.13.0"
 sha2 = "=0.11.1"
-wraithgrid-core = { path = "../core" }
-wraithgrid-git = { path = "../git" }
+beekumi-core = { path = "../core" }
+beekumi-git = { path = "../git" }
 
 [dev-dependencies]
 tempfile = "=3.27.0"

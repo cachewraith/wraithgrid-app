@@ -1,4 +1,4 @@
-//! The local terminal for `wraithgrid <command>`: its console on Windows, and for `attach` (H7)
+//! The local terminal for `beekumi <command>`: its console on Windows, and for `attach` (H7)
 //! raw mode, size and keyboard input.
 
 #[cfg(unix)]
@@ -6,9 +6,9 @@ use std::io::{Read, Write};
 #[cfg(unix)]
 use std::sync::mpsc;
 
-use wraithgrid_core::cli::Tty;
+use beekumi_core::cli::Tty;
 
-/// Windows: the app is a windowed program, so it starts without a console and `wraithgrid
+/// Windows: the app is a windowed program, so it starts without a console and `beekumi
 /// <command>` printed nothing (#283). Joins the console it was run from; output already sent to
 /// a pipe or file stays there.
 pub fn join_console() {

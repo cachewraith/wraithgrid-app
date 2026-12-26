@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::agent_cli::{with_project_doc_args, with_resume_args, AgentCli};
+use crate::agent_tools::{OLD_PANE_VAR, PANE_VAR};
 use crate::cli_install::cli_state;
 use crate::host::protocol::SpawnRequest;
 use crate::pane_env::{build_pane_env, Os, PaneEnvInput};
@@ -119,8 +120,10 @@ pub fn resolve_spawn_with(
         mod_dirs: ctx.mod_dirs,
         os: ctx.os,
     });
-    // Its own id, so an agent can name itself to `wraithgrid` (send, split, wait).
-    env.insert("WRAITHGRID_PANE".into(), spec.pane_id.clone());
+    // Its own id, so an agent can name itself to `beekumi` (send, split, wait).
+    for var in [PANE_VAR, OLD_PANE_VAR] {
+        env.insert(var.into(), spec.pane_id.clone());
+    }
     Ok(SpawnRequest {
         pane_id: spec.pane_id.clone(),
         file,
@@ -132,7 +135,7 @@ pub fn resolve_spawn_with(
         env,
         cols: spec.cols,
         rows: spec.rows,
-        // Lets the host tell `wraithgrid wait --until blocked` the CLI is asking for approval.
+        // Lets the host tell `beekumi wait --until blocked` the CLI is asking for approval.
         approval: (!spec.shell).then(|| spec.cli.spec().approval.to_string()),
     })
 }
@@ -167,7 +170,7 @@ mod tests {
             pane_id: "p1".into(),
             cli,
             shell,
-            config_dir: Some("~/.wraithgrid/accounts/a".into()),
+            config_dir: Some("~/.beekumi/accounts/a".into()),
             cwd: "~/proj".into(),
             args: vec![],
             resume: true,
@@ -192,8 +195,8 @@ mod tests {
         let claude = resolve_spawn(&spec(AgentCli::Claude, false), &ctx).unwrap();
         assert!(claude.file.ends_with("/bin/claude"));
         assert_eq!(claude.args, serde_json::json!(["--continue"]));
-        assert_eq!(claude.env["WRAITHGRID_PANE"], "p1");
-        assert!(claude.env["CLAUDE_CONFIG_DIR"].ends_with("/.wraithgrid/accounts/a"));
+        assert_eq!(claude.env["BEEKUMI_PANE"], "p1");
+        assert!(claude.env["CLAUDE_CONFIG_DIR"].ends_with("/.beekumi/accounts/a"));
         assert!(claude.approval.is_some());
         let codex = resolve_spawn(&spec(AgentCli::Codex, false), &ctx).unwrap();
         assert_eq!(
@@ -226,7 +229,7 @@ mod tests {
         let mut s = spec(AgentCli::Gemini, false);
         assert_eq!(
             resolve_spawn(&s, &ctx).unwrap_err(),
-            "Gemini CLI isn't installed. Wraithgrid runs the gemini command, which isn't \
+            "Gemini CLI isn't installed. Beekumi runs the gemini command, which isn't \
              on this computer yet. Install it, then try again."
         );
         s.cwd = "~/nope".into();

@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use wraithgrid_core::agent_tools::computer::{Button, Key, Wheel};
+use beekumi_core::agent_tools::computer::{Button, Key, Wheel};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::res::{self, ConnectionExt as _};

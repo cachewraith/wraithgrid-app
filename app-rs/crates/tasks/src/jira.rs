@@ -3,10 +3,10 @@
 //! Request and answer shapes: Atlassian's `swagger-v3.v3.json` and the 9.17 REST reference.
 
 use base64::Engine as _;
+use beekumi_core::task_link::{TaskScope, TaskSource};
+use beekumi_i18n::t;
+use beekumi_secrets::Secret;
 use serde_json::{json, Value};
-use wraithgrid_core::task_link::{TaskScope, TaskSource};
-use wraithgrid_i18n::t;
-use wraithgrid_secrets::Secret;
 
 use crate::adf::{adf, wiki};
 use crate::http::{common, Fail, Http, Request, Response};

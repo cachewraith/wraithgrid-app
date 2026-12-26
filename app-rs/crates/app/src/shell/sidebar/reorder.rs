@@ -9,8 +9,8 @@
 //! under a held row changes nothing.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::time::Instant;
-use wraithgrid_i18n::t;
 
 use super::*;
 
@@ -286,14 +286,14 @@ impl Shell {
     /// Projects can be arranged: Manual order and more than one.
     pub(super) fn manual_order(&self) -> bool {
         let c = self.config();
-        wraithgrid_core::prefs::text(&c.settings.prefs, "projectOrder") == "manual"
+        beekumi_core::prefs::text(&c.settings.prefs, "projectOrder") == "manual"
             && c.workspaces.len() > 1
     }
 
     /// The projects in Settings → Project order.
     pub(super) fn ordered_projects(&self) -> Vec<Workspace> {
         let c = self.config();
-        let order = wraithgrid_core::prefs::text(&c.settings.prefs, "projectOrder");
+        let order = beekumi_core::prefs::text(&c.settings.prefs, "projectOrder");
         order_projects(&c.workspaces, order, |w| {
             // History is newest first.
             let closed = w.history.first().map_or(-1, |h| h.closed_at);
@@ -659,7 +659,7 @@ mod tests {
                 .map(|c| ("createdAt".to_string(), serde_json::json!(c)))
                 .into_iter()
                 .collect(),
-            ..wraithgrid_core::config::default_workspace()
+            ..beekumi_core::config::default_workspace()
         };
         let ws = [
             w("a", Some(30)),

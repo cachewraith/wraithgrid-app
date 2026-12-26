@@ -35,7 +35,7 @@ fn start_host() -> Host {
     );
     let dir = std::env::temp_dir().join(format!("wg-smoke-{stamp}"));
     let socket = if cfg!(windows) {
-        format!(r"\\.\pipe\wraithgrid-smoke-{stamp}")
+        format!(r"\\.\pipe\beekumi-smoke-{stamp}")
     } else {
         dir.join("host.sock").to_string_lossy().into_owned()
     };
@@ -46,9 +46,9 @@ fn start_host() -> Host {
         "lock": dir.join("host.lock"),
         "log": dir.join("host.log"),
     });
-    let child = Command::new(env!("CARGO_BIN_EXE_wraithgrid-host"))
+    let child = Command::new(env!("CARGO_BIN_EXE_beekumi-host"))
         .env(
-            "WRAITHGRID_HOST",
+            "BEEKUMI_HOST",
             json!({ "paths": paths, "appVersion": "smoke" }).to_string(),
         )
         .stdin(Stdio::null())

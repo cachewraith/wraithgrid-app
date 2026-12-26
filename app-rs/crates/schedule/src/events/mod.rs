@@ -1,6 +1,6 @@
 //! Jobs that start when something happens (#284): a pull request, a failed check, an issue, or
 //! a call to a local webhook. GitHub is asked at an interval through the user's own `gh`
-//! (`wraithgrid_git`'s events); [`webhook`] listens on 127.0.0.1 only. [`Engine`] keeps what was
+//! (`beekumi_git`'s events); [`webhook`] listens on 127.0.0.1 only. [`Engine`] keeps what was
 //! seen and what still waits in a file of its own, written before a run starts: each event
 //! starts one run, also after the app was closed, and never two.
 
@@ -10,8 +10,8 @@ pub mod pre_run;
 mod seen;
 mod webhook;
 
-use wraithgrid_core::event_job::{EventKind, EventTrigger};
-use wraithgrid_i18n::t;
+use beekumi_core::event_job::{EventKind, EventTrigger};
+use beekumi_i18n::t;
 
 pub use engine::{Engine, JobHere, JobStatus, Tools, QUEUE_MAX};
 pub use event::{prompt_problem, run_prompt, Event};
@@ -45,12 +45,12 @@ fn any_of(filter: &str, ok: impl Fn(&str) -> bool) -> bool {
 }
 
 /// Whether the event passes the job's filters.
-fn matches(t: &EventTrigger, e: &wraithgrid_git::RepoEvent) -> bool {
+fn matches(t: &EventTrigger, e: &beekumi_git::RepoEvent) -> bool {
     let branch = match t.on {
         EventKind::PullRequest => &e.base,
         _ => &e.branch,
     };
-    let glob = wraithgrid_git::glob_match;
+    let glob = beekumi_git::glob_match;
     (t.on == EventKind::Issue || any_of(&t.branch, |b| glob(b, branch)))
         && any_of(&t.author, |a| {
             a.trim_start_matches('@').eq_ignore_ascii_case(&e.author)
@@ -67,7 +67,7 @@ fn matches(t: &EventTrigger, e: &wraithgrid_git::RepoEvent) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wraithgrid_git::RepoEvent;
+    use beekumi_git::RepoEvent;
 
     #[test]
     fn filters() {

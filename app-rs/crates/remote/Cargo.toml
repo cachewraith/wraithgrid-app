@@ -1,15 +1,16 @@
 [package]
-name = "wraithgrid-remote"
+name = "beekumi-remote"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
-wraithgrid-i18n = { path = "../i18n" }
+beekumi-home = { path = "../home" }
+beekumi-i18n = { path = "../i18n" }
 serde.workspace = true
 serde_json.workspace = true
-wraithgrid-core = { path = "../core" }
+beekumi-core = { path = "../core" }
 
 [dev-dependencies]
 tempfile = "=3.27.0"

@@ -1,9 +1,9 @@
 //! Whether an agent CLI is there to run, and what to say when it isn't (#270). Add account,
 //! chats and panes share this, so a missing CLI reads the same everywhere.
 
+use beekumi_i18n::t;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use wraithgrid_i18n::t;
 
 use crate::agent_cli::AgentCli;
 use crate::config::Config;
@@ -150,7 +150,7 @@ pub fn cli_problem(cli: AgentCli, state: &CliState) -> Option<CliProblem> {
         CliState::NotInstalled => Some(CliProblem {
             title: t!("{label} isn't installed.", label = spec.label),
             detail: t!(
-                "Wraithgrid runs the {bin} command, which isn't on this computer yet. Install it, \
+                "Beekumi runs the {bin} command, which isn't on this computer yet. Install it, \
                  then try again.",
                 bin = spec.bin
             ),
@@ -254,7 +254,7 @@ mod tests {
         assert_eq!(cli_problem(AgentCli::Agy, &found), None);
         assert_eq!(
             CliState::NotInstalled.program(AgentCli::Agy).unwrap_err(),
-            "Antigravity CLI isn't installed. Wraithgrid runs the agy command, which isn't on \
+            "Antigravity CLI isn't installed. Beekumi runs the agy command, which isn't on \
              this computer yet. Install it, then try again."
         );
         let p = cli_problem(AgentCli::Codex, &CliState::SetPathMissing("/x".into())).unwrap();

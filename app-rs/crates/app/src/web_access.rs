@@ -1,23 +1,23 @@
 //! Web access (#194; the Tauri app's `src/renderer/lib/relay/host.ts` + desktop-rs
 //! `ipc/relay.rs`): a browser paired at the web app drives this computer's chats through the
-//! server's relay, end-to-end encrypted (`wraithgrid-relay`). Here: the saved keys and pairings
+//! server's relay, end-to-end encrypted (`beekumi-relay`). Here: the saved keys and pairings
 //! (`relay.json`, the same file and shape as the Tauri app's, so pairings carry over), the
 //! WebSocket on its own thread, and the chat items in the relay's terms. The host itself is
 //! `shell/web.rs`.
 
+use beekumi_i18n::t;
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::t;
 
+use beekumi_relay::messages::{ApprovalDecision, APPROVE_MAX_AGE_MS};
+use beekumi_relay::wire::{web_approvable, ChatItem as WireChatItem, WebApprovals};
 use serde::{Deserialize, Serialize};
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
-use wraithgrid_relay::messages::{ApprovalDecision, APPROVE_MAX_AGE_MS};
-use wraithgrid_relay::wire::{web_approvable, ChatItem as WireChatItem, WebApprovals};
 
 /// The relay's keys and pairings, owner-only.
 pub const RELAY_FILE: &str = "relay.json";
@@ -82,7 +82,7 @@ impl Default for Saved {
 }
 
 fn relay_file() -> PathBuf {
-    wraithgrid_core::paths::current_user_data_dir().join(RELAY_FILE)
+    beekumi_core::paths::current_user_data_dir().join(RELAY_FILE)
 }
 
 impl Saved {
@@ -228,7 +228,7 @@ pub fn connect(
                 Ok((ws, _)) => ws,
                 Err(e) => {
                     let msg = if started.elapsed() >= CONNECT_TIMEOUT {
-                        t!("Connecting to Wraithgrid timed out.").to_string()
+                        t!("Connecting to Beekumi timed out.").to_string()
                     } else {
                         e.to_string()
                     };
@@ -287,7 +287,7 @@ pub fn connect(
 /// The chat crate's items in the relay's terms (the same JSON both sides read). A waiting
 /// approval is known by when it was asked: its tool step's start, which stays put until it is
 /// answered (a restarted chat asking again under the same id starts a new step).
-pub fn relay_items(items: &[wraithgrid_chat::ChatItem]) -> Vec<WireChatItem> {
+pub fn relay_items(items: &[beekumi_chat::ChatItem]) -> Vec<WireChatItem> {
     items
         .iter()
         .filter_map(|it| {
@@ -358,8 +358,8 @@ pub fn web_approve_check(
 }
 
 pub fn relay_background(
-    tasks: &[wraithgrid_chat::ChatBackgroundTask],
-) -> Vec<wraithgrid_relay::wire::BackgroundTask> {
+    tasks: &[beekumi_chat::ChatBackgroundTask],
+) -> Vec<beekumi_relay::wire::BackgroundTask> {
     tasks
         .iter()
         .filter_map(|t| {
@@ -371,12 +371,12 @@ pub fn relay_background(
 }
 
 /// The chat's `/` commands (the composer's list) in the relay's terms.
-pub fn relay_slash(thread: &wraithgrid_chat::ChatThread) -> Vec<wraithgrid_relay::wire::SlashItem> {
-    use wraithgrid_chat::slash::{build_slash_items, SlashGroup as G};
-    use wraithgrid_relay::wire::{SlashGroup, SlashSigil};
+pub fn relay_slash(thread: &beekumi_chat::ChatThread) -> Vec<beekumi_relay::wire::SlashItem> {
+    use beekumi_chat::slash::{build_slash_items, SlashGroup as G};
+    use beekumi_relay::wire::{SlashGroup, SlashSigil};
     build_slash_items(&thread.commands, &thread.terminal_only)
         .into_iter()
-        .map(|c| wraithgrid_relay::wire::SlashItem {
+        .map(|c| beekumi_relay::wire::SlashItem {
             name: c.name,
             description: c.description,
             argument_hint: c.argument_hint,
@@ -404,10 +404,10 @@ pub fn backoff(retry: u32) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::{backoff, relay_items, web_approve_check, Saved};
+    use beekumi_chat::{ChatItem, ToolApproval, ToolItem, ToolKind};
+    use beekumi_relay::messages::ApprovalDecision as D;
+    use beekumi_relay::wire::WebApprovals;
     use std::time::Duration;
-    use wraithgrid_chat::{ChatItem, ToolApproval, ToolItem, ToolKind};
-    use wraithgrid_relay::messages::ApprovalDecision as D;
-    use wraithgrid_relay::wire::WebApprovals;
 
     /// A tool step started at `at` and waiting on approval `req`.
     fn waiting(kind: ToolKind, req: &str, at: i64) -> ChatItem {
@@ -456,7 +456,7 @@ mod tests {
     #[test]
     fn a_waiting_approval_is_known_by_when_it_was_asked() {
         let items = relay_items(&[waiting(ToolKind::Shell, "r1", 500)]);
-        let wraithgrid_relay::wire::ChatItem::Tool(t) = &items[0] else {
+        let beekumi_relay::wire::ChatItem::Tool(t) = &items[0] else {
             panic!("not a tool")
         };
         assert_eq!(t.approval.as_ref().unwrap().at, Some(500));

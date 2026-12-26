@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use serde_json::{json, Value};
-use wraithgrid_themes::{
+use beekumi_themes::{
     list_themes, newer_version, repo_from_url, CommunityThemes, CommunityThemesDeps, FetchResponse,
     ThemeName, ThemeRadius, COMMUNITY_THEMES_URL,
 };
+use serde_json::{json, Value};
 
 type Files = Arc<Mutex<HashMap<String, Vec<u8>>>>;
 
@@ -275,7 +275,7 @@ fn refuses_a_theme_that_needs_a_newer_app_and_odd_repo_names() {
     let c = community(&fake(all), &dir, None);
     assert_eq!(
         c.install("ana/ember").unwrap(),
-        Err("Ember needs Wraithgrid 9.0.0 or newer (this is 1.15.0).".into())
+        Err("Ember needs Beekumi 9.0.0 or newer (this is 1.15.0).".into())
     );
     assert_eq!(
         c.install("../etc").unwrap(),

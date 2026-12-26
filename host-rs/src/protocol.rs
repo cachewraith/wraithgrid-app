@@ -12,7 +12,7 @@ pub const MAX_FRAME: usize = 4 * 1024 * 1024;
 pub enum Role {
     Gui,
     Cli,
-    /// An agent's tools (`wraithgrid mcp`, `wraithgrid preview`, #281): only `ask`, whose
+    /// An agent's tools (`beekumi mcp`, `beekumi preview`, #281): only `ask`, whose
     /// answer is the window's to allow, so it needs no command-line access.
     Tool,
 }

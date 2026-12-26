@@ -7,8 +7,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use beekumi_git::*;
 use tempfile::{NamedTempFile, TempDir};
-use wraithgrid_git::*;
 
 struct World {
     git: GitCli,

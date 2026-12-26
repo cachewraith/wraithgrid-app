@@ -5,23 +5,25 @@
 //! Tool calls, approvals, questions and the working line are the chat's own (#239).
 
 use crate::tokens::cpx;
+use beekumi_i18n::{mark, t, tn};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
-use wraithgrid_i18n::{mark, t, tn};
 
+use beekumi_chat::attach::{is_image_file, read_picked, to_image};
+use beekumi_chat::compose::split_quotes;
+use beekumi_chat::{
+    chat_adapter_for, now_ms, ArgsOptions, ChatEvent, ChatImage, ChatItem, ChatLaunch, ChatMode,
+    ChatSession, ChatThread, ItemLevel, CHAT_ATTACH_MAX,
+};
 use futures::StreamExt as _;
 use gpui_kit::component::input::{self, InputEvent, Textarea, TextareaState};
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::attach::fit_image;
-use wraithgrid_chat::compose::split_quotes;
-use wraithgrid_chat::{
-    chat_adapter_for, now_ms, ArgsOptions, ChatEvent, ChatImage, ChatImageType, ChatItem,
-    ChatLaunch, ChatMode, ChatSession, ChatThread, ItemLevel, CHAT_ATTACH_MAX,
-};
 
+use super::attachments::Copied;
 use super::cards::{self, CardHost, CardState};
 use super::denied::{self, Access};
 use super::fork::with_seed;
@@ -29,8 +31,14 @@ use super::stopping::Apply;
 use super::{ChatSetup, ChatView, ChatViewEvent};
 use crate::a11y::A11y as _;
 use crate::page::{btn, Btn};
-use wraithgrid_chat::compose::{quote_of, with_quotes};
-use wraithgrid_chat::composer::{joins_turn, turn_failed, waits_its_turn};
+use beekumi_chat::compose::{quote_of, with_quotes};
+use beekumi_chat::composer::{joins_turn, turn_failed, waits_its_turn};
+
+/// A pasted image: its data, or a copied file's path.
+enum Source {
+    Data(Vec<u8>),
+    File(PathBuf),
+}
 
 /// A message waiting for the side chat's CLI.
 struct Pending {
@@ -104,7 +112,7 @@ pub enum SideEvent {
     /// Add to chat: the answer as a quote in the main chat's box.
     AddToChat(String),
     /// A file named here (`ChatViewEvent::OpenFile`).
-    OpenFile(wraithgrid_files::link::Target, Option<String>),
+    OpenFile(beekumi_files::link::Target, Option<String>),
 }
 
 pub struct SideChat {
@@ -259,7 +267,7 @@ impl SideChat {
         let Some((program, _)) = denied::agy_program(&self.setup) else {
             return false;
         };
-        if !wraithgrid_chat::agy_rules::needs_probe(&self.setup.cli, &program, asked) {
+        if !beekumi_chat::agy_rules::needs_probe(&self.setup.cli, &program, asked) {
             return false;
         }
         self.probing = true;
@@ -311,7 +319,7 @@ impl SideChat {
     }
 
     fn launch(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        let cli = wraithgrid_core::agent_cli::AgentCli::parse(&self.setup.cli)
+        let cli = beekumi_core::agent_cli::AgentCli::parse(&self.setup.cli)
             .ok_or_else(|| t!("Unknown CLI: {cli}", cli = self.setup.cli))?;
         let s = &self.setup;
         let adapter = chat_adapter_for(&s.cli)
@@ -319,8 +327,8 @@ impl SideChat {
         let program = crate::runtime::chat_program(cli, &mut self.setup.env)?;
         let s = &self.setup;
         let mut launch = ChatLaunch::new(program, s.cwd.clone());
-        if let Some(cli) = wraithgrid_core::agent_cli::AgentCli::parse(&s.cli) {
-            launch.args = wraithgrid_core::agent_cli::with_project_doc_args(cli, &[]);
+        if let Some(cli) = beekumi_core::agent_cli::AgentCli::parse(&s.cli) {
+            launch.args = beekumi_core::agent_cli::with_project_doc_args(cli, &[]);
         }
         launch.env = s.env.clone();
         launch.config_dir = s.config_dir.clone();
@@ -556,18 +564,15 @@ impl SideChat {
         let Some(item) = cx.read_from_clipboard() else {
             return false;
         };
-        let raw: Vec<(Vec<u8>, ChatImageType)> = item
-            .entries()
-            .iter()
-            .filter_map(|e| match e {
-                ClipboardEntry::Image(i) => {
-                    super::image_type(i.format).map(|t| (i.bytes.clone(), t))
-                }
-                _ => None,
-            })
-            .collect();
+        // This box takes images only: of copied files the images, else the box pastes the text.
+        let raw: Vec<Source> = match Copied::of(item) {
+            Copied::Images(images) => images.into_iter().map(Source::Data).collect(),
+            Copied::Files(paths) => (paths.into_iter().filter(|p| is_image_file(p)))
+                .map(Source::File)
+                .collect(),
+            Copied::Text => Vec::new(),
+        };
         if raw.is_empty() {
-            // Text, or an image kind a message can't take: the box pastes what it can.
             return false;
         }
         let room = CHAT_ATTACH_MAX.saturating_sub(self.images.len() + self.fitting);
@@ -576,9 +581,13 @@ impl SideChat {
         let tasks: Vec<_> = raw
             .into_iter()
             .take(take)
-            .map(|(bytes, ty)| {
+            .map(|source| {
                 cx.background_executor().spawn(async move {
-                    fit_image(bytes, ty).and_then(|i| super::attachments::shown(&i).map(|s| (i, s)))
+                    let img = match source {
+                        Source::Data(bytes) => to_image(bytes),
+                        Source::File(p) => read_picked(&[p]).images.pop(),
+                    };
+                    img.and_then(|i| super::attachments::shown(&i).map(|s| (i, s)))
                 })
             })
             .collect();
@@ -599,7 +608,7 @@ impl SideChat {
     pub(super) fn debug_approve(&mut self, cx: &mut Context<Self>) {
         if let Some(t) = cards::pending_tool(&self.thread) {
             if let Some(a) = t.approval {
-                self.decide(a.req_id, wraithgrid_chat::ApprovalDecision::Allow, None, cx);
+                self.decide(a.req_id, beekumi_chat::ApprovalDecision::Allow, None, cx);
             }
         }
     }
@@ -776,7 +785,7 @@ impl CardHost for SideChat {
     const FULL_ACCESS_NOTE: &'static str = mark!("Full access lets agy run every command and edit without asking in this side chat, until you close it or pick another mode in the chat.");
     fn open_file(
         &mut self,
-        target: wraithgrid_files::link::Target,
+        target: beekumi_files::link::Target,
         near: Option<String>,
         cx: &mut Context<Self>,
     ) {
@@ -1260,11 +1269,9 @@ impl ChatView {
             let mut setup = self.setup.clone();
             setup.session_id = None;
             let key = side_pane_id(&self.pane_id);
-            setup.env.insert("WRAITHGRID_PANE".into(), key.clone());
+            setup.env.insert("BEEKUMI_PANE".into(), key.clone());
             // The coordinator's own chat only (#282).
-            setup
-                .env
-                .remove(wraithgrid_core::agent_tools::team::TEAM_ENV);
+            setup.env.remove(beekumi_core::agent_tools::team::TEAM_ENV);
             let label = self.cli_label();
             let logo = cards::CardHost::card_cli(self, cx);
             let side =
@@ -1318,7 +1325,7 @@ impl ChatView {
 #[cfg(test)]
 mod tests {
     use super::{side_answers, side_command, side_pane_id};
-    use wraithgrid_chat::ChatItem;
+    use beekumi_chat::ChatItem;
 
     #[test]
     fn a_start_sends_what_waits_but_not_what_a_stop_held() {

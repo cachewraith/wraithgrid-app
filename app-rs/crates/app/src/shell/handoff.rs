@@ -3,13 +3,13 @@
 //! same place; the old chat is kept in the project's History. A CLI without a chat view gets a
 //! terminal with that account instead.
 
+use beekumi_chat::compose::build_handoff;
+use beekumi_chat::ItemLevel;
+use beekumi_core::config::{ArchivedChat, Pane};
+use beekumi_core::ids::new_id;
+use beekumi_core::types::{PaneView, HISTORY_MAX};
+use beekumi_i18n::t;
 use gpui_kit::*;
-use wraithgrid_chat::compose::build_handoff;
-use wraithgrid_chat::ItemLevel;
-use wraithgrid_core::config::{ArchivedChat, Pane};
-use wraithgrid_core::ids::new_id;
-use wraithgrid_core::types::{PaneView, HISTORY_MAX};
-use wraithgrid_i18n::t;
 
 use super::Shell;
 
@@ -28,7 +28,7 @@ fn continued(pane: &Pane, id: String, to_account: &str) -> Pane {
         effort: None,
         chat_mode: None,
         // The search over all chats shows the two as one (#278).
-        extra: wraithgrid_core::chat_list::continues(pane),
+        extra: beekumi_core::chat_list::continues(pane),
         ..pane.clone()
     }
 }
@@ -102,10 +102,10 @@ impl Shell {
                 v.stop_session();
             });
         }
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let mut old = pane.clone();
-        // `wraithgrid` commands go on naming the chat by the id it had (#283).
-        wraithgrid_core::chats::carry_id(&mut old, &mut next);
+        // `beekumi` commands go on naming the chat by the id it had (#283).
+        beekumi_core::chats::carry_id(&mut old, &mut next);
         let fresh = next.clone();
         self.update(cx, |c| {
             if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == ws_id) {
@@ -122,8 +122,8 @@ impl Shell {
                 w.history.truncate(HISTORY_MAX);
             }
             // In whichever window it is: this one may only be passing on an answer (a bot).
-            wraithgrid_core::windows::replace_pane(c, &ws_id, &old.id, &fresh.id);
-            wraithgrid_core::chats::claim_id(c, &fresh.id);
+            beekumi_core::windows::replace_pane(c, &ws_id, &old.id, &fresh.id);
+            beekumi_core::chats::claim_id(c, &fresh.id);
         });
         if self.focused.as_deref() == Some(pane_id) {
             self.focused = Some(id.clone());
@@ -169,7 +169,7 @@ mod tests {
             }] }],
             "activeWorkspace": "w",
         });
-        let c = wraithgrid_core::config::parse_config(&config, false).unwrap();
+        let c = beekumi_core::config::parse_config(&config, false).unwrap();
         let old = &c.workspaces[0].panes[0];
         let next = continued(old, "p2".into(), "codex-1");
         assert_eq!(serde_json::to_value(&next).unwrap()["task"], task);

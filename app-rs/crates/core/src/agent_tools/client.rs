@@ -1,5 +1,5 @@
-//! The agent's end of the tools (#281): `wraithgrid mcp`, `wraithgrid preview <action>` and a
-//! coordinator's `wraithgrid team <command>` (`team.rs`), run
+//! The agent's end of the tools (#281): `beekumi mcp`, `beekumi preview <action>` and a
+//! coordinator's `beekumi team <command>` (`team.rs`), run
 //! in the app's own binary by a process inside a pane. Each call is one short connection to the
 //! background host, so the MCP server outlives a restart of either side.
 
@@ -25,12 +25,12 @@ pub struct ClientDeps {
     pub app_version: String,
 }
 
-/// `wraithgrid mcp`, `wraithgrid team`, or a tool set's command (`wraithgrid preview`).
+/// `beekumi mcp`, `beekumi team`, or a tool set's command (`beekumi preview`).
 pub fn is_tool_command(arg: Option<&str>) -> bool {
     arg.is_some_and(|a| a == "mcp" || a == team::TEAM_ASK || set_of(a).is_some())
 }
 
-/// Runs the command; the exit status is the `wraithgrid` command's (0 done, 1 failed, 2 usage).
+/// Runs the command; the exit status is the `beekumi` command's (0 done, 1 failed, 2 usage).
 pub fn run(
     argv: &[String],
     deps: &ClientDeps,
@@ -59,13 +59,13 @@ pub fn run(
     let asked = match (set.parse_cli)(&argv[1..]) {
         Ok(c) => c,
         Err(e) => {
-            let _ = writeln!(err, "wraithgrid: {e}\n\n{}", set.cli_help);
+            let _ = writeln!(err, "beekumi: {e}\n\n{}", set.cli_help);
             return 2;
         }
     };
     let r = call(deps, set.id, &asked.tool, asked.args);
     if r.failed {
-        let _ = writeln!(err, "wraithgrid: {}", r.text);
+        let _ = writeln!(err, "beekumi: {}", r.text);
         return 1;
     }
     let _ = writeln!(out, "{}", r.text);
@@ -73,7 +73,7 @@ pub fn run(
     let ext = if p.mime == "image/jpeg" { "jpg" } else { "png" };
     let file = asked.out.map(PathBuf::from).unwrap_or_else(|| {
         std::env::temp_dir().join(format!(
-            "wraithgrid-{}-{}.{ext}",
+            "beekumi-{}-{}.{ext}",
             set.id,
             crate::ids::new_id("shot")
         ))
@@ -88,7 +88,7 @@ pub fn run(
             0
         }
         Err(e) => {
-            let _ = writeln!(err, "wraithgrid: {}: {e}", file.display());
+            let _ = writeln!(err, "beekumi: {}: {e}", file.display());
             1
         }
     }
@@ -99,7 +99,7 @@ pub fn call(deps: &ClientDeps, set: &str, tool: &str, args: Value) -> ToolReply 
     let var = |k: &str| (deps.env)(k).filter(|v| !v.is_empty());
     let (Some(pane), Some(key)) = (var(PANE_VAR), var(KEY_VAR)) else {
         return ToolReply::fail(
-            "These tools work only inside a chat or terminal that Wraithgrid started.",
+            "These tools work only inside a chat or terminal that Beekumi started.",
         );
     };
     let call = ToolCall {
@@ -117,7 +117,7 @@ pub fn call(deps: &ClientDeps, set: &str, tool: &str, args: Value) -> ToolReply 
 
 /// One named request to the window through the host, and its answer as it came.
 pub(super) fn ask(deps: &ClientDeps, name: &str, body: Value) -> Result<Value, String> {
-    let stream = (deps.connect)().map_err(|_| "Wraithgrid is not open.".to_string())?;
+    let stream = (deps.connect)().map_err(|_| "Beekumi is not open.".to_string())?;
     let token = (deps.read_token)().map_err(|e| e.to_string())?;
     let c = HostConnection::open(
         stream,
@@ -185,7 +185,7 @@ mod tests {
         assert_eq!(run_in(&[], &["preview", "explode"]).0, 2);
         assert_eq!(run_in(&[], &["preview", "click"]).0, 2);
         let (code, text) = run_in(&[], &["preview"]);
-        assert!(code == 0 && text.contains("wraithgrid preview"), "{text}");
+        assert!(code == 0 && text.contains("beekumi preview"), "{text}");
         assert!(is_tool_command(Some("mcp")) && is_tool_command(Some("preview")));
         assert!(!is_tool_command(Some("list")) && !is_tool_command(None));
     }

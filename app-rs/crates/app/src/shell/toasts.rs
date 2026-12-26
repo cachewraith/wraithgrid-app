@@ -3,8 +3,8 @@
 //! corner, the newest 3; each goes after 5 s, never while the pointer is on it (the 5 s start
 //! again when it leaves); a click shows that chat.
 
+use beekumi_i18n::t;
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

@@ -1,5 +1,5 @@
 //! AppKit's own window buttons (#217), which gpui has no call for: hidden while our dots sit in
-//! their place, shown again in full screen or with `WRAITHGRID_MAC_LIGHTS=native`. With that
+//! their place, shown again in full screen or with `BEEKUMI_MAC_LIGHTS=native`. With that
 //! variable set, what AppKit says about them is written once per window to stderr (run the app
 //! from Terminal to read it), so a Mac shows why its lights were missing.
 

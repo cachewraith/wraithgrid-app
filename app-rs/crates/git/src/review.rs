@@ -6,8 +6,8 @@
 //! for github.com remotes, like pr.rs. Its JSON is parsed here by pure functions; text is capped,
 //! links are kept only when they are https (pull request and issue pages: github.com only).
 
+use beekumi_i18n::{t, tr};
 use std::path::Path;
-use wraithgrid_i18n::{t, tr};
 
 use serde::Serialize;
 use serde_json::Value;

@@ -6,14 +6,14 @@
 //! (#89). Its empty space moves the window; its buttons never do.
 
 use crate::tokens::cpx;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
-use wraithgrid_core::ids::new_id;
-use wraithgrid_core::layout::{
+use beekumi_core::ids::new_id;
+use beekumi_core::layout::{
     build_preset, detect_preset, open_tab, pane_ids, show_tab, shown_layout, tab_ids, Preset,
 };
-use wraithgrid_core::types::ShortcutId;
-use wraithgrid_i18n::{t, tn};
+use beekumi_core::types::ShortcutId;
+use beekumi_i18n::{t, tn};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
 
 use super::icons::{glyph, small, z, Glyph};
 use super::menu::MenuItem;
@@ -64,7 +64,7 @@ impl Shell {
     pub(super) fn apply_preset(&mut self, p: Preset, cx: &mut Context<Self>) {
         self.update(cx, |c| {
             let id = c.active_workspace.clone();
-            let away = wraithgrid_core::windows::elsewhere_all(c);
+            let away = beekumi_core::windows::elsewhere_all(c);
             if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == id) {
                 let ids: Vec<String> = w.panes.iter().map(|p| p.id.clone()).collect();
                 let now = shown_layout(w.layout.as_ref(), &ids);
@@ -82,7 +82,7 @@ impl Shell {
     /// The panes no place has come back as tabs of the focused one, behind what it shows.
     fn show_all_panes(&mut self, cx: &mut Context<Self>) {
         let (away, focused) = (
-            wraithgrid_core::windows::elsewhere_all(self.config()),
+            beekumi_core::windows::elsewhere_all(self.config()),
             self.focused.clone(),
         );
         self.update(cx, |c| {
@@ -321,7 +321,7 @@ impl Shell {
 
     /// How many of the project's panes no window shows, `shown` being on screen here.
     pub(super) fn not_shown(&self, shown: usize) -> usize {
-        let away = wraithgrid_core::windows::elsewhere_all(self.config());
+        let away = beekumi_core::windows::elsewhere_all(self.config());
         let panes = &self.config().active().panes;
         let mine = panes.iter().filter(|p| !away.contains(&p.id)).count();
         mine.saturating_sub(shown)
@@ -599,9 +599,7 @@ impl Shell {
         let five = limit
             .as_ref()
             .and_then(|(id, _)| self.limits.get(id))
-            .and_then(|l| {
-                wraithgrid_usage::model::live_window(l.five_hour, wraithgrid_usage::now_ms())
-            });
+            .and_then(|l| beekumi_usage::model::live_window(l.five_hour, beekumi_usage::now_ms()));
         let pct = five.map(|w| (w.utilization * 100.0).round() as i64);
         let sev = five.map_or(0, |w| severity(w.utilization));
         let color = match sev {

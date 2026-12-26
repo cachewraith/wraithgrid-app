@@ -1,9 +1,9 @@
 //! Port of `tests/unit/slash.test.ts`: the `/` menu, the `$` skills menu, and the claude
 //! adapter's commands and permission modes.
 
+use beekumi_chat::slash::*;
+use beekumi_chat::*;
 use serde_json::json;
-use wraithgrid_chat::slash::*;
-use wraithgrid_chat::*;
 
 fn cmd(name: &str) -> ChatCommand {
     ChatCommand {

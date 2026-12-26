@@ -2,7 +2,7 @@
 //! every change is on disk before the next step, and the window is only asked (`Desk`).
 //!
 //! A message goes to a chat at most once. It is marked as being handed over first; should
-//! Wraithgrid stop right then, nobody can know if the agent got it, so the sender is told instead
+//! Beekumi stop right then, nobody can know if the agent got it, so the sender is told instead
 //! of the agent maybe doing it twice.
 
 use std::cell::RefCell;
@@ -15,7 +15,7 @@ use crate::news::{describe, news, Turn};
 use crate::text::{chunks, line, quoted, random_id};
 use crate::{files, Button, Desk, Look, Platform, Press, Refused, Want};
 
-/// One answer in at most this many messages; the rest stays in Wraithgrid.
+/// One answer in at most this many messages; the rest stays in Beekumi.
 const PARTS_MAX: usize = 8;
 /// A text file up to this size goes into the message itself, so the agent needs no permission to
 /// read it; a larger one, or another kind, is named by its path.
@@ -117,7 +117,7 @@ impl<'a> Brain<'a> {
         })
     }
 
-    /// At a start: what was being handed over when Wraithgrid stopped.
+    /// At a start: what was being handed over when Beekumi stopped.
     pub fn recover(&self) {
         let _ = self.book.change(|s| {
             let lost: Vec<Letter> = (s.inbox.iter())
@@ -127,7 +127,7 @@ impl<'a> Brain<'a> {
             s.inbox.retain(|l| l.step != Step::Handing);
             for l in lost {
                 let text = format!(
-                    "Wraithgrid was closed while it gave this message to the agent: \u{201c}{}\u{201d}. It may not have arrived, and isn\u{2019}t sent again by itself. Look at {}status, and send it again if nothing came of it.",
+                    "Beekumi was closed while it gave this message to the agent: \u{201c}{}\u{201d}. It may not have arrived, and isn\u{2019}t sent again by itself. Look at {}status, and send it again if nothing came of it.",
                     line(&l.text, 200),
                     self.platform.bang()
                 );
@@ -206,7 +206,7 @@ impl<'a> Brain<'a> {
         match c {
             Command::Help => self.done(l, &help(self.platform))?,
             Command::New(text) if text.is_empty() && l.files.is_empty() => {
-                let text = "The next message starts a new chat. This one stays in Wraithgrid.";
+                let text = "The next message starts a new chat. This one stays in Beekumi.";
                 self.done_with(l, text, forget_chat)?;
             }
             // One message, one step: the chat it opens is the one it goes to.
@@ -449,7 +449,7 @@ impl<'a> Brain<'a> {
             (Some(id), None) => match self.desk.look(id, Want::State) {
                 Ok(Some(_)) => Some(id.clone()),
                 Ok(None) => {
-                    note = "The chat was closed in Wraithgrid, so this starts a new one.".into();
+                    note = "The chat was closed in Beekumi, so this starts a new one.".into();
                     None
                 }
                 Err(_) => return Err(Later),
@@ -677,7 +677,7 @@ impl<'a> Brain<'a> {
                             t.open = false;
                             t.ask = None;
                         }
-                        let text = "The chat was closed in Wraithgrid before it was done.";
+                        let text = "The chat was closed in Beekumi before it was done.";
                         self.say_in(s, &place, text, vec![]);
                     })?;
                 }
@@ -696,9 +696,9 @@ impl<'a> Brain<'a> {
     fn tell(&mut self, place: &str, talk: &Talk, look: &Look, now: i64) -> Go {
         let moved = look.pane != talk.pane;
         let lost = talk.cursor.is_some() && !look.found;
-        let ends = |items: &[wraithgrid_chat::ChatItem]| {
+        let ends = |items: &[beekumi_chat::ChatItem]| {
             (items.iter())
-                .filter(|i| matches!(i, wraithgrid_chat::ChatItem::Turn { .. }))
+                .filter(|i| matches!(i, beekumi_chat::ChatItem::Turn { .. }))
                 .count()
         };
         // Another conversation than the cursor's: one just carried on in another CLI begins with
@@ -706,7 +706,7 @@ impl<'a> Brain<'a> {
         // start in the window) only from here on.
         let from_start = matches!(
             look.items.first(),
-            Some(wraithgrid_chat::ChatItem::Handoff { .. })
+            Some(beekumi_chat::ChatItem::Handoff { .. })
         ) && ends(&look.items) <= 1;
         let fresh = talk.pane.is_empty();
         if ((moved && !fresh) || lost) && !from_start {
@@ -803,7 +803,7 @@ impl<'a> Brain<'a> {
         let there = (turn.asked.iter()).find(|(id, _)| !talk.mine.contains(id));
         let mut text = match there {
             Some((_, q)) if turn.asked.iter().all(|(id, _)| !talk.mine.contains(id)) => {
-                format!("Asked in Wraithgrid: \u{201c}{}\u{201d}\n\n", line(q, 160))
+                format!("Asked in Beekumi: \u{201c}{}\u{201d}\n\n", line(q, 160))
             }
             _ => String::new(),
         };

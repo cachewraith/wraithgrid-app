@@ -33,14 +33,14 @@ jobs:
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
         run: |
           cargo build --release --locked --manifest-path host-rs/Cargo.toml
-          cargo build --release --locked --manifest-path app-rs/Cargo.toml -p wraithgrid
+          cargo build --release --locked --manifest-path app-rs/Cargo.toml -p beekumi
       - name: Package
         run: app-rs/packaging/macos/package.sh ${{ matrix.arch }}
       - name: Click through the window
         run: |
           mkdir -p shots
           swiftc -O -o window-test app-rs/packaging/macos/window-test.swift
-          ./window-test "$PWD/app-rs/target/package/macos/${{ matrix.arch }}/Wraithgrid.app" "$PWD/shots" | tee shots/result.txt
+          ./window-test "$PWD/app-rs/target/package/macos/${{ matrix.arch }}/Beekumi.app" "$PWD/shots" | tee shots/result.txt
           exit "${PIPESTATUS[0]}"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}

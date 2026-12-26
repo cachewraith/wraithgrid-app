@@ -2,10 +2,10 @@
 //! Shift+F10. And the confirm before
 //! closing a pane whose process still works (`CloseConfirm`).
 
+use beekumi_core::layout::pane_ids;
+use beekumi_core::types::{PaneView, ShortcutId, SplitDir};
+use beekumi_i18n::t;
 use gpui_kit::*;
-use wraithgrid_core::layout::pane_ids;
-use wraithgrid_core::types::{PaneView, ShortcutId, SplitDir};
-use wraithgrid_i18n::t;
 
 use super::icons::{glyph, small, z, Glyph};
 use super::menu::MenuItem;
@@ -28,6 +28,9 @@ enum Act {
     Rename,
     CopyPath,
     Drawer,
+    /// The same conversation in the CLI's own screen, or back as a chat.
+    AsCli,
+    AsChat,
     Split(SplitDir),
     NextPane,
     /// The whole chat as a document (#204).
@@ -94,6 +97,14 @@ impl Shell {
                     .icon(crate::icons::named_or_blank("Terminal", z(14.), p.mu))
                     .kbd(self.hint(ShortcutId::Drawer)),
             );
+        }
+        if self.can_switch_view(pane) {
+            let (label, act, name) = if chat {
+                (t!("Open in the CLI"), Act::AsCli, "Terminal")
+            } else {
+                (t!("Open as a chat"), Act::AsChat, "Chat")
+            };
+            items.push(item(label, act).icon(crate::icons::named_or_blank(name, z(14.), p.mu)));
         }
         items.push(MenuItem {
             divider: true,
@@ -208,9 +219,9 @@ impl Shell {
             Act::Rename => self.rename_tab(&pane_id, window, cx),
             Act::CopyPath => {
                 if let Some((_, pane)) = self.pane_by_id(&pane_id) {
-                    let path = wraithgrid_core::paths::resolve_user_path(
+                    let path = beekumi_core::paths::resolve_user_path(
                         pane.file.as_deref().unwrap_or(&pane.cwd),
-                        &wraithgrid_core::paths::home_dir(),
+                        &beekumi_core::paths::home_dir(),
                     );
                     cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
                 }
@@ -219,6 +230,8 @@ impl Shell {
                 self.focused = Some(pane_id);
                 self.toggle_drawer(window, cx);
             }
+            Act::AsCli => self.open_in_cli(&pane_id, cx),
+            Act::AsChat => self.open_as_chat(pane_id, cx),
             Act::Split(dir) => self.split_tab(&pane_id, dir, cx),
             Act::NextPane => self.move_to_next_pane(&pane_id, cx),
             Act::Export(k) => {

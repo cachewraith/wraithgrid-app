@@ -39,7 +39,7 @@
   "Starting, quitting, the sidebar and folders.": "Démarrage, fermeture, barre latérale et dossiers.",
   "Starting": "Démarrage",
   "Open at login": "Ouvrir à l’ouverture de session",
-  "Starts Wraithgrid when you sign in.": "Lance Wraithgrid quand vous ouvrez votre session.",
+  "Starts Beekumi when you sign in.": "Lance Beekumi quand vous ouvrez votre session.",
   "Start in the tray": "Démarrer dans la zone de notification",
   "The tray icon opens the window. Where there is no tray, the window opens.": "L’icône de la zone de notification ouvre la fenêtre. S’il n’y en a pas, la fenêtre s’ouvre.",
   "While agents run": "Pendant que les agents travaillent",

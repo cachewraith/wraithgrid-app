@@ -56,7 +56,7 @@ static PREFS: RwLock<ChatPrefs> = RwLock::new(DEFAULTS);
 
 /// Takes the chat options from the config's prefs.
 pub fn sync(prefs: &serde_json::Map<String, serde_json::Value>) {
-    use wraithgrid_core::prefs::{flag, number, parse_prefs, text};
+    use beekumi_core::prefs::{flag, number, parse_prefs, text};
     // Missing options take their defaults (Skills in the / menu is on unless turned off).
     let prefs = &parse_prefs(Some(&serde_json::Value::Object(prefs.clone())));
     let next = ChatPrefs {
@@ -172,7 +172,7 @@ mod tests {
         m.insert("chatTextSize".into(), 16.into());
         m.insert("toolView".into(), "open".into());
         m.insert("chatToolCalls".into(), "zen".into());
-        let prefs = wraithgrid_core::prefs::parse_prefs(Some(&serde_json::Value::Object(m)));
+        let prefs = beekumi_core::prefs::parse_prefs(Some(&serde_json::Value::Object(m)));
         super::sync(&prefs);
         let p = super::get();
         assert_eq!(p.send_with, "ctrl-enter");
@@ -183,7 +183,7 @@ mod tests {
             (p.tool_view.as_str(), p.tool_calls.as_str()),
             ("open", "zen")
         );
-        super::sync(&wraithgrid_core::prefs::parse_prefs(None));
+        super::sync(&beekumi_core::prefs::parse_prefs(None));
         let p = super::get();
         assert_eq!(p.send_with, "enter");
         assert_eq!(

@@ -2,10 +2,10 @@
 //! attaches them, and hands each one's numbered output lines to its session. The frames are the
 //! host's `chat_frames.rs`.
 
+use beekumi_i18n::tr;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::tr;
 
 use serde::Deserialize;
 use serde_json::{json, Value};

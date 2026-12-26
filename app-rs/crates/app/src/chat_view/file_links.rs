@@ -1,16 +1,16 @@
 //! Files named in a chat (#277): inline code and links that name one open it in the Files tab at
 //! its line, a tool card's path does too, and a file dragged from the tree is mentioned.
 
+use beekumi_i18n::t;
 use std::borrow::Cow;
 use std::path::Path;
-use wraithgrid_i18n::t;
 
+use beekumi_chat::thread::ToolItem;
+use beekumi_chat::types::{ToolKind, ToolPreview};
+use beekumi_files::link::{self, Target};
+use beekumi_files::place;
 use gpui_kit::component::text::TextView;
 use gpui_kit::*;
-use wraithgrid_chat::thread::ToolItem;
-use wraithgrid_chat::types::{ToolKind, ToolPreview};
-use wraithgrid_files::link::{self, Target};
-use wraithgrid_files::place;
 
 use super::cards::CardHost;
 use super::first::{add_to_draft, file_mention};
@@ -107,10 +107,10 @@ impl ChatView {
 #[cfg(test)]
 mod tests {
     use super::{file_of, mention_of, with_links};
+    use beekumi_chat::thread::ToolItem;
+    use beekumi_chat::types::{ToolKind, ToolPreview};
     use core::prelude::v1::test;
     use std::path::Path;
-    use wraithgrid_chat::thread::ToolItem;
-    use wraithgrid_chat::types::{ToolKind, ToolPreview};
 
     fn step(tool_kind: ToolKind, preview: Option<ToolPreview>) -> ToolItem {
         ToolItem {

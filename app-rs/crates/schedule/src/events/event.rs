@@ -4,10 +4,10 @@
 //! file to attach (`@path`), or hide in invisible characters. A pre-run command gets them as
 //! environment variables, never as part of its line.
 
+use beekumi_git::RepoEvent;
+use beekumi_i18n::t;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use wraithgrid_git::RepoEvent;
-use wraithgrid_i18n::t;
 
 /// Characters of a webhook's body kept for the prompt.
 pub const BODY_KEPT: usize = 20_000;
@@ -42,7 +42,7 @@ pub struct Event {
     pub name: String,
     pub body: String,
     pub body_cut: bool,
-    /// When Wraithgrid took it in (ms).
+    /// When Beekumi took it in (ms).
     pub seen_at: i64,
     /// The job's own command let it pass.
     pub checked: bool,
@@ -197,13 +197,17 @@ impl Event {
             ("BODY", &body),
         ]
         .into_iter()
-        .map(|(k, v)| {
+        .flat_map(|(k, v)| {
             let v: String = v
                 .chars()
                 .filter(|c| *c != '\0')
                 .filter(|c| !windows || !(c.is_control() || "&|<>^%!\"()".contains(*c)))
                 .collect();
-            (format!("WRAITHGRID_EVENT_{k}"), v)
+            // Under the old name too: commands written while the app was called Wraithgrid.
+            [
+                (format!("BEEKUMI_EVENT_{k}"), v.clone()),
+                (format!("WRAITHGRID_EVENT_{k}"), v),
+            ]
         })
         .collect()
     }
@@ -277,7 +281,7 @@ fn fill(prompt: &str, e: &Event) -> String {
     out
 }
 
-/// Why a job for events can't have this prompt: the commands Wraithgrid takes itself would put
+/// Why a job for events can't have this prompt: the commands Beekumi takes itself would put
 /// the event's text elsewhere than in the chat (`/remember`: in the project's memory).
 pub fn prompt_problem(prompt: &str) -> Option<&'static str> {
     let first = prompt.split_whitespace().next().unwrap_or("");
@@ -371,7 +375,7 @@ mod tests {
         let get = |windows| {
             let env = e.env(windows);
             env.iter()
-                .find(|(k, _)| k == "WRAITHGRID_EVENT_TITLE")
+                .find(|(k, _)| k == "BEEKUMI_EVENT_TITLE")
                 .unwrap()
                 .1
                 .clone()
@@ -381,7 +385,7 @@ mod tests {
     }
 
     #[test]
-    fn wraithgrids_own_commands_are_refused() {
+    fn beekumis_own_commands_are_refused() {
         assert!(prompt_problem(" /remember {title}").is_some());
         assert!(prompt_problem("/review {number}").is_none());
     }

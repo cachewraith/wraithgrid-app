@@ -3,13 +3,13 @@
 //! else in it is trusted: names, addresses and sizes are checked, and the downloaded manifest
 //! has to say the same as the entry.
 
+use beekumi_i18n::t;
 use std::collections::BTreeMap;
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
+use beekumi_themes::{FetchFn, FetchRequest};
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
-use wraithgrid_themes::{FetchFn, FetchRequest};
 
 use crate::engine::MODULE_MAX;
 use crate::manifest::{Manifest, FILE, ID_MAX, MANIFEST_MAX, MODULE};
@@ -185,7 +185,7 @@ impl Entry {
 fn get(fetch: &FetchFn, url: &str, max: usize) -> Result<Vec<u8>, String> {
     let r = fetch(&FetchRequest {
         url,
-        user_agent: "Wraithgrid",
+        user_agent: "Beekumi",
         timeout: TIMEOUT,
         max_bytes: max,
     })
@@ -208,7 +208,7 @@ impl Catalog {
         let bad = || t!("The plugin catalog can't be read.").to_string();
         let raw: Raw = serde_json::from_slice(bytes).map_err(|_| bad())?;
         if raw.format != 1 {
-            return Err(t!("The plugin catalog needs a newer Wraithgrid.").into());
+            return Err(t!("The plugin catalog needs a newer Beekumi.").into());
         }
         let mut entries: Vec<Entry> = Vec::new();
         for e in (raw.plugins.iter()).filter_map(Entry::parse) {

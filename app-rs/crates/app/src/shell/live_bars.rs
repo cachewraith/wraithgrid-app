@@ -1,18 +1,18 @@
 //! What the live checks found (#224, 2.16 `LiveBars.tsx`, `lib/live-alerts.ts`): at the top of
 //! the main area one plain row each for "this version is no longer supported" (a 6px warn dot),
 //! a newer version (`update_bar.rs`) and an important announcement; update and info
-//! announcements are quiet notes in the window's corner ("Notes from Wraithgrid"). The checks
+//! announcements are quiet notes in the window's corner ("Notes from Beekumi"). The checks
 //! (`core::live`): at start, every 30 minutes and when the window comes to the front at most
 //! every 10 (battery doubles both): the update check, the server's `minAppVersion` and, signed
 //! in, this user's announcements. Seen ids are kept per user in `announcements-seen.json`.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::path::PathBuf;
-use wraithgrid_i18n::t;
 
+use beekumi_core::live::{self, Announcement, Trigger};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_core::live::{self, Announcement, Trigger};
 
 use super::icons::z;
 use super::sidebar::{pal, Pal};
@@ -38,7 +38,7 @@ pub(super) struct Live {
 }
 
 fn seen_file() -> PathBuf {
-    wraithgrid_core::paths::current_user_data_dir().join("announcements-seen.json")
+    beekumi_core::paths::current_user_data_dir().join("announcements-seen.json")
 }
 
 /// One `.live-bar` row: what it says, and how it is named for screen readers.
@@ -118,8 +118,8 @@ impl Shell {
             return;
         }
         let activity =
-            wraithgrid_core::prefs::text(&self.config().settings.prefs, "activity").to_string();
-        let now = wraithgrid_usage::now_ms();
+            beekumi_core::prefs::text(&self.config().settings.prefs, "activity").to_string();
+        let now = beekumi_usage::now_ms();
         if !live::due(trigger, self.alerts.read().live.last, now, &activity) {
             return;
         }
@@ -140,21 +140,17 @@ impl Shell {
                         .client
                         .config()
                         .ok()
-                        .and_then(|c| wraithgrid_cloud::min_app_version(&c));
+                        .and_then(|c| beekumi_cloud::min_app_version(&c));
                     let sorted = cloud.token().zip(user).and_then(|(token, user)| {
                         let answer = cloud.client.announcements(&token).ok()?;
-                        let list: Vec<Announcement> =
-                            wraithgrid_cloud::parse_announcements(&answer)
-                                .iter()
-                                .filter_map(Announcement::from_value)
-                                .collect();
+                        let list: Vec<Announcement> = beekumi_cloud::parse_announcements(&answer)
+                            .iter()
+                            .filter_map(Announcement::from_value)
+                            .collect();
                         let file = seen_file();
                         let seen = live::read_seen(&file, &user);
-                        let sort = live::sort_announcements(
-                            &list,
-                            seen.as_ref(),
-                            wraithgrid_usage::now_ms(),
-                        );
+                        let sort =
+                            live::sort_announcements(&list, seen.as_ref(), beekumi_usage::now_ms());
                         live::mark_seen(&file, &user, &sort.seen);
                         Some(sort)
                     });
@@ -345,7 +341,7 @@ impl Shell {
     }
 
     /// `.live-notes`: one card 18px from the right, 132px up, `min(320px, 100vw - 28px)` wide;
-    /// a note per row on hairlines: title (or "Wraithgrid"), ×, the body (4 lines), Open.
+    /// a note per row on hairlines: title (or "Beekumi"), ×, the body (4 lines), Open.
     fn live_notes(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.alerts.read().live.notes.is_empty() {
             return None;
@@ -359,7 +355,7 @@ impl Shell {
         let rows = notes.iter().enumerate().map(|(i, a)| {
             let id = a.id.clone();
             let title = if a.title.is_empty() {
-                "Wraithgrid".to_string()
+                "Beekumi".to_string()
             } else {
                 a.title.clone()
             };
@@ -446,7 +442,7 @@ impl Shell {
         let card = div()
             .id("live-notes")
             .role(Role::Status)
-            .aria_label(t!("Notes from Wraithgrid"))
+            .aria_label(t!("Notes from Beekumi"))
             .occlude()
             .w(px(w))
             .flex()

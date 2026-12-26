@@ -7,9 +7,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use beekumi_git::checkpoint::{CHECKPOINT_NS, UNDO_NS};
+use beekumi_git::*;
 use tempfile::{NamedTempFile, TempDir};
-use wraithgrid_git::checkpoint::{CHECKPOINT_NS, UNDO_NS};
-use wraithgrid_git::*;
 
 struct Git {
     cli: GitCli,
@@ -219,7 +219,7 @@ fn rewind_restores_files_byte_for_byte_and_leaves_branch_index_and_stash_alone()
     let leftovers: Vec<_> = fs::read_dir(r.dir.join(".git"))
         .unwrap()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains("wraithgrid"))
+        .filter(|e| e.file_name().to_string_lossy().contains("beekumi"))
         .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
 }
@@ -435,7 +435,7 @@ fn checkpoints_are_never_pushed() {
     r.git(&["push", "-q", "--tags", "origin"]);
     let theirs = r.git.run(&["for-each-ref", "--format=%(refname)"], &remote);
     assert!(theirs.contains("refs/heads/main"), "{theirs}");
-    assert!(!theirs.contains("wraithgrid"), "{theirs}");
+    assert!(!theirs.contains("beekumi"), "{theirs}");
 }
 
 /// An edit of the same size in the same second the index was written is "racily clean" to

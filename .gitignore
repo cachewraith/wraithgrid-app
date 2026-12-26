@@ -34,7 +34,7 @@ coverage/
 .env.*
 !.env.example
 
-# Local Wraithgrid data (e.g. a WRAITHGRID_USER_DATA_DIR pointed inside the repo)
+# Local Beekumi data (e.g. a BEEKUMI_USER_DATA_DIR pointed inside the repo)
 /config.json
 /config.bad-*.json
 

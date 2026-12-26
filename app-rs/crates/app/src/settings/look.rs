@@ -3,19 +3,19 @@
 
 use crate::switch::Switch;
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_i18n::t;
 
 use super::{
     error_text, hint_owned, logic, row, small_button, stepper_el, z, SettingsView, ThemeMenu,
 };
 use crate::theme_editor::{ThemeEditor, ThemeEditorEvent};
 use crate::themes_gallery::{ThemesGallery, ThemesGalleryEvent};
-use wraithgrid_core::paths::{home_dir, themes_root};
-use wraithgrid_core::types::*;
-use wraithgrid_themes::{AppTheme, ThemeFile, ThemeName, UiColors};
+use beekumi_core::paths::{home_dir, themes_root};
+use beekumi_core::types::*;
+use beekumi_themes::{AppTheme, ThemeFile, ThemeName, UiColors};
 
 /// Swatch color per accent, the same value as `--acc` in tokens.css.
 fn accent_swatch(a: Accent) -> u32 {
@@ -85,7 +85,7 @@ impl SettingsView {
     }
 
     pub(super) fn reload_themes(&mut self) {
-        let (themes, problems) = wraithgrid_themes::all_themes(&themes_root(&home_dir()));
+        let (themes, problems) = beekumi_themes::all_themes(&themes_root(&home_dir()));
         self.themes = themes;
         self.theme_problems = problems;
     }
@@ -112,7 +112,7 @@ impl SettingsView {
             };
             let imported = cx
                 .background_spawn(async move {
-                    wraithgrid_themes::import_theme(&src, &themes_root(&home_dir()))
+                    beekumi_themes::import_theme(&src, &themes_root(&home_dir()))
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -140,8 +140,8 @@ impl SettingsView {
 
     /// Export…: a theme as a file anywhere, written as a theme file is.
     pub(super) fn export_theme(&mut self, theme: ThemeFile, cx: &mut Context<Self>) {
-        let text = wraithgrid_themes::theme_file_text(&theme);
-        let name = format!("{}.json", wraithgrid_themes::theme_slug(&theme.name));
+        let text = beekumi_themes::theme_file_text(&theme);
+        let name = format!("{}.json", beekumi_themes::theme_slug(&theme.name));
         let pick = cx.prompt_for_new_path(&home_dir(), Some(&name));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = pick.await else {
@@ -171,7 +171,7 @@ impl SettingsView {
     }
 
     pub(super) fn delete_theme(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
-        match wraithgrid_themes::delete_theme(&id, &themes_root(&home_dir())) {
+        match beekumi_themes::delete_theme(&id, &themes_root(&home_dir())) {
             Ok(_) => self.theme_error = None,
             Err(e) => self.theme_error = Some(e.to_string()),
         }
@@ -182,7 +182,7 @@ impl SettingsView {
     /// The theme chosen, and the one drawn now (it differs while following the OS).
     pub(super) fn picked_and_drawn(&self, dark_os: bool) -> (AppTheme, ThemeFile) {
         let ts = crate::theme::theme_settings(&self.config.settings);
-        let (picked, drawn) = wraithgrid_themes::drawn_theme(&self.themes, &ts, dark_os);
+        let (picked, drawn) = beekumi_themes::drawn_theme(&self.themes, &ts, dark_os);
         (picked.clone(), drawn)
     }
 
@@ -211,9 +211,9 @@ impl SettingsView {
                 .iter()
                 .map(|p| {
                     let p = *p;
-                    let tp = wraithgrid_themes::TerminalPalette::parse(p.as_str())
-                        .unwrap_or(wraithgrid_themes::TerminalPalette::Match);
-                    let t = wraithgrid_themes::terminal_theme(tp, &drawn);
+                    let tp = beekumi_themes::TerminalPalette::parse(p.as_str())
+                        .unwrap_or(beekumi_themes::TerminalPalette::Match);
+                    let t = beekumi_themes::terminal_theme(tp, &drawn);
                     let on = s.terminal_palette == p;
                     let hex = |h: &str| crate::shell::parse_hex(h).unwrap_or(theme.foreground);
                     // `.palette` (parts.css): no border, radius 10, `--bg`, `--mu` words;
@@ -223,7 +223,7 @@ impl SettingsView {
                     div()
                         .id(SharedString::from(format!("palette-{}", p.as_str())))
                         .role(Role::RadioButton)
-                        .aria_label(wraithgrid_themes::palette_label(tp))
+                        .aria_label(beekumi_themes::palette_label(tp))
                         .aria_toggled(if on { Toggled::True } else { Toggled::False })
                         .min_w(px(0.))
                         .p(z(6.))
@@ -274,7 +274,7 @@ impl SettingsView {
                                 .px(z(2.))
                                 .pb(z(2.))
                                 .text_size(z(12.))
-                                .child(wraithgrid_themes::palette_label(tp)),
+                                .child(beekumi_themes::palette_label(tp)),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.update(cx, move |s| s.terminal_palette = p)
@@ -302,9 +302,9 @@ impl SettingsView {
         let s = self.config.settings.clone();
         let theme = cx.theme().clone();
         let (_, drawn) = self.picked_and_drawn(crate::theme::system_dark(window));
-        let term = wraithgrid_themes::terminal_theme(
-            wraithgrid_themes::TerminalPalette::parse(s.terminal_palette.as_str())
-                .unwrap_or(wraithgrid_themes::TerminalPalette::Match),
+        let term = beekumi_themes::terminal_theme(
+            beekumi_themes::TerminalPalette::parse(s.terminal_palette.as_str())
+                .unwrap_or(beekumi_themes::TerminalPalette::Match),
             &drawn,
         );
         let (fill, fill2) = (super::fill(cx), super::fill2(cx));
@@ -418,7 +418,7 @@ impl SettingsView {
     pub(super) fn accent_swatches(&self, picked: &AppTheme, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme().clone();
         let current = self.config.settings.accent;
-        let own = rgba_h(UiColors::from_vars(&wraithgrid_themes::theme_vars(&picked.theme)).accent);
+        let own = rgba_h(UiColors::from_vars(&beekumi_themes::theme_vars(&picked.theme)).accent);
         let (line2, hover_line) = (theme.foreground.opacity(0.13), theme.ring);
         let swatch = |a: Accent, color: Hsla, cx: &mut Context<Self>| {
             let on = current == a;
@@ -502,10 +502,9 @@ impl SettingsView {
         let s = self.config.settings.clone();
         let theme = cx.theme().clone();
         let follow = s.theme == ThemePreference::System;
-        let dark =
-            wraithgrid_themes::pick_theme(&self.themes, &s.theme_dark, ThemeName::Dark).clone();
+        let dark = beekumi_themes::pick_theme(&self.themes, &s.theme_dark, ThemeName::Dark).clone();
         let light =
-            wraithgrid_themes::pick_theme(&self.themes, &s.theme_light, ThemeName::Light).clone();
+            beekumi_themes::pick_theme(&self.themes, &s.theme_light, ThemeName::Light).clone();
         let drawn_id = picked.id.clone();
         let cards: Vec<AnyElement> = self
             .themes
@@ -521,7 +520,7 @@ impl SettingsView {
                     } else {
                         t!("Light")
                     },
-                    match (&t.author, wraithgrid_themes::of_plugin(&t.id)) {
+                    match (&t.author, beekumi_themes::of_plugin(&t.id)) {
                         _ if t.built_in => String::new(),
                         (Some(plugin), true) => format!(" · {plugin}"),
                         _ => format!(" {}", t!("· yours")),
@@ -754,7 +753,7 @@ impl SettingsView {
         };
         let ts = crate::theme::theme_settings(&self.config.settings);
         let dark_os = crate::theme::system_dark(window);
-        let (picked, _) = wraithgrid_themes::drawn_theme(&self.themes, &ts, dark_os);
+        let (picked, _) = beekumi_themes::drawn_theme(&self.themes, &ts, dark_os);
         let mut list = div()
             .id("theme-menu")
             .role(Role::Menu)
@@ -844,7 +843,7 @@ impl SettingsView {
                         })),
                     )
                     // A plugin's goes with the plugin.
-                    .when(!t.built_in && !wraithgrid_themes::of_plugin(&t.id), |d| {
+                    .when(!t.built_in && !beekumi_themes::of_plugin(&t.id), |d| {
                         d.child(div().h(px(1.)).my(z(4.)).bg(sep)).child(
                             item(
                                 "tm-delete",
@@ -907,7 +906,7 @@ fn outer_ring(color: Hsla, width: f32) -> Vec<BoxShadow> {
     }]
 }
 
-fn rgba_h(c: wraithgrid_themes::Rgba) -> Hsla {
+fn rgba_h(c: beekumi_themes::Rgba) -> Hsla {
     Rgba {
         r: c.r,
         g: c.g,
@@ -919,7 +918,7 @@ fn rgba_h(c: wraithgrid_themes::Rgba) -> Hsla {
 
 /// A small window drawn in a theme's own colors: sidebar, a chat bubble, the accent.
 fn theme_preview(t: &ThemeFile, on: bool, edge: Hsla) -> Div {
-    let c = UiColors::from_vars(&wraithgrid_themes::theme_vars(t));
+    let c = UiColors::from_vars(&beekumi_themes::theme_vars(t));
     // `.thm-ln`: the faint colour at 55%, the first sidebar line the text colour at 90%.
     let line = |color: Hsla, short: bool| {
         div().h(z(4.)).rounded(z(2.)).bg(color).map(|d| {
@@ -996,7 +995,7 @@ fn theme_preview(t: &ThemeFile, on: bool, edge: Hsla) -> Div {
 fn font_preview(
     family: SharedString,
     size: f32,
-    t: &wraithgrid_themes::TerminalTheme,
+    t: &beekumi_themes::TerminalTheme,
     fallback: Hsla,
 ) -> Stateful<Div> {
     let hex = |h: &str| crate::shell::parse_hex(h).unwrap_or(fallback);

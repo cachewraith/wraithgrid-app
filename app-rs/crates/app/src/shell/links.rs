@@ -1,6 +1,6 @@
-//! `wraithgrid://clone` links (#252), the window's side: a link from argv, a second launch or
+//! `beekumi://clone` links (#252), the window's side: a link from argv, a second launch or
 //! macOS's open-URL event opens New project on "A Git repository", filled in from it
-//! (`wraithgrid_core::deep_link`); its question goes in the new project's first chat box. A
+//! (`beekumi_core::deep_link`); its question goes in the new project's first chat box. A
 //! link never clones or sends anything by itself: the user presses Clone, then Send.
 
 use gpui_kit::*;
@@ -38,12 +38,12 @@ impl Shell {
         }
     }
 
-    /// New project, filled in from the link. A link that isn't one Wraithgrid takes (another
+    /// New project, filled in from the link. A link that isn't one Beekumi takes (another
     /// action, a local or plain-http repository, an odd branch) only shows the window.
     fn open_clone_link(&mut self, link: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let parsed = match wraithgrid_core::deep_link::parse_clone_link(link) {
+        let parsed = match beekumi_core::deep_link::parse_clone_link(link) {
             Ok(l) => l,
-            Err(e) => return eprintln!("[wraithgrid] link not taken: {e:?}"),
+            Err(e) => return eprintln!("[beekumi] link not taken: {e:?}"),
         };
         // A clone already running in New project carries on; the new link waits its turn.
         if let Some(Modal::NewProject(d)) = &self.modal {

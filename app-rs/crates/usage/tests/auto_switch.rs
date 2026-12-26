@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use wraithgrid_usage::*;
+use beekumi_usage::*;
 
 const NOW: i64 = 1_000_000_000_000;
 
@@ -12,7 +12,7 @@ fn acct(id: &str, cli: &str, signed_in: bool) -> UsageAccount {
         name: id.into(),
         cli: cli.into(),
         signed_in,
-        config_dir: format!("/home/u/.wraithgrid/accounts/{id}").into(),
+        config_dir: format!("/home/u/.beekumi/accounts/{id}").into(),
     }
 }
 

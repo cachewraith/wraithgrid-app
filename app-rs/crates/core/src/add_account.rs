@@ -97,7 +97,7 @@ mod tests {
             id: id.into(),
             name: name.into(),
             cli,
-            config_dir: format!("~/.wraithgrid/accounts/{id}"),
+            config_dir: format!("~/.beekumi/accounts/{id}"),
             color: "#7c5cff".into(),
             signed_in: true,
             imported: false,

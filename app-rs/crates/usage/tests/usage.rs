@@ -4,9 +4,9 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use beekumi_usage::*;
 use chrono::{Local, TimeZone};
 use serde_json::{json, Value};
-use wraithgrid_usage::*;
 
 const DAY: i64 = 86_400_000;
 

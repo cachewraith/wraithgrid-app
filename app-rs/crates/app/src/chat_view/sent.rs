@@ -6,10 +6,10 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use beekumi_chat::sent::{sent_markdown, Sent, COMMAND_TINT, MENTION_TINT};
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
-use wraithgrid_chat::sent::{sent_markdown, Sent, COMMAND_TINT, MENTION_TINT};
 
 /// A message's text and its Markdown (None: it has none).
 type Known = (String, Option<Rc<Sent>>);

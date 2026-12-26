@@ -3,7 +3,7 @@
 //! numbers out.
 
 use crate::theme::{ThemeColor, ThemeFile};
-use wraithgrid_i18n::{mark, tr};
+use beekumi_i18n::{mark, tr};
 
 fn rgb(hex: &str) -> [f64; 3] {
     let n = hex

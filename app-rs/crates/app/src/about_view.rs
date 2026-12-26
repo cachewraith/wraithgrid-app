@@ -5,10 +5,10 @@
 //! Motion as 2.16: the status sweeps while it checks, downloads or installs, the version list
 //! stays in view while the notes scroll, picked notes fade in; narrow, it stacks.
 
+use beekumi_i18n::{mark, t, tr};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::{mark, t, tr};
 
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::ActiveTheme as _;
@@ -16,12 +16,12 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::a11y::A11y as _;
-use wraithgrid_core::paths::current_user_data_dir;
-use wraithgrid_core::release_notes::{
+use beekumi_core::paths::current_user_data_dir;
+use beekumi_core::release_notes::{
     cmp_versions, note_parts, parse_whats_new, release_page_url, NoteParts, NotesView,
 };
-use wraithgrid_core::update::{self, CheckResult, PackageKind, ReleaseInfo};
-use wraithgrid_core::update_mac;
+use beekumi_core::update::{self, CheckResult, PackageKind, ReleaseInfo};
+use beekumi_core::update_mac;
 
 use crate::page::{z, Btn};
 use crate::runtime::APP_VERSION;
@@ -49,7 +49,7 @@ fn notes_file() -> PathBuf {
 /// Records this run in release-notes.json (the version that ran last), once at launch; the
 /// version that ran before when the app was updated.
 pub fn record_launch() -> Option<String> {
-    wraithgrid_core::release_notes::start(&notes_file(), APP_VERSION)
+    beekumi_core::release_notes::start(&notes_file(), APP_VERSION)
 }
 
 /// After every check that reached GitHub: keeps the latest release's notes for after the
@@ -60,10 +60,10 @@ pub fn after_check(result: &CheckResult, launch: bool) -> Option<(String, String
     else {
         return None;
     };
-    wraithgrid_core::release_notes::remember(&notes_file(), latest);
+    beekumi_core::release_notes::remember(&notes_file(), latest);
     let state = current_user_data_dir().join("update-notified.json");
     (launch && matches!(result, CheckResult::Available { .. }))
-        .then(|| wraithgrid_core::release_notes::notice_once(&state, APP_VERSION, latest))
+        .then(|| beekumi_core::release_notes::notice_once(&state, APP_VERSION, latest))
         .flatten()
 }
 
@@ -76,7 +76,7 @@ pub(crate) fn in_place() -> Result<PackageKind, &'static str> {
 }
 
 /// `in_place` for this kind and executable: a build from source can't; on macOS (#218) only an
-/// installed `Wraithgrid.app` can, not one run from the dmg or Downloads (App Translocation).
+/// installed `Beekumi.app` can, not one run from the dmg or Downloads (App Translocation).
 pub(crate) fn in_place_for(kind: PackageKind, exe: &Path) -> Result<PackageKind, &'static str> {
     match kind {
         PackageKind::Manual => Err(update::MANUAL),
@@ -95,7 +95,7 @@ pub(crate) fn in_place_note(in_place: Result<PackageKind, &'static str>) -> Opti
     in_place.err().filter(|why| *why != update::MANUAL).map(tr)
 }
 
-/// macOS (#218): replaces this `Wraithgrid.app` with the one in the downloaded zip
+/// macOS (#218): replaces this `Beekumi.app` with the one in the downloaded zip
 /// (`update_mac::install`: signature checked, the old app back on any failure, the admin
 /// password asked once for a folder we can't write to). Ok(the command that opens the new app
 /// once this process has quit); never `current_exe()`, a path inside the replaced bundle.
@@ -103,7 +103,7 @@ pub(crate) fn install_mac(zip: &Path) -> Result<(String, Vec<String>), String> {
     let exe = std::env::current_exe().unwrap_or_default();
     let bundle = update_mac::bundle_of(&exe).ok_or_else(|| tr(update::MANUAL).to_string())?;
     update_mac::install(zip, &bundle, &update_mac::run).map_err(|e| {
-        eprintln!("[wraithgrid] update: {e}");
+        eprintln!("[beekumi] update: {e}");
         mac_install_error(&e).to_string()
     })?;
     Ok(update_mac::relaunch_command(std::process::id(), &bundle))
@@ -148,7 +148,7 @@ pub fn attach(
 }
 
 pub enum AboutEvent {
-    /// Settings → check for updates when Wraithgrid starts.
+    /// Settings → check for updates when Beekumi starts.
     CheckOnLaunch(bool),
 }
 
@@ -181,7 +181,7 @@ struct Entry {
 impl AboutView {
     fn new(shell: WeakEntity<Shell>, on_launch: bool, cx: &mut Context<Self>) -> Self {
         let bundled = parse_whats_new(WHATS_NEW);
-        let notes = wraithgrid_core::release_notes::view(&notes_file(), APP_VERSION, &bundled);
+        let notes = beekumi_core::release_notes::view(&notes_file(), APP_VERSION, &bundled);
         let observe = shell
             .upgrade()
             .map(|s| cx.observe(&s, |_, _, cx| cx.notify()));
@@ -357,7 +357,10 @@ impl AboutView {
                         version = release.version
                     )
                 } else {
-                    t!("{version} is downloaded. Restart Wraithgrid to finish; running panes close.", version = release.version)
+                    t!(
+                        "{version} is downloaded. Restart Beekumi to finish; running panes close.",
+                        version = release.version
+                    )
                 })
             }
             UpdateState::Installing(version) => {
@@ -365,7 +368,7 @@ impl AboutView {
                 steps = Some(steps_row(3, false, 100, checked, narrow, cx));
                 sweeping(
                     t!(
-                        "Installing {version}. Wraithgrid restarts when it is done.",
+                        "Installing {version}. Beekumi restarts when it is done.",
                         version = version
                     ),
                     cx,
@@ -411,7 +414,7 @@ impl AboutView {
             }
             UpdateState::Current(at) => {
                 target = None;
-                let ago = ago(*at, wraithgrid_usage::now_ms());
+                let ago = ago(*at, beekumi_usage::now_ms());
                 ok(t!(
                     "Up to date · checked {ago}",
                     ago = crate::lang::ago_words(&ago)
@@ -524,7 +527,7 @@ impl AboutView {
                             .min_w(px(0.))
                             .flex()
                             .flex_col()
-                            .child(div().text_size(z(13.)).text_color(fa).child("Wraithgrid"))
+                            .child(div().text_size(z(13.)).text_color(fa).child("Beekumi"))
                             .child(
                                 div()
                                     .mt(z(2.))
@@ -610,14 +613,14 @@ impl AboutView {
                         Switch::new("upd-launch")
                             .color(acct)
                             .checked(on)
-                            .accessibility_label(t!("Check when Wraithgrid starts"))
+                            .accessibility_label(t!("Check when Beekumi starts"))
                             .on_click(cx.listener(move |this, v: &bool, _, cx| {
                                 this.on_launch = *v;
                                 cx.emit(AboutEvent::CheckOnLaunch(*v));
                                 cx.notify();
                             })),
                     )
-                    .child(div().flex_1().child(t!("Check when Wraithgrid starts")))
+                    .child(div().flex_1().child(t!("Check when Beekumi starts")))
                     .child(
                         div()
                             .ml_auto()
@@ -1273,25 +1276,25 @@ fn ago(then: i64, now: i64) -> String {
 /// "Nov 5, 2026" from `2026-11-05` or an ISO time.
 fn format_date(iso: &str) -> Option<String> {
     let day = chrono::NaiveDate::parse_from_str(iso.get(..10)?, "%Y-%m-%d").ok()?;
-    Some(wraithgrid_i18n::date(&day))
+    Some(beekumi_i18n::date(&day))
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
-    use wraithgrid_core::update::{PackageKind, MANUAL};
-    use wraithgrid_core::update_mac::{ADMIN_REFUSED, MOVE_TO_APPLICATIONS, SWAP_FAILED};
+    use beekumi_core::update::{PackageKind, MANUAL};
+    use beekumi_core::update_mac::{ADMIN_REFUSED, MOVE_TO_APPLICATIONS, SWAP_FAILED};
 
     use super::{can_retry, in_place_for, in_place_note, mac_install_error};
 
     #[test]
     fn which_copies_update_in_place() {
-        let installed = Path::new("/Applications/Wraithgrid.app/Contents/MacOS/Wraithgrid");
+        let installed = Path::new("/Applications/Beekumi.app/Contents/MacOS/Beekumi");
         let from_dmg = Path::new(
-            "/private/var/folders/x/AppTranslocation/1234/d/Wraithgrid.app/Contents/MacOS/Wraithgrid",
+            "/private/var/folders/x/AppTranslocation/1234/d/Beekumi.app/Contents/MacOS/Beekumi",
         );
-        let from_source = Path::new("/home/me/wraithgrid/app-rs/target/release/wraithgrid");
+        let from_source = Path::new("/home/me/beekumi/app-rs/target/release/beekumi");
         assert_eq!(
             in_place_for(PackageKind::Mac, installed),
             Ok(PackageKind::Mac)
@@ -1386,7 +1389,7 @@ mod tests {
         assert_eq!(super::ago(0, 3 * 3_600_000), "3h");
         assert_eq!(super::cap("web preview"), "Web preview");
         // The bundled notes parse into versions with New items.
-        let notes = wraithgrid_core::release_notes::parse_whats_new(super::WHATS_NEW);
+        let notes = beekumi_core::release_notes::parse_whats_new(super::WHATS_NEW);
         assert!(notes
             .iter()
             .any(|n| !super::note_parts(&n.notes).added.is_empty()));

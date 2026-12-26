@@ -1,28 +1,28 @@
 //! Computer use (#289) at the window: an agent's call becomes a question to the user or an
-//! action (`wraithgrid_computer`, on a thread of its own), and what it does is said in its chat:
+//! action (`beekumi_computer`, on a thread of its own), and what it does is said in its chat:
 //! over the box while it happens (`computer.rs`), in the transcript when the turn ends. Access
 //! is kept here only, and ends with the chat, a switch of account, or Stop.
 
+use beekumi_i18n::mark;
 use std::cell::RefMut;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use wraithgrid_i18n::mark;
 
+use beekumi_chat::{ChatStatus, ItemLevel};
+use beekumi_computer::engine::{doing, Done};
+use beekumi_computer::flow::{Call, Halt};
+use beekumi_computer::grants::{Grants, Who};
+use beekumi_computer::hands::Hands;
+use beekumi_computer::policy::App as Program;
+use beekumi_core::agent_tools::computer::Action;
+use beekumi_core::agent_tools::{access, ToolReply};
+use beekumi_core::config::{Config, Pane};
 use futures::channel::{mpsc, oneshot};
 use futures::future::{select, Either};
 use futures::StreamExt as _;
 use gpui_kit::*;
-use wraithgrid_chat::{ChatStatus, ItemLevel};
-use wraithgrid_computer::engine::{doing, Done};
-use wraithgrid_computer::flow::{Call, Halt};
-use wraithgrid_computer::grants::{Grants, Who};
-use wraithgrid_computer::hands::Hands;
-use wraithgrid_computer::policy::App as Program;
-use wraithgrid_core::agent_tools::computer::Action;
-use wraithgrid_core::agent_tools::{access, ToolReply};
-use wraithgrid_core::config::{Config, Pane};
 
 use super::Shell;
 use crate::computer::{ComputerLine, Ended, Question, Said};
@@ -160,7 +160,7 @@ impl Shell {
             let asked = match found {
                 Ok(Ok(app)) => this
                     .update(cx, |this, cx| this.computer_question(&who, app, &line, cx))
-                    .unwrap_or_else(|_| Err("The Wraithgrid window is closed.".into())),
+                    .unwrap_or_else(|_| Err("The Beekumi window is closed.".into())),
                 Ok(Err(e)) => Err(e),
                 Err(_) => Err("Computer use broke off. Try again.".into()),
             };

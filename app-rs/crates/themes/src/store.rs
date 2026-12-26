@@ -1,4 +1,4 @@
-//! Theme files in ~/.wraithgrid/themes (src/main/themes.ts): listed, imported (validated, then
+//! Theme files in ~/.beekumi/themes (src/main/themes.ts): listed, imported (validated, then
 //! written back in a normal form, never copied byte for byte), saved from the editor,
 //! deleted. Only files directly in that folder. Files are written exactly as the Electron
 //! app writes them (`JSON.stringify(theme, null, 2)` and a newline).
@@ -30,9 +30,9 @@ pub struct ThemeList {
 /// failures are the outer `anyhow` error (the TS throws; the app says "Could not …").
 pub type ThemeImport = Result<String, String>;
 
-/// Theme files people make or import: ~/.wraithgrid/themes/<id>.json
+/// Theme files people make or import: ~/.beekumi/themes/<id>.json
 pub fn themes_root(home: &Path) -> PathBuf {
-    home.join(".wraithgrid").join("themes")
+    beekumi_home::dir(home).join("themes")
 }
 
 /// `^[a-z0-9][a-z0-9-]{0,39}$`: a theme id, and so a file name.

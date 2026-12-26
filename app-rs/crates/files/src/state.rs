@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use wraithgrid_git::GitRunner;
+use beekumi_git::GitRunner;
 
 use crate::place;
 

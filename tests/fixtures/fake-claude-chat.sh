@@ -6,7 +6,7 @@
 # job that outlives the turn and reports back 2s later (claude-background.ndjson's shapes);
 # "edit files" changes the folder like an agent's turn (#170: a.txt edited, b.txt deleted,
 # new.bin written, notes.txt edited); "long chat" reports a context near the window, and
-# "Save what this chat learned" (its `wraithgrid-memory` block) answers with three bullets;
+# "Save what this chat learned" (its `beekumi-memory` block) answers with three bullets;
 # anything else is echoed back.
 sid=fake-new
 model=default
@@ -103,7 +103,7 @@ while IFS= read -r line; do
       say '{"type":"control_request","request_id":"req-1","request":{"subtype":"can_use_tool","tool_name":"Bash","display_name":"Bash","input":{"command":"rm -rf build","description":"Remove build"},"permission_suggestions":[],"tool_use_id":"toolu_1"}}' ;;
     # A step whose whole command is long and many lines (its hover tip must fit the window).
     *'"type":"user"'*'long command'*)
-      long='f=\"C:/Users/someone/.wraithgrid/accounts/work/projects/E--Work/2724e5ec-08ed-4b3d-a9d4-1523e592e2d5/tool-results/mcp-claude_ai_Task-list_tasks-1797323731148.txt\"; python -I -c \"\nimport json,sys\nd=json.load(open(sys.argv[1],encoding=\u0027utf-8\u0027))[\u0027data\u0027]\nfor c in d[\u0027columns\u0027]:\n  print(\u0027==\u0027,c[\u0027name\u0027].strip(),len(c[\u0027tasks\u0027]))\n  if c[\u0027slug\u0027]==\u0027done\u0027: continue\n  for t in c[\u0027tasks\u0027]:\n    print(f\u0027  SDT-{t[\u0027number\u0027]} [{t[\u0027priority\u0027]}] {t[\u0027title\u0027][:80]} | {t[\u0027assigneeName\u0027]} | due {(t[\u0027dueDate\u0027] or \u0027\u0027)[:10]}\u0027)\nprint(\u0027archived\u0027,len(d[\u0027archivedTasks\u0027]))\n\" \"$f\"'
+      long='f=\"C:/Users/someone/.beekumi/accounts/work/projects/E--Work/2724e5ec-08ed-4b3d-a9d4-1523e592e2d5/tool-results/mcp-claude_ai_Task-list_tasks-1797323731148.txt\"; python -I -c \"\nimport json,sys\nd=json.load(open(sys.argv[1],encoding=\u0027utf-8\u0027))[\u0027data\u0027]\nfor c in d[\u0027columns\u0027]:\n  print(\u0027==\u0027,c[\u0027name\u0027].strip(),len(c[\u0027tasks\u0027]))\n  if c[\u0027slug\u0027]==\u0027done\u0027: continue\n  for t in c[\u0027tasks\u0027]:\n    print(f\u0027  SDT-{t[\u0027number\u0027]} [{t[\u0027priority\u0027]}] {t[\u0027title\u0027][:80]} | {t[\u0027assigneeName\u0027]} | due {(t[\u0027dueDate\u0027] or \u0027\u0027)[:10]}\u0027)\nprint(\u0027archived\u0027,len(d[\u0027archivedTasks\u0027]))\n\" \"$f\"'
       say "{\"type\":\"assistant\",\"message\":{\"id\":\"ml\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"Bash\",\"input\":{\"command\":\"$long\",\"description\":\"Summarize open tasks per column\"}}]},\"parent_tool_use_id\":null}"
       say "{\"type\":\"control_request\",\"request_id\":\"req-1\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"display_name\":\"Bash\",\"input\":{\"command\":\"$long\",\"description\":\"Summarize open tasks per column\"},\"permission_suggestions\":[],\"tool_use_id\":\"toolu_1\"}}" ;;
     *'"type":"user"'*'in background'*)
@@ -182,9 +182,9 @@ while IFS= read -r line; do
       text "Working" "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." ;;
     # #183: a reply of its own, so the chat it starts gets its own name from it.
     # Project memory: "Save what this chat learned" gets a marked block of bullets.
-    *'"type":"user"'*'wraithgrid-memory'*)
+    *'"type":"user"'*'beekumi-memory'*)
       keep
-      text 'Durable facts for this folder:\n\n```wraithgrid-memory\n- Tests run with `bun test`; the API suite needs `PORT=4000`.\n- HTTP handlers live in src/api, one file per route.\n- Never edit generated files under src/gen.\n```' && result ;;
+      text 'Durable facts for this folder:\n\n```beekumi-memory\n- Tests run with `bun test`; the API suite needs `PORT=4000`.\n- HTTP handlers live in src/api, one file per route.\n- Never edit generated files under src/gen.\n```' && result ;;
     # A long chat: the last call's context near the 200k window (the meter, Start fresh).
     *'"type":"user"'*'long chat'*)
       keep

@@ -192,7 +192,7 @@ function annDescribe(el) {
     source: annSource(el)
   };
 }
-// Wraithgrid's own overlay (`[data-wg-annotate]`: the pins and the note's card) is not the
+// Beekumi's own overlay (`[data-wg-annotate]`: the pins and the note's card) is not the
 // page: its events are left alone, and it is never picked or highlighted.
 function annOurs(e) {
   const path = typeof e.composedPath === "function" ? e.composedPath() : [];
@@ -287,7 +287,7 @@ return (function annPicker(win, post) {
       for (const t of held)
         win.addEventListener(t, block, !0);
       style = doc.createElement("style");
-      style.setAttribute("data-wraithgrid-annotate", "");
+      style.setAttribute("data-beekumi-annotate", "");
       style.textContent = "*,*::before,*::after{cursor:crosshair!important;user-select:none!important}";
       (doc.head || doc.documentElement).appendChild(style);
       raf = win.requestAnimationFrame(loop);

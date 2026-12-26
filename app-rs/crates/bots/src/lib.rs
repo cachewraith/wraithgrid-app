@@ -13,12 +13,12 @@
 //! What a chat is known by here is its id from `core::chats`, which stays when the chat goes on
 //! under another account or CLI.
 
+use beekumi_i18n::t;
 use std::path::PathBuf;
 use std::time::Duration;
-use wraithgrid_i18n::t;
 
+use beekumi_chat::ChatItem;
 use serde::{Deserialize, Serialize};
-use wraithgrid_chat::ChatItem;
 
 mod book;
 mod bots;

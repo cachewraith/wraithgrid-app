@@ -12,9 +12,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use beekumi_core::config::LayoutNode;
+use beekumi_core::types::SplitDir;
 use gpui_kit::*;
-use wraithgrid_core::config::LayoutNode;
-use wraithgrid_core::types::SplitDir;
 
 /// `--ui-time` and a bit: the grid's moves.
 pub(super) const GRID_MS: u64 = 200;
@@ -247,9 +247,9 @@ impl GridMotion {
 #[cfg(test)]
 mod tests {
     use super::{folded, layout_boxes, GridMotion, GRID_MS};
+    use beekumi_core::config::LayoutNode;
+    use beekumi_core::types::SplitDir;
     use gpui_kit::{px, size, Bounds, Point};
-    use wraithgrid_core::config::LayoutNode;
-    use wraithgrid_core::types::SplitDir;
 
     fn pane(id: &str) -> LayoutNode {
         LayoutNode::Pane {

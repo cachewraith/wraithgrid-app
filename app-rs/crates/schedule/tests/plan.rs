@@ -4,9 +4,9 @@
 
 mod common;
 
+use beekumi_core::config::{ScheduleTarget, ScheduleWhen, ScheduledJob};
+use beekumi_schedule::*;
 use common::{at, job, TZ};
-use wraithgrid_core::config::{ScheduleTarget, ScheduleWhen, ScheduledJob};
-use wraithgrid_schedule::*;
 
 fn limits(five: Option<(f64, i64)>, week: Option<(f64, i64)>) -> Limits {
     let w = |x: Option<(f64, i64)>| {
@@ -284,7 +284,7 @@ fn a_tick_learns_the_next_run_runs_due_jobs_and_records_missed_ones() {
         panic!("expected an update")
     };
     assert_eq!(missed.runs[0].result, "missed");
-    assert_eq!(missed.runs[0].note, "Wraithgrid was not running");
+    assert_eq!(missed.runs[0].note, "Beekumi was not running");
     assert!(missed.enabled && missed.next_at.is_some());
     // A missed one-off is off for good.
     let once = ScheduledJob {

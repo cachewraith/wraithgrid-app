@@ -1,11 +1,11 @@
 //! One request to a tracker and what can go wrong with it, said so the user knows what to do.
 //! Redirects are never followed: the token goes to the address the user gave and nowhere else.
 
+use beekumi_i18n::{t, tn};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
-use wraithgrid_i18n::{t, tn};
 
-use wraithgrid_core::task_link::TaskSource;
+use beekumi_core::task_link::TaskSource;
 
 const TIMEOUT: Duration = Duration::from_secs(25);
 
@@ -154,7 +154,7 @@ pub fn ureq_http(req: &Request) -> Result<Response, NoAnswer> {
             ureq::Proxy::try_from_env()
         })
         .tls_config(ureq::tls::TlsConfig::builder().root_certs(roots()).build())
-        .user_agent("Wraithgrid")
+        .user_agent("Beekumi")
         .build()
         .into();
     let sent = match &req.body {

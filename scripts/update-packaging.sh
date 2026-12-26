@@ -17,25 +17,25 @@ sha() {
   [[ "$h" =~ ^[0-9a-f]{64}$ ]] || { echo "no hash for $1 in v$version" >&2; exit 1; }
   printf '%s' "$h"
 }
-mac_arm="$(sha "Wraithgrid-$version-mac-arm64.dmg")"
-mac_x64="$(sha "Wraithgrid-$version-mac-x64.dmg")"
-win="$(sha "Wraithgrid-Setup-$version-x64.exe")"
-pac="$(sha "wraithgrid-$version-x64.pacman")"
+mac_arm="$(sha "Beekumi-$version-mac-arm64.dmg")"
+mac_x64="$(sha "Beekumi-$version-mac-x64.dmg")"
+win="$(sha "Beekumi-Setup-$version-x64.exe")"
+pac="$(sha "beekumi-$version-x64.pacman")"
 hash='(@[A-Z0-9_]+@|[0-9a-f]{64})'
 
 sed -E -i.bak \
   -e "s/^(  version )\"[^\"]*\"/\1\"$version\"/" \
   -e "s/^(  sha256 arm: +)\"$hash\"/\1\"$mac_arm\"/" \
   -e "s/^( +intel: )\"$hash\"/\1\"$mac_x64\"/" \
-  "$pkg/homebrew/wraithgrid.rb"
+  "$pkg/homebrew/beekumi.rb"
 
 for f in "$pkg"/winget/*.yaml; do
   sed -E -i.bak -e "s/^PackageVersion: .*/PackageVersion: $version/" "$f"
 done
 sed -E -i.bak \
-  -e "s#releases/download/v[^/]+/Wraithgrid-Setup-[^/]+-x64\.exe#releases/download/v$version/Wraithgrid-Setup-$version-x64.exe#" \
+  -e "s#releases/download/v[^/]+/Beekumi-Setup-[^/]+-x64\.exe#releases/download/v$version/Beekumi-Setup-$version-x64.exe#" \
   -e "s/^(    InstallerSha256: )'$hash'/\1'$win'/" \
-  "$pkg/winget/cachewraith.Wraithgrid.installer.yaml"
+  "$pkg/winget/cachewraith.Beekumi.installer.yaml"
 
 sed -E -i.bak \
   -e "s/^pkgver=.*/pkgver=$version/" \

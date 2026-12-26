@@ -1,17 +1,17 @@
 //! Voice typing: the microphone, recorded on this computer, turned into text by a local Whisper
 //! model (whisper.cpp), so speech never leaves the machine. The webview can't do it: WebKitGTK has
 //! no speech recognition and WebView2's needs a cloud key. The model (multilingual "small", q5_1)
-//! is downloaded once into `~/.wraithgrid/models`, checked against a pinned SHA-256, and shared by
+//! is downloaded once into `~/.beekumi/models`, checked against a pinned SHA-256, and shared by
 //! every user-data dir. While recording, `live` re-reads what was said so far every moment so the
 //! box shows the words as they're spoken. ipc/voice.rs is the channel side.
 
+use beekumi_i18n::t;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::t;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
@@ -31,10 +31,9 @@ pub const MAX_SECS: u64 = 300;
 /// Shorter than this is a click, not speech.
 const MIN_SAMPLES: usize = (RATE as usize) * 3 / 10;
 
-/// `~/.wraithgrid/models/<file>`.
+/// `~/.beekumi/models/<file>`.
 pub fn model_path() -> PathBuf {
-    wraithgrid_core::paths::home_dir()
-        .join(".wraithgrid")
+    beekumi_home::dir(&beekumi_core::paths::home_dir())
         .join("models")
         .join(MODEL_FILE)
 }
@@ -80,7 +79,7 @@ fn fetch(
         .map_err(unsaved)?;
     // Every user-data dir shares the folder: one app writes the file at a time.
     file.try_lock()
-        .map_err(|_| t!("Another Wraithgrid is downloading the speech model.").to_string())?;
+        .map_err(|_| t!("Another Beekumi is downloading the speech model.").to_string())?;
     // A connection that drops is tried again for as long as each try brings something.
     loop {
         let before = file.seek(SeekFrom::End(0)).map_err(unsaved)?;
@@ -372,7 +371,7 @@ pub fn live(
                         }
                     }
                     Err(_) if flag.load(Ordering::Relaxed) => break,
-                    Err(e) => eprintln!("wraithgrid: voice: live pass: {e}"),
+                    Err(e) => eprintln!("beekumi: voice: live pass: {e}"),
                 }
             }
             Written {
@@ -507,7 +506,7 @@ where
                 }
                 peak.store(loudest.to_bits(), Ordering::Relaxed);
             },
-            |e| eprintln!("wraithgrid: microphone: {e}"),
+            |e| eprintln!("beekumi: microphone: {e}"),
             None,
         )
         .map_err(|e| t!("Couldn't open the microphone: {e}", e = e))
@@ -820,7 +819,7 @@ mod tests {
         let other = std::fs::File::create(dir.join("m.bin.part")).unwrap();
         other.lock().unwrap();
         let e = fetch(&path, &url, 1000, "00", |_, _| {}).unwrap_err();
-        assert!(e.contains("Another Wraithgrid"), "{e}");
+        assert!(e.contains("Another Beekumi"), "{e}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -920,7 +919,7 @@ mod tests {
         assert_eq!(e.transcribe_in(&[0.5; 100], None).unwrap(), "");
     }
 
-    /// Downloads the real model if missing (into `$HOME/.wraithgrid/models`) and
+    /// Downloads the real model if missing (into `$HOME/.beekumi/models`) and
     /// transcribes a 16-bit mono WAV: `WG_VOICE_WAV=jfk.wav HOME=$(mktemp -d) cargo test
     /// --no-default-features voice::tests::live -- --ignored --nocapture`.
     #[test]

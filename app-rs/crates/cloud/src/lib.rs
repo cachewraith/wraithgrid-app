@@ -1,4 +1,4 @@
-//! The Wraithgrid account: signing the desktop in to wraithgrid-server and calling it. A pure
+//! The Beekumi account: signing the desktop in to wraithgrid-server and calling it. A pure
 //! library: the app injects HTTP and drives the browser and timers itself.
 //!
 //! Sign-in is RFC 8252 (loopback redirect + PKCE): the app listens on 127.0.0.1, opens the
@@ -22,7 +22,7 @@ pub use pkce::Pkce;
 pub use session::{install_id, write_private, SavedSession, INSTALL_ID_FILE, SESSION_FILE};
 pub use stats::{local_day, valid_event, UsageStats, STATS_FILE};
 
-/// The production server; `WRAITHGRID_SERVER_URL` replaces it (dev: `http://localhost:3000`).
+/// The production server; `BEEKUMI_SERVER_URL` replaces it (dev: `http://localhost:3000`).
 pub const DEFAULT_SERVER: &str = "https://api.wraithgrid.cachewraith.com";
 
 /// Providers the browser sign-in (`/v1/desktop/authorize`) accepts (`OAuthProvider` in
@@ -104,7 +104,7 @@ pub fn device_name() -> String {
     let from_env = std::env::var("COMPUTERNAME").ok();
     let from_proc = || std::fs::read_to_string("/proc/sys/kernel/hostname").ok();
     let from_cmd = || {
-        wraithgrid_process::background("hostname")
+        beekumi_process::background("hostname")
             .output()
             .ok()
             .filter(|o| o.status.success())
@@ -125,7 +125,7 @@ fn clean_name(raw: &str) -> String {
         .take(64)
         .collect();
     if name.is_empty() {
-        "Wraithgrid desktop".to_owned()
+        "Beekumi desktop".to_owned()
     } else {
         name
     }
@@ -175,7 +175,7 @@ mod tests {
     #[test]
     fn device_names_are_cleaned() {
         assert_eq!(clean_name("  thinkpad\n"), "thinkpad");
-        assert_eq!(clean_name(""), "Wraithgrid desktop");
+        assert_eq!(clean_name(""), "Beekumi desktop");
         assert_eq!(clean_name(&"x".repeat(100)).len(), 64);
     }
 }

@@ -3,15 +3,15 @@
 //! Open, and the viewer's content. Viewing never starts a CLI or attaches to a pty: a
 //! terminal's screen is the host's own copy, read again every second.
 
+use beekumi_i18n::{t, tn};
 use std::collections::HashMap;
 use std::time::Duration;
-use wraithgrid_i18n::{t, tn};
 
+use beekumi_chat::ChatItem;
+use beekumi_core::config::Pane;
+use beekumi_core::layout::{pane_ids, shown_layout};
+use beekumi_core::types::PaneView;
 use gpui_kit::*;
-use wraithgrid_chat::ChatItem;
-use wraithgrid_core::config::Pane;
-use wraithgrid_core::layout::{pane_ids, shown_layout};
-use wraithgrid_core::types::PaneView;
 
 use super::Shell;
 use crate::running_view::{
@@ -214,9 +214,9 @@ impl Shell {
                 break;
             }
         }));
-        // `WRAITHGRID_RUNNING_PICK=1|stop-all` (debug builds), 3 s in: the viewer opens on
+        // `BEEKUMI_RUNNING_PICK=1|stop-all` (debug builds), 3 s in: the viewer opens on
         // the first row, or every row is stopped (as Stop all does once confirmed).
-        if let Some(pick) = std::env::var("WRAITHGRID_RUNNING_PICK")
+        if let Some(pick) = std::env::var("BEEKUMI_RUNNING_PICK")
             .ok()
             .filter(|_| cfg!(debug_assertions))
         {
@@ -238,10 +238,10 @@ impl Shell {
         cx.notify();
     }
 
-    /// `WRAITHGRID_OPEN=running` (debug builds): the page, after `WRAITHGRID_RUNNING_AFTER`
+    /// `BEEKUMI_OPEN=running` (debug builds): the page, after `BEEKUMI_RUNNING_AFTER`
     /// seconds when set (so the grid starts its chats and terminals first).
     pub(super) fn open_running_from_env(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let after = std::env::var("WRAITHGRID_RUNNING_AFTER")
+        let after = std::env::var("BEEKUMI_RUNNING_AFTER")
             .ok()
             .and_then(|s| s.parse::<u64>().ok());
         let Some(secs) = after else {
@@ -258,7 +258,7 @@ impl Shell {
 
     /// What runs now into the page, and its first-seen times kept.
     fn refresh_running(&mut self, cx: &mut Context<Self>) {
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         let groups = self.running_now(cx);
         let keys: Vec<String> = groups.all().iter().map(RunRow::key).collect();
         self.running.since.retain(|k, _| keys.contains(k));
@@ -293,7 +293,7 @@ impl Shell {
         }
         // The rows go now (the host says so within a second); a pane not drawn while this
         // page shows still reads as ended in the sidebar, as its exit bar will say.
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         for r in rows.iter().filter(|r| r.kind == RunKind::Terminal) {
             self.states.insert(r.id.clone(), "exited".into());
             if self.terminals.contains_key(&r.id) {
@@ -397,7 +397,7 @@ fn chat_peek(c: &crate::chat_view::ChatView) -> Peek {
     let live =
         crate::chat_view::in_running_turn(&thread.items, thread.busy, thread.turn_started_at);
     let cwd = c.folder();
-    let home = wraithgrid_core::paths::home_dir()
+    let home = beekumi_core::paths::home_dir()
         .to_string_lossy()
         .into_owned();
     let items: Vec<PeekLine> = thread
@@ -412,7 +412,7 @@ fn chat_peek(c: &crate::chat_view::ChatView) -> Peek {
             })),
             ChatItem::Assistant { text, .. } => Some(PeekLine::Agent(text.clone())),
             ChatItem::Tool(t) => {
-                use wraithgrid_chat::present::{step_text, tool_state, ToolState};
+                use beekumi_chat::present::{step_text, tool_state, ToolState};
                 let state = tool_state(t, live(ix, it));
                 let asked = t
                     .approval
@@ -441,7 +441,7 @@ fn chat_peek(c: &crate::chat_view::ChatView) -> Peek {
             }
             ChatItem::Notice { text, level, .. } => Some(PeekLine::Note {
                 text: text.clone(),
-                error: *level == wraithgrid_chat::ItemLevel::Error,
+                error: *level == beekumi_chat::ItemLevel::Error,
             }),
             ChatItem::Handoff { divider, .. } => Some(PeekLine::Note {
                 text: divider.clone(),

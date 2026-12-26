@@ -1,4 +1,4 @@
-//! What a message asks of Wraithgrid itself. `/` as Telegram has it; Slack keeps `/` for its own
+//! What a message asks of Beekumi itself. `/` as Telegram has it; Slack keeps `/` for its own
 //! commands and refuses unknown ones, so `!` does the same (both work in both).
 
 use crate::Platform;
@@ -88,7 +88,7 @@ pub fn help(platform: Platform) -> String {
         .map(|(name, does)| format!("{bang}{name}: {does}"))
         .collect();
     format!(
-        "Write a message, and an agent on your computer works on it. This conversation is one chat in Wraithgrid; you can go on with it there too.\n\n{}",
+        "Write a message, and an agent on your computer works on it. This conversation is one chat in Beekumi; you can go on with it there too.\n\n{}",
         list.join("\n")
     )
 }

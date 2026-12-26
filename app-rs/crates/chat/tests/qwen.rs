@@ -1,6 +1,6 @@
 //! qwen's stream-json, as qwen 0.30.6 wrote it for one turn with an approved shell command.
 
-use wraithgrid_chat::{chat_adapter_for, ApprovalDecision, ChatAdapter, ChatEvent, ToolKind};
+use beekumi_chat::{chat_adapter_for, ApprovalDecision, ChatAdapter, ChatEvent, ToolKind};
 
 fn decode(adapter: &mut dyn ChatAdapter, lines: &str) -> Vec<ChatEvent> {
     lines

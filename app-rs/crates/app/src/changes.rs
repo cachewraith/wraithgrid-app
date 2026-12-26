@@ -9,7 +9,7 @@
 //! uncommitted changes after a confirm; the Git menu asks here too, #162); an agent can draft
 //! the message and the pull request's text (draft.rs, #275).
 //!
-//! Git runs off the UI thread through the `wraithgrid-git` crate (the Tauri backend's calls);
+//! Git runs off the UI thread through the `beekumi-git` crate (the Tauri backend's calls);
 //! the status and diff are polled every 5 s while the panel is open. Long diffs and histories
 //! are GPUI `list`s, so only the rows on screen are laid out.
 
@@ -30,17 +30,17 @@ mod threads;
 pub(crate) mod ui;
 
 use crate::tokens::cpx;
+use beekumi_i18n::{mark, t, tr};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use wraithgrid_i18n::{mark, t, tr};
 
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use wraithgrid_git::comments::{track, Comment, Track};
-use wraithgrid_git::{
+use beekumi_git::comments::{track, Comment, Track};
+use beekumi_git::{
     branch_diff, git_diff, git_show, git_status, parse_patch, turn_diff, GitChange, GitCli,
     GitDiff, GitStatus, Unavailable,
 };
@@ -76,7 +76,7 @@ pub struct PaneInfo {
     /// `running`, `idle` …: a turn starting or ending moves Last turn.
     pub status: String,
     /// Its project's Linear team and Jira projects (Tasks).
-    pub scopes: Vec<wraithgrid_core::task_link::TaskScope>,
+    pub scopes: Vec<beekumi_core::task_link::TaskScope>,
 }
 
 /// The panel's options from Settings (`usePref`).
@@ -98,7 +98,7 @@ pub struct Prefs {
 
 impl Prefs {
     pub fn from(prefs: &serde_json::Map<String, serde_json::Value>) -> Prefs {
-        use wraithgrid_core::prefs::{activity_interval_ms, flag, text};
+        use beekumi_core::prefs::{activity_interval_ms, flag, text};
         Prefs {
             split: text(prefs, "diffLayout") == "split",
             collapsed: flag(prefs, "diffCollapsed"),
@@ -891,7 +891,7 @@ impl ChangesPanel {
         cx.spawn(async move |this, cx| {
             let r = cx
                 .background_spawn(async move {
-                    wraithgrid_git::discard_file(&GitCli::default(), &cwd, &path, &stamp)
+                    beekumi_git::discard_file(&GitCli::default(), &cwd, &path, &stamp)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {

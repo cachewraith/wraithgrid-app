@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use wraithgrid_core::agent_tools::computer::Action;
+use beekumi_core::agent_tools::computer::Action;
 
 use crate::engine::Done;
 use crate::flow::{Call, Flow};

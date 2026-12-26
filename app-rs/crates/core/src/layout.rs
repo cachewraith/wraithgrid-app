@@ -1,7 +1,7 @@
 //! Pure operations on a workspace's split tree (`src/renderer/layout/tree.ts`).
 
+use beekumi_i18n::t;
 use std::collections::HashSet;
-use wraithgrid_i18n::t;
 
 use crate::config::LayoutNode;
 use crate::types::SplitDir;

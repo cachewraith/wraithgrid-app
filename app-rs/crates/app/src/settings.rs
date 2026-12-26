@@ -22,15 +22,15 @@ use serde_json::Value;
 
 use crate::a11y::A11y as _;
 use crate::cloud::Cloud;
-use wraithgrid_core::agent_cli::AgentCli;
-use wraithgrid_core::args::{format_args, parse_args};
-use wraithgrid_core::config::{Config, Settings};
-use wraithgrid_core::paths::{contract_home, home_dir, themes_root};
-use wraithgrid_core::platform::{BinaryCheck, ShellOption};
-use wraithgrid_core::types::*;
-use wraithgrid_i18n::{mark, t, tr};
-use wraithgrid_mods::shared_config::SharedReportEntry;
-use wraithgrid_themes::{AppTheme, ThemeProblem};
+use beekumi_core::agent_cli::AgentCli;
+use beekumi_core::args::{format_args, parse_args};
+use beekumi_core::config::{Config, Settings};
+use beekumi_core::paths::{contract_home, home_dir, themes_root};
+use beekumi_core::platform::{BinaryCheck, ShellOption};
+use beekumi_core::types::*;
+use beekumi_i18n::{mark, t, tr};
+use beekumi_mods::shared_config::SharedReportEntry;
+use beekumi_themes::{AppTheme, ThemeProblem};
 
 use crate::about_view::{AboutEvent, AboutView};
 use crate::accounts_view::AccountsView;
@@ -69,7 +69,7 @@ pub enum SettingsLink {
     Mods,
     Plugins,
     Usage,
-    /// The Wraithgrid account (Profile page, About).
+    /// The Beekumi account (Profile page, About).
     EditProfile,
     Feedback,
     SignOut,
@@ -198,7 +198,7 @@ pub struct SettingsView {
     search: Entity<InputState>,
     /// The config as last applied; drawn from, and refreshed by the window (`sync`).
     config: Config,
-    /// The Wraithgrid account: the Profile page, and the cloud-only pages while signed in.
+    /// The Beekumi account: the Profile page, and the cloud-only pages while signed in.
     cloud: Option<Arc<Cloud>>,
     inputs: Vec<(Field, Entity<InputState>)>,
     /// Text fields typed into and not saved yet: saved 400 ms after typing stops, on blur and
@@ -271,7 +271,8 @@ pub struct SettingsView {
 impl SettingsView {
     pub fn new(config: &Config, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let s = config.settings.clone();
-        let text = |k: &str| wraithgrid_core::prefs::text(&s.prefs, k).to_string();
+        let text = |k: &str| beekumi_core::prefs::text(&s.prefs, k).to_string();
+        let worktrees = beekumi_core::paths::worktree_root_label("");
         let mut fields: Vec<(Field, String, &str)> = vec![
             (Field::DefaultCwd, s.default_cwd.clone(), "~"),
             (
@@ -299,11 +300,7 @@ impl SettingsView {
                 t!("Arguments (optional), e.g. --login -i"),
             ),
             (Field::BranchPrefix, text("branchPrefix"), t!("none")),
-            (
-                Field::WorktreeFolder,
-                text("worktreeFolder"),
-                "~/.wraithgrid/worktrees",
-            ),
+            (Field::WorktreeFolder, text("worktreeFolder"), &worktrees),
             (Field::DraftModel, text("draftModel"), t!("a small one")),
             (
                 Field::DraftStyle,
@@ -324,7 +321,7 @@ impl SettingsView {
             fields.push((Field::CliPath(*cli), current, t!("on PATH")));
         }
         for cli in AgentCli::ALL {
-            if let Some(key) = wraithgrid_chat::extra_args::pref_key(cli.as_str()) {
+            if let Some(key) = beekumi_chat::extra_args::pref_key(cli.as_str()) {
                 fields.push((Field::CliArgs(*cli), text(key), t!("none")));
             }
         }
@@ -367,7 +364,7 @@ impl SettingsView {
                 cx.notify();
             }
         }));
-        let number = |k: &str| wraithgrid_core::prefs::number(&s.prefs, k) as f32;
+        let number = |k: &str| beekumi_core::prefs::number(&s.prefs, k) as f32;
         let volume = cx.new(|_| {
             SliderState::new()
                 .min(0.)
@@ -400,13 +397,13 @@ impl SettingsView {
         subs.push(cx.subscribe(&contrast, |this, _, e: &SliderEvent, cx| {
             let (SliderEvent::Change(v) | SliderEvent::Release(v)) = e;
             let v = v.start().round() as i64;
-            if wraithgrid_core::prefs::number(&this.config.settings.prefs, "contrast") != v {
+            if beekumi_core::prefs::number(&this.config.settings.prefs, "contrast") != v {
                 this.set_pref("contrast", Value::from(v), cx);
             }
         }));
         // The Model row lists what a chat's CLI reports meanwhile.
         subs.push(cx.observe_global::<AccountModels>(|_, cx| cx.notify()));
-        let (themes, theme_problems) = wraithgrid_themes::all_themes(&themes_root(&home_dir()));
+        let (themes, theme_problems) = beekumi_themes::all_themes(&themes_root(&home_dir()));
         let installed_fonts = cx
             .text_system()
             .all_font_names()
@@ -469,9 +466,9 @@ impl SettingsView {
         };
         view.detect_claude(cx);
         view.find_shells(cx);
-        // Debug builds: `WRAITHGRID_SETTINGS_PAGE=<id>` opens a page, `…_SEARCH` searches.
+        // Debug builds: `BEEKUMI_SETTINGS_PAGE=<id>` opens a page, `…_SEARCH` searches.
         if cfg!(debug_assertions) {
-            if let Some(p) = std::env::var("WRAITHGRID_SETTINGS_PAGE")
+            if let Some(p) = std::env::var("BEEKUMI_SETTINGS_PAGE")
                 .ok()
                 .and_then(|p| PageId::parse(&p))
             {
@@ -481,14 +478,14 @@ impl SettingsView {
                     cx.defer_in(window, move |this, _, cx| this.open_page(p, cx));
                 }
             }
-            if let Ok(q) = std::env::var("WRAITHGRID_SETTINGS_SEARCH") {
+            if let Ok(q) = std::env::var("BEEKUMI_SETTINGS_SEARCH") {
                 view.search.update(cx, |i, cx| i.set_value(q, window, cx));
             }
         }
         view
     }
 
-    /// The Wraithgrid account, for the Profile page and the pages only it has.
+    /// The Beekumi account, for the Profile page and the pages only it has.
     pub fn set_cloud(&mut self, cloud: Arc<Cloud>, cx: &mut Context<Self>) {
         self.cloud = Some(cloud);
         cx.notify();
@@ -610,7 +607,7 @@ impl SettingsView {
         self.recording.is_some()
     }
 
-    /// `WRAITHGRID_OPEN=theme-editor|themes`: Appearance with the editor or gallery open.
+    /// `BEEKUMI_OPEN=theme-editor|themes`: Appearance with the editor or gallery open.
     pub fn open_theme_tool(&mut self, editor: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.page = PageId::Appearance;
         if editor {
@@ -623,7 +620,7 @@ impl SettingsView {
     /// The machines after the window applied a change.
     pub fn set_machines(
         &mut self,
-        machines: Vec<wraithgrid_core::config::Machine>,
+        machines: Vec<beekumi_core::config::Machine>,
         cx: &mut Context<Self>,
     ) {
         self.config.machines = machines.clone();
@@ -796,7 +793,7 @@ impl SettingsView {
         self.pending.clear();
         self.errors.clear();
         let s = self.config.settings.clone();
-        let text = |k: &str| wraithgrid_core::prefs::text(&s.prefs, k).to_string();
+        let text = |k: &str| beekumi_core::prefs::text(&s.prefs, k).to_string();
         for (field, input) in self.inputs.clone() {
             let value = match field {
                 Field::DefaultCwd => s.default_cwd.clone(),
@@ -815,7 +812,7 @@ impl SettingsView {
                 Field::DraftModel => text("draftModel"),
                 Field::DraftStyle => text("draftStyle"),
                 Field::Snooze => text("snoozePresets"),
-                Field::CliArgs(cli) => wraithgrid_chat::extra_args::pref_key(cli.as_str())
+                Field::CliArgs(cli) => beekumi_chat::extra_args::pref_key(cli.as_str())
                     .map(text)
                     .unwrap_or_default(),
                 Field::QuietFrom => text("quietFrom"),
@@ -823,7 +820,7 @@ impl SettingsView {
             };
             input.update(cx, |i, cx| i.set_value(value, window, cx));
         }
-        let number = |k: &str| wraithgrid_core::prefs::number(&s.prefs, k) as f32;
+        let number = |k: &str| beekumi_core::prefs::number(&s.prefs, k) as f32;
         self.volume
             .update(cx, |v, cx| v.set_value(number("notifyVolume"), window, cx));
         self.contrast
@@ -1584,7 +1581,7 @@ fn field_patch(field: Field, value: &str) -> Result<SettingsPatch, String> {
         Field::WorktreeFolder => return pref("worktreeFolder", value.to_string()),
         Field::DraftModel => {
             let v = value.trim();
-            if !v.is_empty() && !wraithgrid_core::config::is_chat_model(v) {
+            if !v.is_empty() && !beekumi_core::config::is_chat_model(v) {
                 return Err(tr(BAD_MODEL).into());
             }
             return pref("draftModel", v.to_string());
@@ -1592,8 +1589,7 @@ fn field_patch(field: Field, value: &str) -> Result<SettingsPatch, String> {
         Field::DraftStyle => return pref("draftStyle", value.replace(['\r', '\n'], " ")),
         Field::Snooze => return pref("snoozePresets", value.to_string()),
         Field::CliArgs(cli) => {
-            let key =
-                wraithgrid_chat::extra_args::pref_key(cli.as_str()).unwrap_or("cliArgsClaude");
+            let key = beekumi_chat::extra_args::pref_key(cli.as_str()).unwrap_or("cliArgsClaude");
             return pref(key, value.replace(['\r', '\n'], " "));
         }
         Field::QuietFrom | Field::QuietTo => {
@@ -1619,7 +1615,7 @@ fn field_patch(field: Field, value: &str) -> Result<SettingsPatch, String> {
         }
         Field::DefaultCwd => Arc::new(move |c| c.settings.default_cwd = v.clone()),
         Field::ChatModel if v.is_empty() => Arc::new(|c| c.settings.chat_model = None),
-        Field::ChatModel if wraithgrid_core::config::is_chat_model(&v) => {
+        Field::ChatModel if beekumi_core::config::is_chat_model(&v) => {
             Arc::new(move |c| c.settings.chat_model = Some(v.clone()))
         }
         Field::ChatModel => return Err(tr(BAD_MODEL).into()),
@@ -2114,7 +2110,7 @@ mod tests {
 
     fn apply(field: Field, value: &str) -> Result<Config, String> {
         let patch = field_patch(field, value)?;
-        let mut c = wraithgrid_core::config::default_config();
+        let mut c = beekumi_core::config::default_config();
         patch(&mut c);
         Ok(c)
     }

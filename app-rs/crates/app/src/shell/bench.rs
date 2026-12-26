@@ -1,16 +1,16 @@
-//! `WRAITHGRID_BENCH_SIDEBAR=N`: 6 s after the window opens, folds/unfolds the sidebar N
+//! `BEEKUMI_BENCH_SIDEBAR=N`: 6 s after the window opens, folds/unfolds the sidebar N
 //! times, 700 ms apart, and prints each toggle's frames to stderr: the time to the first
 //! frame, the longest gap between frames, and how many were drawn in 600 ms. A long chat
 //! must cost what a short one does (only rows in view are laid out).
 //!
-//! `WRAITHGRID_BENCH_GRID=N` (#209): 6 s in, with a chatty command running in the first
+//! `BEEKUMI_BENCH_GRID=N` (#209): 6 s in, with a chatty command running in the first
 //! terminal, N rounds of split (a new shell pane), zoom, un-zoom, a divider drag (one pointer
 //! step per frame for 60 frames) and close; for each step it prints the gaps between frames
 //! and each frame's work (the UI thread's CPU time from render to the end of paint,
 //! `frame_probe`), then the median of the
 //! rounds' p95s. Under 16.7 ms is a frame at 60 Hz.
 //!
-//! `WRAITHGRID_BENCH_UI=N` (#291): the same figures for N rounds of a new tab beside the first
+//! `BEEKUMI_BENCH_UI=N` (#291): the same figures for N rounds of a new tab beside the first
 //! chat, a switch between the two, closing it, the tool panel opening and closing, and the
 //! chat gliding up and back down.
 
@@ -48,18 +48,18 @@ fn cpu_ms() -> f64 {
     T0.elapsed().as_secs_f64() * 1e3
 }
 
-/// The rounds `WRAITHGRID_BENCH_GRID` or `WRAITHGRID_BENCH_UI` asks for, and which steps.
+/// The rounds `BEEKUMI_BENCH_GRID` or `BEEKUMI_BENCH_UI` asks for, and which steps.
 fn steps_bench() -> Option<(usize, &'static [&'static str])> {
     static ON: std::sync::LazyLock<Option<(usize, &'static [&'static str])>> =
         std::sync::LazyLock::new(|| {
             let rounds = |name: &str| std::env::var(name).ok()?.parse::<usize>().ok();
-            (rounds("WRAITHGRID_BENCH_GRID").map(|n| (n, &GRID_STEPS[..])))
-                .or_else(|| rounds("WRAITHGRID_BENCH_UI").map(|n| (n, &UI_STEPS[..])))
+            (rounds("BEEKUMI_BENCH_GRID").map(|n| (n, &GRID_STEPS[..])))
+                .or_else(|| rounds("BEEKUMI_BENCH_UI").map(|n| (n, &UI_STEPS[..])))
         });
     *ON
 }
 
-/// The window's render begins (timed only under those benches or `WRAITHGRID_TERM_TIMING`).
+/// The window's render begins (timed only under those benches or `BEEKUMI_TERM_TIMING`).
 pub(super) fn frame_begin() {
     if steps_bench().is_some() || crate::terminal::timing() {
         FRAME_START.set(Some(cpu_ms()));
@@ -99,9 +99,9 @@ pub(super) fn frame_probe() -> Option<AnyElement> {
 }
 
 pub(super) fn maybe_start(window: &mut Window, cx: &mut Context<Shell>) {
-    if let Ok(prompt) = std::env::var("WRAITHGRID_BENCH_PROMPT") {
+    if let Ok(prompt) = std::env::var("BEEKUMI_BENCH_PROMPT") {
         if !STARTED.swap(true, Ordering::Relaxed) {
-            // `WRAITHGRID_BENCH_PROMPT`: 4 s in, sends this to the focused chat.
+            // `BEEKUMI_BENCH_PROMPT`: 4 s in, sends this to the focused chat.
             cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(Duration::from_secs(4)).await;
                 let _ = this.update_in(cx, |this, window, cx| {
@@ -125,7 +125,7 @@ pub(super) fn maybe_start(window: &mut Window, cx: &mut Context<Shell>) {
         }
         return;
     }
-    let Some(n) = std::env::var("WRAITHGRID_BENCH_SIDEBAR")
+    let Some(n) = std::env::var("BEEKUMI_BENCH_SIDEBAR")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
     else {
@@ -266,7 +266,7 @@ fn start_steps(
                                 .find(|id| !before.contains(id));
                             // A new pane opens as a tab; the grid's step puts it beside.
                             if let Some(id) = added.clone().filter(|_| grid) {
-                                this.split_tab(&id, wraithgrid_core::types::SplitDir::Row, cx);
+                                this.split_tab(&id, beekumi_core::types::SplitDir::Row, cx);
                             }
                         }
                         "zoom" | "unzoom" => this.toggle_zoom(added.clone(), cx),
@@ -345,8 +345,8 @@ fn drag_frames(this: &mut Shell, i: usize, window: &mut Window, cx: &mut Context
         };
         let at = b.center();
         let dir = match this.config().active().layout.as_ref() {
-            Some(wraithgrid_core::config::LayoutNode::Split { dir, .. }) => *dir,
-            _ => wraithgrid_core::types::SplitDir::Row,
+            Some(beekumi_core::config::LayoutNode::Split { dir, .. }) => *dir,
+            _ => beekumi_core::types::SplitDir::Row,
         };
         this.start_drag(vec![], 0, dir, at);
         DRAG_AT.set(Some(at));

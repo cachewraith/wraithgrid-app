@@ -7,7 +7,7 @@
 3. Read `docs/TODO.md` only if the task is about planning or next steps.
 4. Read other files ONLY when the task needs them. Open by path from the file map; do not glob/grep the whole repo unless the map has no answer.
 
-The repo is Rust only (GPUI app in `app-rs`, pty host in `host-rs`; #211). References to the React/Electron/Tauri app (`*.tsx`, `*.css`, `src/...`, `desktop-rs/...`) mean tag `react-reference-2.16`: `git show react-reference-2.16:<path>`, or `https://github.com/cachewraith/wraithgrid-app/blob/react-reference-2.16/<path>`.
+The repo is Rust only (GPUI app in `app-rs`, pty host in `host-rs`; #211). References to the React/Electron/Tauri app (`*.tsx`, `*.css`, `src/...`, `desktop-rs/...`) mean tag `react-reference-2.16`: `git show react-reference-2.16:<path>`, or `https://github.com/cachewraith/beekumi-desktop/blob/react-reference-2.16/<path>`.
 
 ## Do not re-read
 

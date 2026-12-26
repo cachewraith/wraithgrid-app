@@ -3,10 +3,10 @@
 //! process ended (`ExitedOverlay`).
 
 use crate::tokens::cpx;
+use beekumi_core::config::Pane;
+use beekumi_i18n::t;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_core::config::Pane;
-use wraithgrid_i18n::t;
 
 use super::icons::{glyph, small, z, Glyph};
 use super::sidebar::pal;
@@ -193,7 +193,7 @@ impl Shell {
             .ended_at
             .write()
             .entry(pane.id.clone())
-            .or_insert_with(wraithgrid_usage::now_ms);
+            .or_insert_with(beekumi_usage::now_ms);
         let (headline, detail) = exit_headline(command, message);
         let restart = pane.id.clone();
         Some(
@@ -230,10 +230,12 @@ impl Shell {
                                 .text_color(p.tx)
                                 .child(headline),
                         )
-                        .child(div().flex_none().child(format!(
-                            "\u{a0}· {}",
-                            wraithgrid_usage::format::local_hhmm(at)
-                        )))
+                        .child(
+                            div().flex_none().child(format!(
+                                "\u{a0}· {}",
+                                beekumi_usage::format::local_hhmm(at)
+                            )),
+                        )
                         .when_some(detail, |d, m| {
                             d.child(
                                 div()
@@ -281,7 +283,7 @@ mod tests {
             ("claude exited with code 1".into(), None)
         );
         assert_eq!(
-            exit_headline("shell", "Exited with code 0 while Wraithgrid was closed."),
+            exit_headline("shell", "Exited with code 0 while Beekumi was closed."),
             ("shell exited with code 0".into(), None)
         );
         assert_eq!(

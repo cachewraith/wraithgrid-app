@@ -4,15 +4,15 @@
 //! Race page compares them and keeps one. The race record is the config's `races` entry (kept
 //! as JSON there, so the Tauri app reads the same).
 
+use beekumi_i18n::{t, tn};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
-use wraithgrid_i18n::{t, tn};
 
+use beekumi_chat::ChatItem;
+use beekumi_git::{snapshot_tree, GitCli};
 use serde::{Deserialize, Serialize};
-use wraithgrid_chat::ChatItem;
-use wraithgrid_git::{snapshot_tree, GitCli};
 
 pub const RUNNERS_MIN: usize = 2;
 pub const RUNNERS_MAX: usize = 4;
@@ -206,7 +206,7 @@ pub fn files_word(n: usize) -> String {
 }
 
 /// Files, lines added and removed (`diffTotals`; binary files count as files only).
-pub fn diff_totals(files: &[wraithgrid_git::DiffStat]) -> (usize, i64, i64) {
+pub fn diff_totals(files: &[beekumi_git::DiffStat]) -> (usize, i64, i64) {
     let add = files.iter().map(|f| f.added.max(0)).sum();
     let del = files.iter().map(|f| f.removed.max(0)).sum();
     (files.len(), add, del)
@@ -234,7 +234,7 @@ const SETUP_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// Runs a worktree's setup command in `dir` with its PORT, waiting for it to end; Some(error)
 /// when it failed (desktop-rs `run_setup_command`).
 pub fn run_setup_command(command: &str, dir: &Path, port: Option<u16>) -> Option<String> {
-    use wraithgrid_core::preview::{shell_launch, DevServer, PreviewEvent};
+    use beekumi_core::preview::{shell_launch, DevServer, PreviewEvent};
     let mut env: BTreeMap<String, String> = crate::runtime::spawn_env_now();
     env.insert("BROWSER".into(), "none".into());
     if let Some(p) = port {
@@ -294,14 +294,14 @@ pub fn run_setup_command(command: &str, dir: &Path, port: Option<u16>) -> Option
 pub fn setup_worktree(
     from: &Path,
     dir: &Path,
-    setup: &wraithgrid_core::config::WorktreeSetup,
+    setup: &beekumi_core::config::WorktreeSetup,
     port: Option<u16>,
 ) -> String {
     let started = std::time::Instant::now();
-    let copied = wraithgrid_git::copy_setup_files(from, dir, &setup.copy);
+    let copied = beekumi_git::copy_setup_files(from, dir, &setup.copy);
     let command = match &setup.command {
         Some(c) => Some(c.trim().to_string()).filter(|c| !c.is_empty()),
-        None => wraithgrid_git::suggest_setup_command(&wraithgrid_git::top_level_names(dir)),
+        None => beekumi_git::suggest_setup_command(&beekumi_git::top_level_names(dir)),
     };
     let error = command
         .as_deref()

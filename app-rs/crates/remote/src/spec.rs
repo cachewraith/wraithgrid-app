@@ -1,12 +1,12 @@
 //! A pane spec on the wire (`spawnSpecSchema` in `src/main/spawn-resolve.ts`): the window
-//! sends it in a `spawn` frame when the machine resolves panes with `wraithgrid host-stdio`,
+//! sends it in a `spawn` frame when the machine resolves panes with `beekumi host-stdio`,
 //! and that bridge checks it before resolving anything. Core's `SpawnSpec` has no serde, so
 //! both directions live here.
 
+use beekumi_core::agent_cli::AgentCli;
+use beekumi_core::config::is_id;
+use beekumi_core::spawn::SpawnSpec;
 use serde_json::{json, Value};
-use wraithgrid_core::agent_cli::AgentCli;
-use wraithgrid_core::config::is_id;
-use wraithgrid_core::spawn::SpawnSpec;
 
 /// The spec as the TS sends it (camelCase).
 pub fn spawn_spec_json(spec: &SpawnSpec) -> Value {
@@ -78,7 +78,7 @@ mod tests {
             pane_id: "p-1".into(),
             cli: AgentCli::Codex,
             shell: false,
-            config_dir: Some("~/.wraithgrid/accounts/work".into()),
+            config_dir: Some("~/.beekumi/accounts/work".into()),
             cwd: "~/proj".into(),
             args: vec!["--model".into(), "o3".into()],
             resume: true,

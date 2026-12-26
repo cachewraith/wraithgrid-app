@@ -6,9 +6,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use beekumi_git::comments::*;
+use beekumi_git::*;
 use tempfile::{NamedTempFile, TempDir};
-use wraithgrid_git::comments::*;
-use wraithgrid_git::*;
 
 struct Repo {
     cli: GitCli,

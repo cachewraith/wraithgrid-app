@@ -2,9 +2,9 @@
 //! first message box will be, "No chats in {name}", New chat, or start from a layout: a preset
 //! makes the slots, then New chat asks for the first one's account and folder.
 
+use beekumi_core::layout::{empty_slot_ids, Preset};
+use beekumi_i18n::t;
 use gpui_kit::*;
-use wraithgrid_core::layout::{empty_slot_ids, Preset};
-use wraithgrid_i18n::t;
 
 use super::icons::z;
 use super::Shell;

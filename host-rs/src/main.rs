@@ -1,7 +1,7 @@
-//! Wraithgrid's background pty host in Rust (ADR 0004), a drop-in for `out/main/host.js`
-//! (ADR 0001): started detached by the GUI with its settings as JSON in `WRAITHGRID_HOST`,
+//! Beekumi's background pty host in Rust (ADR 0004), a drop-in for `out/main/host.js`
+//! (ADR 0001): started detached by the GUI with its settings as JSON in `BEEKUMI_HOST`,
 //! it takes the same lock, writes the same token and serves the same frames on the same socket
-//! (a named pipe on Windows). `wraithgrid-host stdio <appVersion>` is the ssh end of a remote
+//! (a named pipe on Windows). `beekumi-host stdio <appVersion>` is the ssh end of a remote
 //! machine instead (bridge.rs, Unix only: remote machines are Linux).
 
 #[cfg(unix)]
@@ -119,7 +119,7 @@ struct Settings {
 }
 
 fn settings() -> Option<Settings> {
-    let raw = std::env::var("WRAITHGRID_HOST").ok()?;
+    let raw = std::env::var("BEEKUMI_HOST").ok()?;
     let v: Value = serde_json::from_str(&raw).ok()?;
     let p = v.get("paths")?;
     let path = |k: &str| p.get(k).and_then(Value::as_str).map(PathBuf::from);
@@ -142,7 +142,7 @@ fn settings() -> Option<Settings> {
 fn main() {
     let argv: Vec<String> = std::env::args().collect();
     if argv.get(1).map(String::as_str) == Some("--version") {
-        println!("wraithgrid-host {}", env!("CARGO_PKG_VERSION"));
+        println!("beekumi-host {}", env!("CARGO_PKG_VERSION"));
         return;
     }
     if argv.get(1).map(String::as_str) == Some("stdio") {
@@ -150,16 +150,16 @@ fn main() {
         std::process::exit(bridge::main(argv.get(2).cloned().unwrap_or_default()));
         #[cfg(not(unix))]
         {
-            eprintln!("wraithgrid-host stdio: remote machines run Linux");
+            eprintln!("beekumi-host stdio: remote machines run Linux");
             std::process::exit(2);
         }
     }
     let Some(set) = settings() else {
-        eprintln!("wraithgrid-host: started without settings");
+        eprintln!("beekumi-host: started without settings");
         std::process::exit(2);
     };
     // Pane envs are built by the GUI; nothing of the host's own launch leaks into them anyway.
-    std::env::remove_var("WRAITHGRID_HOST");
+    std::env::remove_var("BEEKUMI_HOST");
     std::env::remove_var("ELECTRON_RUN_AS_NODE");
     os::close_masked_fds(set.masked_fds);
     let rt = tokio::runtime::Builder::new_multi_thread()

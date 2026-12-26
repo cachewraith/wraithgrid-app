@@ -2,10 +2,10 @@
 //! folder's subfolders (names and kind only, never file contents), `~` and relative paths
 //! resolved from home, capped per folder; plus the pure helpers the picker draws paths with.
 
+use beekumi_i18n::t;
 use std::cmp::Ordering;
 use std::io::ErrorKind;
 use std::path::Path;
-use wraithgrid_i18n::t;
 
 use crate::paths::{contract_home, resolve_user_path};
 

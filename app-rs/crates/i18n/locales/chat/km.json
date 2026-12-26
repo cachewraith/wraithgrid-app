@@ -25,8 +25,7 @@
   "Signal {s}.": "signal {s}។",
   "Ask a side question in a separate chat beside this one": "សួរសំណួរបន្ថែមក្នុងការជជែកដាច់ដោយឡែកនៅក្បែរនេះ",
   "Save a note to this folder's memory; new chats start with it": "រក្សាទុកកំណត់ចំណាំក្នុងការចងចាំនៃថតនេះ ការជជែកថ្មីនឹងចាប់ផ្តើមជាមួយវា",
-  "Only PNG, JPEG, GIF and WebP images can be sent.": "ផ្ញើបានតែរូបភាព PNG, JPEG, GIF និង WebP ប៉ុណ្ណោះ។",
-  "That image is too big to send.": "រូបភាពនេះធំពេក ផ្ញើមិនបាន។",
+  "That image can't be read, or is too big to send.": "អានរូបភាពនេះមិនបាន ឬវាធំពេកសម្រាប់ផ្ញើ។",
   "This model has no effort setting.": "ម៉ូដែលនេះគ្មានកម្រិតគិតទេ។",
   "Report": "រាយការណ៍",
   "Still attaching images — send again in a moment.": "កំពុងភ្ជាប់រូបភាពនៅឡើយ — ផ្ញើម្តងទៀតបន្តិចក្រោយ។",
@@ -49,7 +48,7 @@
   "You can attach up to {max} images or files — {n} was left out | You can attach up to {max} images or files — {n} were left out": {
     "other": "អ្នកអាចភ្ជាប់រូបភាព ឬឯកសារបានរហូតដល់ {max} — មិនបានយក {n}"
   },
-  "Not sent: another message waits in this chat. Send or cancel that one in Wraithgrid first.": "មិនបានផ្ញើទេ៖ មានសារផ្សេងកំពុងរង់ចាំក្នុងការជជែកនេះ។ ផ្ញើ ឬបោះបង់សារនោះក្នុង Wraithgrid ជាមុនសិន។",
+  "Not sent: another message waits in this chat. Send or cancel that one in Beekumi first.": "មិនបានផ្ញើទេ៖ មានសារផ្សេងកំពុងរង់ចាំក្នុងការជជែកនេះ។ ផ្ញើ ឬបោះបង់សារនោះក្នុង Beekumi ជាមុនសិន។",
   "Fork from here": "បំបែកពីទីនេះ",
   "Fork from here: a new chat that knows the conversation up to this reply": "បំបែកពីទីនេះ៖ ការជជែកថ្មីដែលដឹងការសន្ទនារហូតដល់ចម្លើយនេះ",
   "Remember for this folder": "ចងចាំសម្រាប់ថតនេះ",
@@ -222,7 +221,7 @@
   "Choose another folder…": "ជ្រើសថតផ្សេង…",
   "All chats": "ការជជែកទាំងអស់",
   "Earlier chats here": "ការជជែកមុនៗនៅទីនេះ",
-  "The agent was stopped while Wraithgrid was closed, before it finished.": "agent ត្រូវបានបញ្ឈប់ពេល Wraithgrid បិទ មុនពេលវាធ្វើរួច។",
+  "The agent was stopped while Beekumi was closed, before it finished.": "agent ត្រូវបានបញ្ឈប់ពេល Beekumi បិទ មុនពេលវាធ្វើរួច។",
   "New messages": "សារថ្មី",
   "Jump to latest": "ទៅចុងក្រោយ",
   "Remembered for this folder · {n} note | Remembered for this folder · {n} notes": {

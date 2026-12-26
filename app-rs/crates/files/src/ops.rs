@@ -1,9 +1,9 @@
 //! New, rename and delete in the tree. Each works only on a path inside the project's folder,
 //! links on the way followed, and never over something that is there.
 
+use beekumi_i18n::t;
 use std::fs;
 use std::path::{Path, PathBuf};
-use wraithgrid_i18n::t;
 
 use crate::place;
 

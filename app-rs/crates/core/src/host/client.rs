@@ -2,6 +2,7 @@
 //! host, speaks its protocol, and offers create/attach/write/resize/kill. Blocking I/O with a
 //! reader thread: callers run requests off the UI thread and get frames through a callback.
 
+use beekumi_i18n::t;
 use std::collections::{HashMap, HashSet};
 use std::io::{ErrorKind, Read, Write};
 use std::path::Path;
@@ -9,7 +10,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::t;
 
 use serde_json::Value;
 
@@ -32,7 +32,7 @@ pub enum HostEvent {
         signal: Option<i64>,
         error: Option<String>,
     },
-    /// A `wraithgrid new|split` command for the window; answer with `PaneHost::gui_reply`.
+    /// A `beekumi new|split` command for the window; answer with `PaneHost::gui_reply`.
     Gui { id: u64, action: Value },
     /// A named request from another client (#281); answer with `PaneHost::ask_reply`.
     Ask {
@@ -333,7 +333,7 @@ impl PaneHost {
             .is_some_and(|c| c.welcome.protocol < PROTOCOL_VERSION)
     }
 
-    /// Tells the host whether `wraithgrid` commands may connect (settings.cliAccess).
+    /// Tells the host whether `beekumi` commands may connect (settings.cliAccess).
     pub fn set_cli_access(&self, on: bool) {
         self.cli_access.store(on, Ordering::Relaxed);
         if let Some(c) = self.live() {
@@ -341,7 +341,7 @@ impl PaneHost {
         }
     }
 
-    /// Starts or joins the host now, so `wraithgrid` commands work before any pane exists.
+    /// Starts or joins the host now, so `beekumi` commands work before any pane exists.
     pub fn connect(self: &Arc<Self>) -> Result<(), String> {
         self.connection().map(|_| ())
     }
@@ -696,7 +696,7 @@ impl PaneHost {
         };
         if choice == MismatchChoice::Keep {
             conn.close();
-            return DialError::Kept(t!("Agents are running in an older background host (Wraithgrid {app_version}). Quit and stop them to start panes here.", app_version = conn.welcome.app_version));
+            return DialError::Kept(t!("Agents are running in an older background host (Beekumi {app_version}). Quit and stop them to start panes here.", app_version = conn.welcome.app_version));
         }
         *self.stopped.lock().unwrap() = Some(conn.welcome.pid);
         conn.request(|id| ClientFrame::Shutdown { id, exit: true });
@@ -1011,7 +1011,7 @@ mod tests {
         }
     }
 
-    /// A machine with only an older Wraithgrid on it: its terminals work as before.
+    /// A machine with only an older Beekumi on it: its terminals work as before.
     #[test]
     fn a_host_from_before_chats_that_comes_back_after_a_start_is_used() {
         use std::sync::atomic::AtomicI64;

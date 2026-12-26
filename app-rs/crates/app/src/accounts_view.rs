@@ -5,10 +5,10 @@
 //! reports errors back and hands the saved config in again (`sync`).
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use wraithgrid_i18n::t;
 
 use crate::switch::Switch;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -21,9 +21,9 @@ use crate::settings::screen::{
     self as ui, button, dialog_body, dialog_foot, dialog_head, dialog_layer, fa, field, hair, ic,
     icon_button, menu_layer, mu, z, Btn, MenuItem,
 };
-use wraithgrid_core::agent_cli::AgentCli;
-use wraithgrid_core::config::{Account, Config};
-use wraithgrid_core::types::ACCOUNT_COLORS;
+use beekumi_core::agent_cli::AgentCli;
+use beekumi_core::config::{Account, Config};
+use beekumi_core::types::ACCOUNT_COLORS;
 
 mod add;
 mod folders;
@@ -111,7 +111,7 @@ pub fn apply(
     event: &AccountsEvent,
     home: &std::path::Path,
 ) -> Result<bool, String> {
-    use wraithgrid_core::accounts as acc;
+    use beekumi_core::accounts as acc;
     match event {
         AccountsEvent::Add { name, cli, color } => {
             acc::add_account(next, name, color, *cli, home).map(|_| true)
@@ -454,8 +454,8 @@ impl AccountsView {
     }
 
     fn reveal(&self, dir: &str, cx: &mut Context<Self>) {
-        let home = wraithgrid_core::paths::home_dir();
-        cx.reveal_path(&wraithgrid_core::paths::resolve_user_path(dir, &home));
+        let home = beekumi_core::paths::home_dir();
+        cx.reveal_path(&beekumi_core::paths::resolve_user_path(dir, &home));
     }
 
     fn mark_fresh(&mut self, id: String, cx: &mut Context<Self>) {
@@ -951,7 +951,7 @@ impl AccountsView {
             }))
         });
         let n = self.config.account_folders.len();
-        let can = n < wraithgrid_core::accounts::FOLDERS_MAX;
+        let can = n < beekumi_core::accounts::FOLDERS_MAX;
         div()
             .flex()
             .flex_wrap()
@@ -1071,8 +1071,7 @@ impl AccountsView {
         });
         let dir = a.config_dir.clone();
         let (copy_dir, reveal_dir) = (dir.clone(), dir.clone());
-        let shared = (self.config.settings.shared_mode
-            == wraithgrid_core::types::SharedMode::Overall)
+        let shared = (self.config.settings.shared_mode == beekumi_core::types::SharedMode::Overall)
             .then(|| shared_note(a.cli))
             .flatten();
         div()
@@ -1347,7 +1346,7 @@ impl AccountsView {
                 div()
                     .text_size(z(13.))
                     .text_color(mu(cx))
-                    .child(t!("{panes} The account is removed from Wraithgrid.", panes = panes)),
+                    .child(t!("{panes} The account is removed from Beekumi.", panes = panes)),
             )
             .child(
                 div()
@@ -1477,10 +1476,10 @@ impl Render for AccountsView {
         if let Some(config) = self.pending.take() {
             self.set_config(&config, window, cx);
         }
-        // Debug builds: `WRAITHGRID_ACCOUNTS_ADD=1` opens Add account once, for screenshots.
+        // Debug builds: `BEEKUMI_ACCOUNTS_ADD=1` opens Add account once, for screenshots.
         if cfg!(debug_assertions)
             && !self.add_from_env
-            && std::env::var("WRAITHGRID_ACCOUNTS_ADD").is_ok_and(|v| v == "1")
+            && std::env::var("BEEKUMI_ACCOUNTS_ADD").is_ok_and(|v| v == "1")
         {
             self.add_from_env = true;
             self.open_add(false, window, cx);
@@ -1500,7 +1499,7 @@ impl Render for AccountsView {
         };
         let head = ui::head(
             t!("Accounts"),
-            t!("Logins Wraithgrid can run chats under. Add as many as you like, from any provider."),
+            t!("Logins Beekumi can run chats under. Add as many as you like, from any provider."),
             vec![add_button("acc-add", cx).into_any_element()],
             cx,
         );
@@ -1598,21 +1597,21 @@ impl Render for AccountsView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use beekumi_core::config::default_config;
     use core::prelude::v1::test;
-    use wraithgrid_core::config::default_config;
 
     fn account(id: &str, name: &str, cli: AgentCli) -> Account {
         Account {
             id: id.into(),
             name: name.into(),
             cli,
-            config_dir: format!("~/.wraithgrid/accounts/{name}"),
+            config_dir: format!("~/.beekumi/accounts/{name}"),
             color: "#7c5cff".into(),
             signed_in: true,
             imported: false,
             icon: String::new(),
             folder_id: None,
-            extra: wraithgrid_core::config::Extra::new(),
+            extra: beekumi_core::config::Extra::new(),
         }
     }
 

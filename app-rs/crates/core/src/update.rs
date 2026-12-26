@@ -4,10 +4,10 @@
 //! built here from the fixed repo and the asset name, never taken from config or the UI.
 //! macOS builds are ad-hoc signed, so there the release page opens instead, as today.
 
+use beekumi_i18n::{mark, t};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use wraithgrid_i18n::{mark, t};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -281,15 +281,15 @@ pub enum PackageKind {
     Pacman,
     /// The Windows installer.
     Nsis,
-    /// An installed `Wraithgrid.app`: the release's zip replaces it (update_mac.rs, #188).
+    /// An installed `Beekumi.app`: the release's zip replaces it (update_mac.rs, #188).
     Mac,
     /// A build from source: the release page opens instead.
     Manual,
 }
 
-/// The NSIS uninstaller beside `Wraithgrid.exe`, named as electron-builder names it (both
+/// The NSIS uninstaller beside `Beekumi.exe`, named as electron-builder names it (both
 /// the Electron installer and `app-rs/packaging/windows` write it).
-pub const NSIS_UNINSTALLER: &str = "Uninstall Wraithgrid.exe";
+pub const NSIS_UNINSTALLER: &str = "Uninstall Beekumi.exe";
 
 /// The packaging writes `package-type` (deb, rpm, pacman) beside the binary, as
 /// electron-builder does; an AppImage is recognised by `$APPIMAGE`, an NSIS install by its
@@ -333,23 +333,23 @@ pub fn package_kind(exe: &Path, env: impl Fn(&str) -> Option<String>) -> Package
 pub fn asset_name(kind: PackageKind, version: &str, arm: bool) -> Option<String> {
     Some(match kind {
         PackageKind::Deb => format!(
-            "wraithgrid-{version}-{}.deb",
+            "beekumi-{version}-{}.deb",
             if arm { "arm64" } else { "amd64" }
         ),
         PackageKind::Rpm => format!(
-            "wraithgrid-{version}-{}.rpm",
+            "beekumi-{version}-{}.rpm",
             if arm { "aarch64" } else { "x86_64" }
         ),
         PackageKind::Pacman => format!(
-            "wraithgrid-{version}-{}.pacman",
+            "beekumi-{version}-{}.pacman",
             if arm { "aarch64" } else { "x64" }
         ),
         PackageKind::AppImage => format!(
-            "Wraithgrid-{version}-{}.AppImage",
+            "Beekumi-{version}-{}.AppImage",
             if arm { "arm64" } else { "x86_64" }
         ),
         PackageKind::Nsis => format!(
-            "Wraithgrid-Setup-{version}-{}.exe",
+            "Beekumi-Setup-{version}-{}.exe",
             if arm { "arm64" } else { "x64" }
         ),
         PackageKind::Mac => crate::update_mac::asset_name(version, arm),
@@ -400,7 +400,7 @@ pub enum Progress {
 }
 
 pub const MANUAL: &str =
-    mark!("This copy of Wraithgrid can’t update itself. Download the new version instead.");
+    mark!("This copy of Beekumi can’t update itself. Download the new version instead.");
 
 /// How far a download is: About shows "18 MB / 42 MB" (`AboutView.tsx`), the bars the
 /// percent. `total` is None when the server sent no length (then `percent` stays 0).
@@ -814,40 +814,40 @@ mod tests {
     fn assets_and_sums() {
         assert_eq!(
             asset_name(PackageKind::Deb, "1.26.0", false).unwrap(),
-            "wraithgrid-1.26.0-amd64.deb"
+            "beekumi-1.26.0-amd64.deb"
         );
         assert_eq!(
             asset_name(PackageKind::Pacman, "1.26.0", false).unwrap(),
-            "wraithgrid-1.26.0-x64.pacman"
+            "beekumi-1.26.0-x64.pacman"
         );
         assert_eq!(
             asset_name(PackageKind::AppImage, "1.26.0", false).unwrap(),
-            "Wraithgrid-1.26.0-x86_64.AppImage"
+            "Beekumi-1.26.0-x86_64.AppImage"
         );
         assert_eq!(
             asset_name(PackageKind::Nsis, "1.26.0", false).unwrap(),
-            "Wraithgrid-Setup-1.26.0-x64.exe"
+            "Beekumi-Setup-1.26.0-x64.exe"
         );
         assert_eq!(asset_name(PackageKind::Manual, "1.26.0", false), None);
         assert_eq!(
             asset_name(PackageKind::Mac, "1.26.0", true).unwrap(),
-            "Wraithgrid-1.26.0-mac-arm64.zip"
+            "Beekumi-1.26.0-mac-arm64.zip"
         );
         assert_eq!(
             asset_name(PackageKind::Mac, "1.26.0", false).unwrap(),
-            "Wraithgrid-1.26.0-mac-x64.zip"
+            "Beekumi-1.26.0-mac-x64.zip"
         );
         let hash = "a".repeat(64);
         let sums = format!(
-            "{hash}  wraithgrid-1.26.0-amd64.deb\n{}  *Wraithgrid-1.26.0-x86_64.AppImage\n",
+            "{hash}  beekumi-1.26.0-amd64.deb\n{}  *Beekumi-1.26.0-x86_64.AppImage\n",
             "B".repeat(64)
         );
         assert_eq!(
-            expected_sha256(&sums, "wraithgrid-1.26.0-amd64.deb"),
+            expected_sha256(&sums, "beekumi-1.26.0-amd64.deb"),
             Some(hash)
         );
         assert_eq!(
-            expected_sha256(&sums, "Wraithgrid-1.26.0-x86_64.AppImage"),
+            expected_sha256(&sums, "Beekumi-1.26.0-x86_64.AppImage"),
             Some("b".repeat(64))
         );
         assert_eq!(expected_sha256(&sums, "other"), None);
@@ -869,7 +869,7 @@ mod tests {
             sha256_file(&f).unwrap(),
             "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
         );
-        let app = dir.join("Wraithgrid.AppImage");
+        let app = dir.join("Beekumi.AppImage");
         std::fs::write(&app, "old").unwrap();
         install_appimage(&f, &app).unwrap();
         assert_eq!(std::fs::read_to_string(&app).unwrap(), "hello");
@@ -880,7 +880,7 @@ mod tests {
     fn package_kinds() {
         let dir = std::env::temp_dir().join(format!("wg-pkg-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let exe = dir.join("wraithgrid");
+        let exe = dir.join("beekumi");
         if cfg!(target_os = "linux") {
             assert_eq!(package_kind(&exe, |_| None), PackageKind::Manual);
             std::fs::write(dir.join("package-type"), "pacman\n").unwrap();

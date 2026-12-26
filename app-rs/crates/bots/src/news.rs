@@ -2,7 +2,7 @@
 //! told about, and the question the agent waits on. Read from the chat's own items, so it is
 //! right after a restart too, and the same for turns started in the window.
 
-use wraithgrid_chat::{ChatItem, ItemLevel, ToolItem, ToolKind, ToolPreview};
+use beekumi_chat::{ChatItem, ItemLevel, ToolItem, ToolKind, ToolPreview};
 
 use crate::Approvals;
 
@@ -14,7 +14,7 @@ pub struct Turn {
     pub error: Option<String>,
     /// Stopped by the user.
     pub stopped: bool,
-    /// It ended without saying so: Wraithgrid or the agent was closed.
+    /// It ended without saying so: Beekumi or the agent was closed.
     pub cut: bool,
     /// The user's messages in it (item id, text).
     pub asked: Vec<(String, String)>,
@@ -124,8 +124,8 @@ pub fn describe(t: &ToolItem, may: Approvals) -> (String, bool) {
     let text = format!("The agent asks to use {}:\n\n{what}{note}", t.name);
     let end = match (allowed, whole) {
         (true, true) => "",
-        (true, false) => "\n\nThis can\u{2019}t be shown here whole. Answer it in Wraithgrid.",
-        (false, _) => "\n\nAnswer it in Wraithgrid.",
+        (true, false) => "\n\nThis can\u{2019}t be shown here whole. Answer it in Beekumi.",
+        (false, _) => "\n\nAnswer it in Beekumi.",
     };
     (text + end, allowed && whole)
 }
@@ -133,7 +133,7 @@ pub fn describe(t: &ToolItem, may: Approvals) -> (String, bool) {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use wraithgrid_chat::ToolApproval;
+    use beekumi_chat::ToolApproval;
 
     pub fn user(id: &str, text: &str) -> ChatItem {
         ChatItem::User {
@@ -264,7 +264,7 @@ pub(crate) mod tests {
         assert!(text.contains("rm -rf /tmp/x") && text.contains("Clean up") && can);
         assert!(!describe(&t, Approvals::Files).1);
         let (text, can) = describe(&t, Approvals::Off);
-        assert!(!can && text.contains("Answer it in Wraithgrid"));
+        assert!(!can && text.contains("Answer it in Beekumi"));
         let long = tool("s", ToolKind::Shell, code("x".repeat(3000)));
         let (text, can) = describe(&long, Approvals::All);
         assert!(!can && text.contains("shown here whole"));

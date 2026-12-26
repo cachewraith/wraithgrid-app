@@ -1,17 +1,17 @@
-//! Chats for `wraithgrid list|read|send|wait|new --chat` (#283): the host relays each request
+//! Chats for `beekumi list|read|send|wait|new --chat` (#283): the host relays each request
 //! as a `gui` action and the window answers from the chats it runs, driven as web access drives
 //! them (`shell/web.rs`). A refusal goes back in an `ok` reply (`core::chats::Refusal`). There is
 //! no way to answer an approval here: the user does that in the window.
 
+use beekumi_chat::said::said;
+use beekumi_chat::{views, ChatThread};
+use beekumi_core::chats::{find, shown_id, ChatRow, Refusal, CHAT_ACTION};
+use beekumi_core::config::{Config, Pane, Workspace};
+use beekumi_core::paths::{home_dir, resolve_user_path};
+use beekumi_core::types::PaneView;
+use beekumi_i18n::t;
 use gpui_kit::*;
 use serde_json::{json, Value};
-use wraithgrid_chat::said::said;
-use wraithgrid_chat::{views, ChatThread};
-use wraithgrid_core::chats::{find, shown_id, ChatRow, Refusal, CHAT_ACTION};
-use wraithgrid_core::config::{Config, Pane, Workspace};
-use wraithgrid_core::paths::{home_dir, resolve_user_path};
-use wraithgrid_core::types::PaneView;
-use wraithgrid_i18n::t;
 
 use super::first::same_folder;
 use super::Shell;
@@ -54,7 +54,7 @@ pub(super) fn window_for(lead: &super::Lead, action: &Value, cx: &mut AsyncApp) 
 /// still run in the tray) chats can't be reached at all, rather than half.
 pub(super) async fn answer(this: &super::Lead, action: &Value, cx: &mut AsyncApp) -> Value {
     let this = window_for(this, action, cx);
-    let closed = || Refusal::Unreachable.reply("the Wraithgrid window is closed; open it");
+    let closed = || Refusal::Unreachable.reply("the Beekumi window is closed; open it");
     let done = cx.update(|cx| {
         let (shell, window) = this.open()?;
         let run = |window: &mut Window, cx: &mut App| {
@@ -70,7 +70,7 @@ pub(super) async fn answer(this: &super::Lead, action: &Value, cx: &mut AsyncApp
         // no agent started just to look at it.
         Some(Ok(Answer::Saved { pane, last, steps })) => {
             cx.background_spawn(async move {
-                let dir = wraithgrid_core::paths::current_user_data_dir().join("chats");
+                let dir = beekumi_core::paths::current_user_data_dir().join("chats");
                 let thread = ChatThread::parse(views::load_view(&dir, &pane).as_deref());
                 json!({ "ok": true, "state": "idle", "messages": said(&thread.items, last, steps) })
             })
@@ -162,10 +162,7 @@ impl Shell {
             return Err((Refusal::Unreachable, off.into()));
         }
         if !self.cloud.signed_in() {
-            return Err((
-                Refusal::Unreachable,
-                "Wraithgrid asks you to sign in".into(),
-            ));
+            return Err((Refusal::Unreachable, "Beekumi asks you to sign in".into()));
         }
         let op = text(action, "op").unwrap_or_default();
         let reply = match op {
@@ -239,7 +236,7 @@ impl Shell {
             state: view.map_or("idle", |v| v.cli_state()).into(),
             waiting: view.and_then(|v| v.cli_waiting()),
             problem: view.and_then(|v| v.cli_problem()),
-            background: view.is_some_and(|v| v.status() == wraithgrid_chat::ChatStatus::Background),
+            background: view.is_some_and(|v| v.status() == beekumi_chat::ChatStatus::Background),
         }
     }
 
@@ -291,9 +288,9 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
+    use beekumi_core::chats::Refusal;
+    use beekumi_core::config::{parse_config, Config};
     use serde_json::{json, Value};
-    use wraithgrid_core::chats::Refusal;
-    use wraithgrid_core::config::{parse_config, Config};
 
     use super::{account_for, project_for};
 

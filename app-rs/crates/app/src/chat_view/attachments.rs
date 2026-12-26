@@ -1,19 +1,19 @@
 //! Up to 20 images or files a message (#206): pasted, dropped or picked ones are made to fit
-//! off the UI thread (`attach::fit_image`), past the limit a quiet note says how many were left
+//! off the UI thread (`attach::to_image`), past the limit a quiet note says how many were left
 //! out; sent images are saved once in the chat's own folder (`views::attachments_dir`), their
 //! paths kept with the message so they open full size later and a rewind attaches them again;
 //! the chooser opens in the folder last attached from, per workspace.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{t, tn};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use wraithgrid_i18n::{t, tn};
 
+use beekumi_chat::attach::{copied_images, read_picked_into, to_image};
+use beekumi_chat::{ChatImage, ChatImageType, CHAT_ATTACH_MAX};
 use futures::future::Shared;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
-use wraithgrid_chat::attach::{fit_image, read_picked_into};
-use wraithgrid_chat::{ChatImage, ChatImageType, CHAT_ATTACH_MAX};
 
 use super::ChatView;
 
@@ -35,6 +35,39 @@ pub fn left_out_note(n: usize) -> String {
         "You can attach up to {max} images or files \u{2014} {n} were left out",
         max = CHAT_ATTACH_MAX
     )
+}
+
+/// What a paste attaches.
+pub(super) enum Copied {
+    /// Files copied in a file manager.
+    Files(Vec<PathBuf>),
+    /// Image data, of any kind.
+    Images(Vec<Vec<u8>>),
+    /// Text, for the box itself.
+    Text,
+}
+
+impl Copied {
+    pub fn of(item: ClipboardItem) -> Self {
+        let mut files = Vec::new();
+        let mut images = Vec::new();
+        let mut text = Vec::new();
+        for entry in item.into_entries() {
+            match entry {
+                ClipboardEntry::ExternalPaths(p) => files.extend(p.paths().iter().cloned()),
+                ClipboardEntry::Image(i) => images.push(i.bytes),
+                ClipboardEntry::String(s) => text.push(s.text().clone()),
+            }
+        }
+        if files.is_empty() && images.is_empty() {
+            files = copied_images(&text.join("\n"));
+        }
+        match (files.is_empty(), images.is_empty()) {
+            (false, _) => Copied::Files(files),
+            (_, false) => Copied::Images(images),
+            _ => Copied::Text,
+        }
+    }
 }
 
 pub fn gpui_format(t: ChatImageType) -> ImageFormat {
@@ -268,11 +301,7 @@ impl ChatView {
     }
 
     /// Pasted (or handed-in) images: made to fit off the UI thread, then attached in order.
-    pub(super) fn attach_images(
-        &mut self,
-        raw: Vec<(Vec<u8>, ChatImageType)>,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn attach_images(&mut self, raw: Vec<Vec<u8>>, cx: &mut Context<Self>) {
         let room = self.attach_room();
         let take = raw.len().min(room);
         self.att.left_out = raw.len() - take;
@@ -283,10 +312,9 @@ impl ChatView {
         let tasks: Vec<_> = raw
             .into_iter()
             .take(take)
-            .map(|(bytes, ty)| {
-                cx.background_executor().spawn(async move {
-                    fit_image(bytes, ty).and_then(|i| shown(&i).map(|s| (i, s)))
-                })
+            .map(|bytes| {
+                cx.background_executor()
+                    .spawn(async move { to_image(bytes).and_then(|i| shown(&i).map(|s| (i, s))) })
             })
             .collect();
         cx.spawn(async move |this, cx| {
@@ -301,7 +329,8 @@ impl ChatView {
                     }
                 }
                 if failed {
-                    this.error = Some(t!("That image is too big to send.").into());
+                    this.error =
+                        Some(t!("That image can't be read, or is too big to send.").into());
                 }
                 cx.notify();
             });

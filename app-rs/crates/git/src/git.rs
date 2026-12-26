@@ -4,10 +4,10 @@
 //! runs through an injected `GitRunner`, so parsing and argument building stay unit-testable.
 //! Errors are the line the UI shows.
 
+use beekumi_i18n::{mark, t, tn, tr};
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
-use wraithgrid_i18n::{mark, t, tn, tr};
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -135,8 +135,8 @@ pub struct WorktreeCheck {
 
 /// Branch names we create: git's own rules are checked too, this keeps them simple and safe
 /// (`[A-Za-z0-9._/-]{1,100}`, no leading `-`, no `..` or `//`, no `.lock`, `.` or `/` at the end).
-/// In core, so a `wraithgrid://clone` link's branch is checked the same way.
-pub use wraithgrid_core::git_url::valid_branch_name;
+/// In core, so a `beekumi://clone` link's branch is checked the same way.
+pub use beekumi_core::git_url::valid_branch_name;
 
 static AHEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"ahead ([0-9]+)").unwrap());
 static BEHIND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"behind ([0-9]+)").unwrap());
@@ -274,7 +274,7 @@ pub(crate) fn cut(s: &str, max: usize) -> &str {
     &s[..end]
 }
 
-/// `~/.wraithgrid/worktrees/<repo>/<branch>`, outside the repo so it never shows as untracked.
+/// `~/.beekumi/worktrees/<repo>/<branch>`, outside the repo so it never shows as untracked.
 pub fn worktree_dir(worktrees_root: &Path, repo_root: &Path, branch: &str) -> PathBuf {
     worktrees_root
         .join(repo_root.file_name().unwrap_or_default())
@@ -292,20 +292,26 @@ pub(crate) fn worktree_git_dir(dir: &Path) -> Option<PathBuf> {
     Some(dir.join(target))
 }
 
-/// The file in a worktree's git dir that says Wraithgrid made it. It goes with the worktree, so
+/// The file in a worktree's git dir that says Beekumi made it. It goes with the worktree, so
 /// one made in a folder of the user's choice is still known when that choice changes, and the
 /// user's own worktrees beside it are never taken for ours.
-const OWN_MARK: &str = "wraithgrid";
+const OWN_MARK: &str = "beekumi";
+/// The same in worktrees made while the app was called Wraithgrid.
+const OLD_MARK: &str = "wraithgrid";
 
 fn mark_own_worktree(dir: &Path) {
     if let Some(git_dir) = worktree_git_dir(dir) {
-        let _ = std::fs::write(git_dir.join(OWN_MARK), "made by Wraithgrid\n");
+        let _ = std::fs::write(git_dir.join(OWN_MARK), "made by Beekumi\n");
     }
 }
 
-/// Wraithgrid made this worktree (its top folder).
+/// Beekumi made this worktree (its top folder).
 pub fn is_own_worktree(dir: &Path) -> bool {
-    worktree_git_dir(dir).is_some_and(|d| d.join(OWN_MARK).is_file())
+    worktree_git_dir(dir).is_some_and(|d| {
+        [OWN_MARK, OLD_MARK]
+            .iter()
+            .any(|mark| d.join(mark).is_file())
+    })
 }
 
 /// `path.resolve`: absolute, `.` and `..` folded, the platform's own separators (git prints

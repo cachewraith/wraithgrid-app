@@ -6,13 +6,13 @@
 //! the conversation into entries the view folds like live events. Every file read is a plain
 //! file strictly inside the account's own config dir (no symlinks out of it).
 
+use beekumi_i18n::{mark, t, tr};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use wraithgrid_i18n::{mark, t, tr};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -20,6 +20,7 @@ use serde_json::Value;
 use crate::adapter::ChatAdapter;
 use crate::claude::ClaudeAdapter;
 use crate::json::{get, objects, s, str_of, truthy};
+use crate::thread::ChatThread;
 use crate::transcript::is_strictly_inside;
 use crate::types::{clip, is_valid_session_id, ChatEvent, NoticeLevel, ToolKind, CLIP_MAX};
 
@@ -841,6 +842,59 @@ pub fn read_transcript(
         );
     }
     Ok((entries, folders[folder].configured.clone()))
+}
+
+/// Whether claude has saved session `id` in this config dir (it does with the first message):
+/// it can be resumed then, and not begun again.
+pub fn claude_session_saved(config_dir: &Path, id: &str) -> bool {
+    let name = format!("{id}.jsonl");
+    is_valid_session_id(id)
+        && fs::read_dir(config_dir.join("projects"))
+            .is_ok_and(|dirs| dirs.flatten().any(|d| d.path().join(&name).is_file()))
+}
+
+/// A chat's saved view with what its CLI wrote since: `raw` is the view as it was saved at
+/// `saved_at` (ms), and entries up to then are in it already. Without a view it is all of them.
+/// None when there is nothing to add.
+pub fn view_with(
+    raw: Option<&str>,
+    saved_at: Option<i64>,
+    entries: &[TranscriptEntry],
+    session: &str,
+) -> Option<String> {
+    let mut thread = ChatThread::parse(raw);
+    let after = saved_at.filter(|_| !thread.items.is_empty());
+    let (mut last, mut added) = (0, false);
+    for e in entries {
+        let (TranscriptEntry::User { at, .. } | TranscriptEntry::Event { at, .. }) = e;
+        last = at.unwrap_or(last);
+        if after.is_some_and(|t| last <= t) {
+            continue;
+        }
+        added = true;
+        match e {
+            TranscriptEntry::User { user, .. } => {
+                thread.add_user_message(user, 0, last);
+            }
+            TranscriptEntry::Event { event, .. } => thread.update(event, last),
+        }
+    }
+    if !added {
+        return None;
+    }
+    thread.session_id = Some(session.to_string());
+    let view = thread.serialize();
+    // Messages that still wait, and a seed not sent yet, stay with the chat.
+    let old = raw.and_then(|r| serde_json::from_str::<Value>(r).ok());
+    let (Some(old), Ok(mut new)) = (old, serde_json::from_str::<Value>(&view)) else {
+        return Some(view);
+    };
+    for key in ["unsent", "seed"] {
+        if let Some(v) = old.get(key) {
+            new[key] = v.clone();
+        }
+    }
+    Some(new.to_string())
 }
 
 // ---- cache --------------------------------------------------------------------------------

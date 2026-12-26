@@ -1,9 +1,10 @@
 //! The theme editor (`ThemeEditor.tsx`, #24), under Settings → Appearance → Theme: starts from
 //! a theme, edits a draft that the whole app draws live, warns about hard-to-read pairs, and
-//! saves the draft as a new theme file in ~/.wraithgrid/themes (checked again by the themes
+//! saves the draft as a new theme file in ~/.beekumi/themes (checked again by the themes
 //! crate, as main does). Leaving it puts the chosen theme back.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{mark, t, tn, tr};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -12,20 +13,19 @@ use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::{ActiveTheme as _, IndexPath, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_i18n::{mark, t, tn, tr};
 
 use crate::a11y::A11y as _;
 use crate::page::Btn;
-use serde_json::Value;
-use wraithgrid_core::config::Settings;
-use wraithgrid_core::paths::{home_dir, themes_root};
-use wraithgrid_core::types::{Accent, ThemePreference};
-use wraithgrid_themes::{
+use beekumi_core::config::Settings;
+use beekumi_core::paths::{home_dir, themes_root};
+use beekumi_core::types::{Accent, ThemePreference};
+use beekumi_themes::{
     all_themes, contrast_issues, drawn_theme, resolve_draft, save_theme, theme_file_text,
     theme_slug, AppTheme, MonoFont, TerminalPalette, ThemeBorder, ThemeColor, ThemeDensity,
     ThemeDepth, ThemeFile, ThemeLayout, ThemeMotion, ThemeName, ThemeRadius, ThemeStyle, UiFont,
     CHAT_TEXT_MAX, CHAT_TEXT_MIN, THEMES_FILE_MAX,
 };
+use serde_json::Value;
 
 use ThemeColor as C;
 
@@ -167,7 +167,7 @@ fn hex_of(c: Hsla) -> String {
 }
 
 fn hsla_of(hex: &str) -> Option<Hsla> {
-    let c = wraithgrid_themes::Rgba::from_hex(hex)?;
+    let c = beekumi_themes::Rgba::from_hex(hex)?;
     Some(
         Rgba {
             r: c.r,
@@ -558,7 +558,7 @@ impl ThemeEditor {
             .and_then(|v| save_theme(&v, &dir));
         match r {
             Ok(Ok(id)) => {
-                eprintln!("[wraithgrid] saved theme {id}");
+                eprintln!("[beekumi] saved theme {id}");
                 cx.emit(ThemeEditorEvent::Saved(Box::new(AppTheme {
                     id,
                     built_in: false,
@@ -1035,12 +1035,12 @@ mod tests {
 
     #[test]
     fn choose_theme_sets_the_mode_slot_and_accent() {
-        let mut s = wraithgrid_core::config::default_config().settings;
+        let mut s = beekumi_core::config::default_config().settings;
         s.accent = Accent::Rose;
         let t = AppTheme {
             id: "ocean".into(),
             built_in: false,
-            theme: file_of(&wraithgrid_themes::built_in_themes()[0], "Ocean"),
+            theme: file_of(&beekumi_themes::built_in_themes()[0], "Ocean"),
         };
         choose_theme(&mut s, &t);
         assert_eq!(s.accent, Accent::Theme);

@@ -2,9 +2,9 @@
 //! before any of its code: commands, settings and permissions are known without running it.
 //! Fields this version doesn't know are left alone, so a later minor version can add some.
 
+use beekumi_themes::{parse_theme_file, ThemeFile};
 use serde::Deserialize;
 use serde_json::Value;
-use wraithgrid_themes::{parse_theme_file, ThemeFile};
 
 use crate::permission::{Asks, Wanted};
 use crate::text::{is_id, line, version};
@@ -296,7 +296,7 @@ impl Manifest {
             let known = Event::ALL.into_iter().find(|k| k.name() == e);
             let Some(k) = known else {
                 return Err(format!(
-                    "this version of Wraithgrid has no event “{}”.",
+                    "this version of Beekumi has no event “{}”.",
                     line(e, 40)
                 ));
             };
@@ -333,14 +333,13 @@ impl Manifest {
         let (major, minor) = self.api;
         if major != API.0 || minor > API.1 {
             return Some(match &self.min_app {
-                Some(v) => format!("Needs Wraithgrid {v}."),
-                None if major < API.0 => "Made for an older Wraithgrid.".into(),
-                None => "Needs a newer Wraithgrid.".into(),
+                Some(v) => format!("Needs Beekumi {v}."),
+                None if major < API.0 => "Made for an older Beekumi.".into(),
+                None => "Needs a newer Beekumi.".into(),
             });
         }
         let need = self.min_app.as_deref().and_then(version)?;
-        (version(app)? < need)
-            .then(|| format!("Needs Wraithgrid {}.", self.min_app.as_ref().unwrap()))
+        (version(app)? < need).then(|| format!("Needs Beekumi {}.", self.min_app.as_ref().unwrap()))
     }
 
     pub fn field(&self, id: &str) -> Option<&Field> {
@@ -399,7 +398,7 @@ fn field(f: &RawField) -> Result<Field, String> {
         "secret" => return Err(bad()),
         other => {
             return Err(format!(
-                "this version of Wraithgrid has no setting of the kind “{}”.",
+                "this version of Beekumi has no setting of the kind “{}”.",
                 line(other, 40)
             ))
         }
@@ -479,12 +478,12 @@ mod tests {
         let mut m = with("api", json!("1.7")).unwrap();
         assert_eq!(
             m.too_new_for("2.19.0").as_deref(),
-            Some("Needs a newer Wraithgrid.")
+            Some("Needs a newer Beekumi.")
         );
         m.min_app = Some("2.30.0".into());
         assert_eq!(
             m.too_new_for("2.19.0").as_deref(),
-            Some("Needs Wraithgrid 2.30.0.")
+            Some("Needs Beekumi 2.30.0.")
         );
         m.api = API;
         assert!(m.too_new_for("2.29.9").is_some() && m.too_new_for("2.30.0").is_none());

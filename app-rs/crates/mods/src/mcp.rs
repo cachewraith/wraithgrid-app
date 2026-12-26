@@ -1,5 +1,5 @@
 //! MCP servers per CLI (#172; port target of `src/main/mcp.ts`). Each CLI keeps its servers in
-//! its own place and format inside the account's config dir, which Wraithgrid never reads, so
+//! its own place and format inside the account's config dir, which Beekumi never reads, so
 //! listing, adding, removing and switching go through that CLI's own `mcp` command, run with
 //! the account's env. What a CLI prints is parsed into rows that carry no secret: env and header
 //! values are dropped, URLs and arguments are masked where they look like they hold a token.
@@ -14,9 +14,9 @@
 //!   <stdio|http> <name> <cmd|url> [-- args…]`, `mcp remove|enable|disable <name>`; one config
 //!   for the whole machine (agy has no per-account dir).
 
+use beekumi_i18n::{mark, t, tr};
 use std::sync::LazyLock;
 use std::time::Duration;
-use wraithgrid_i18n::{mark, t, tr};
 
 use regex::Regex;
 use serde::Serialize;
@@ -85,7 +85,7 @@ pub struct McpServer {
     /// Names only, never values.
     pub env_keys: Vec<String>,
     pub header_keys: Vec<String>,
-    /// Its CLI can remove it (connectors and mod servers are not Wraithgrid's to remove).
+    /// Its CLI can remove it (connectors and mod servers are not Beekumi's to remove).
     pub removable: bool,
     /// Its CLI has an enable/disable command for it.
     pub toggleable: bool,

@@ -53,7 +53,7 @@ pub struct Account {
     /// Passed to the CLI in its config-dir variable; may start with `~`. Never read by us.
     pub config_dir: String,
     pub color: String,
-    /// Wraithgrid's own flag, never derived from files inside configDir.
+    /// Beekumi's own flag, never derived from files inside configDir.
     pub signed_in: bool,
     pub imported: bool,
     pub icon: String,
@@ -137,7 +137,7 @@ pub struct Pane {
     pub args: Vec<String>,
     pub shell: bool,
     pub title: String,
-    /// Continue the pane's conversation when Wraithgrid restores it.
+    /// Continue the pane's conversation when Beekumi restores it.
     pub resume: bool,
     /// Something was sent to the agent, so there is a conversation to continue.
     pub has_conversation: bool,
@@ -235,7 +235,7 @@ pub struct TeamAgent {
 pub enum LayoutNode {
     /// A place in the grid: the chat, terminal or preview it shows, and the ids of all its
     /// tabs in order, `pane_id` among them (#291). `tabs` is empty for a single one, as every
-    /// Wraithgrid before wrote it; an older one keeps the shown one and lists the others as
+    /// Beekumi before wrote it; an older one keeps the shown one and lists the others as
     /// hidden.
     #[serde(rename_all = "camelCase")]
     Pane {
@@ -510,7 +510,7 @@ impl Workspace {
     }
 }
 
-/// Another computer whose Wraithgrid runs this workspace's panes, reached with `ssh` (H5).
+/// Another computer whose Beekumi runs this workspace's panes, reached with `ssh` (H5).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Machine {
@@ -1902,10 +1902,9 @@ pub fn parse_config(raw: &Value, migrate: bool) -> Result<Config, String> {
     parse_current(&v).map(sanitize_config)
 }
 
-/// A pane folder under `~/.wraithgrid/worktrees/` (`isWorktreeCwd`): a branch of its own.
+/// A pane folder under `~/.beekumi/worktrees/` (`isWorktreeCwd`): a branch of its own.
 pub fn is_worktree_cwd(cwd: &str) -> bool {
-    cwd.replace('\\', "/")
-        .starts_with("~/.wraithgrid/worktrees/")
+    beekumi_home::tail(&cwd.replace('\\', "/")).is_some_and(|t| t.starts_with("worktrees/"))
 }
 
 impl Workspace {
@@ -1954,7 +1953,12 @@ impl Config {
             && (cli != AgentCli::Cursor || crate::prefs::flag(&self.settings.prefs, "cursorChat"))
     }
 
-    /// The PORT a pane on a Wraithgrid worktree gets (#168), from its saved folder.
+    /// Settings → Chat, "New chats open as": Beekumi's chat, else the CLI in a terminal.
+    pub fn new_as_chat(&self) -> bool {
+        crate::prefs::text(&self.settings.prefs, "newChatView") != "cli"
+    }
+
+    /// The PORT a pane on a Beekumi worktree gets (#168), from its saved folder.
     pub fn pane_port(&self, pane_id: &str, home: &std::path::Path) -> Option<u16> {
         let pane_id = pane_owner(pane_id);
         self.workspaces.iter().find_map(|w| {
@@ -2025,9 +2029,8 @@ mod tests {
         let mut raw = minimal();
         let ws = &mut raw["workspaces"][0];
         ws["worktreeSetup"] = json!({ "copy": [".env*", "../x", "a/*/b", "apps/web/.env.local"], "command": "bun install", "basePort": 4000 });
-        ws["worktreePorts"] =
-            json!([{ "dir": "~/.wraithgrid/worktrees/r/race-a-1", "port": 4001 }]);
-        ws["panes"][0]["cwd"] = json!("~/.wraithgrid/worktrees/r/race-a-1");
+        ws["worktreePorts"] = json!([{ "dir": "~/.beekumi/worktrees/r/race-a-1", "port": 4001 }]);
+        ws["panes"][0]["cwd"] = json!("~/.beekumi/worktrees/r/race-a-1");
         let race = json!({
             "id": "r1", "prompt": "fix it", "createdAt": 1,
             "base": { "cwd": "/home/u/r", "branch": "main", "sha": "abc1234" },
@@ -2253,7 +2256,7 @@ mod tests {
     fn minimal() -> Value {
         json!({
             "version": 1,
-            "accounts": [{ "id": "a1", "name": "Work", "configDir": "~/.wraithgrid/accounts/a1", "color": "#7c5cff" }],
+            "accounts": [{ "id": "a1", "name": "Work", "configDir": "~/.beekumi/accounts/a1", "color": "#7c5cff" }],
             "workspaces": [{ "id": "ws1", "name": "proj", "panes": [{ "id": "p1", "accountId": "a1", "cwd": "~" }], "layout": { "type": "pane", "paneId": "p1" } }],
             "activeWorkspace": "ws1"
         })

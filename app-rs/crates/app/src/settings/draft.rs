@@ -1,11 +1,11 @@
 //! Settings → Git and worktrees → Drafts by an agent (#275): who writes commit messages and pull
 //! request texts, with which model, and a note on the style.
 
+use beekumi_core::draft::ACCOUNT_PREF;
+use beekumi_i18n::t;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
-use wraithgrid_core::draft::ACCOUNT_PREF;
-use wraithgrid_i18n::t;
 
 use super::pages::Hand;
 use super::{set_row, z, Field, SettingsView};
@@ -23,7 +23,7 @@ impl SettingsView {
                 let mut values = vec![String::new()];
                 let mut labels = vec![t!("The chat\u{2019}s account").to_string()];
                 for a in &self.config.accounts {
-                    if wraithgrid_chat::one_off::supports(a.cli.as_str()) {
+                    if beekumi_chat::one_off::supports(a.cli.as_str()) {
                         values.push(a.id.clone());
                         labels.push(format!("{} ({})", a.name, a.cli.spec().label));
                     }

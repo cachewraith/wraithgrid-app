@@ -1,7 +1,7 @@
 //! Prints a version's section of docs/WHATS-NEW.md as a GitHub release body, so the release
 //! page says what the app's About says (its New/Fix tables become About's cards). Exits 1 when
 //! the file has no section for it (then use GitHub's generated notes). From the repo root:
-//!   cargo run -q --manifest-path app-rs/Cargo.toml -p wraithgrid-core --bin release-notes -- v2.17.0 > notes.md
+//!   cargo run -q --manifest-path app-rs/Cargo.toml -p beekumi-core --bin release-notes -- v2.17.0 > notes.md
 //! An optional second argument reads another WHATS-NEW.md.
 
 use std::io::Write;
@@ -22,7 +22,7 @@ fn main() -> ExitCode {
         }
     };
     let version = tag.strip_prefix('v').unwrap_or(&tag);
-    let Some(body) = wraithgrid_core::release_notes::release_body(&md, &tag) else {
+    let Some(body) = beekumi_core::release_notes::release_body(&md, &tag) else {
         eprintln!("docs/WHATS-NEW.md has no section for {version}");
         return ExitCode::FAILURE;
     };

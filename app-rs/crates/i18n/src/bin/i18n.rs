@@ -1,17 +1,17 @@
 //! The translator's tool (docs/i18n/README.md), run from `app-rs/`:
 //!
-//!   cargo run -q -p wraithgrid-i18n -- list [--counts] [file or folder…]
+//!   cargo run -q -p beekumi-i18n -- list [--counts] [file or folder…]
 //!       string literals that look like interface text and aren't translated
-//!   cargo run -q -p wraithgrid-i18n -- add <area> <file or folder…>
+//!   cargo run -q -p beekumi-i18n -- add <area> <file or folder…>
 //!       puts the texts those files use, and no area lists yet, into locales/<area>/en.json
-//!   cargo run -q -p wraithgrid-i18n -- todo <language> [area]
+//!   cargo run -q -p beekumi-i18n -- todo <language> [area]
 //!       what the language still lacks, as JSON: the text and its note
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use beekumi_i18n::{scan, Lang};
 use serde_json::{Map, Value};
-use wraithgrid_i18n::{scan, Lang};
 
 fn crates() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).with_file_name("")

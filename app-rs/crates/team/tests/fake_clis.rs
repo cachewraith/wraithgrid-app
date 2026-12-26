@@ -1,6 +1,6 @@
 //! A run played through with real processes (#282): the coordinator is a fake claude, its
 //! workers a fake qwen and a fake agy (`tests/fixtures/fake-team.sh`), driven by the app's chat
-//! engine. The coordinator gives its orders with the real `wraithgrid team` command: this file
+//! engine. The coordinator gives its orders with the real `beekumi team` command: this file
 //! runs as that command when its first argument is `team`. Only the window and the host are
 //! stand-ins: the loop below, and a socket that passes each `ask` on as the host does.
 
@@ -48,19 +48,19 @@ mod play {
     use std::sync::mpsc::{channel, Receiver, Sender};
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+    use beekumi_chat::composer::turn_failed;
+    use beekumi_chat::said::said;
+    use beekumi_chat::{chat_adapter_for, ChatEvent, ChatLaunch, ChatSession, ChatThread};
+    use beekumi_core::agent_tools::client::{run, ClientDeps};
+    use beekumi_core::agent_tools::team::{TEAM_ASK, TEAM_ENV};
+    use beekumi_core::chats::Refusal;
+    use beekumi_core::host::client::connect_socket;
+    use beekumi_team::*;
     use serde_json::{json, Value};
-    use wraithgrid_chat::composer::turn_failed;
-    use wraithgrid_chat::said::said;
-    use wraithgrid_chat::{chat_adapter_for, ChatEvent, ChatLaunch, ChatSession, ChatThread};
-    use wraithgrid_core::agent_tools::client::{run, ClientDeps};
-    use wraithgrid_core::agent_tools::team::{TEAM_ASK, TEAM_ENV};
-    use wraithgrid_core::chats::Refusal;
-    use wraithgrid_core::host::client::connect_socket;
-    use wraithgrid_team::*;
 
     const SOCKET: &str = "WG_TEST_SOCKET";
 
-    /// `wraithgrid team …`.
+    /// `beekumi team …`.
     pub fn command(args: &[String]) -> i32 {
         let socket = PathBuf::from(std::env::var(SOCKET).expect("a socket"));
         let deps = ClientDeps {
@@ -248,7 +248,7 @@ mod play {
             let brief = coordinator_brief(&board, "", &command);
             let env = vec![
                 (SOCKET.into(), dir.join("s").display().to_string()),
-                ("WRAITHGRID_PANE".into(), "lead".into()),
+                ("BEEKUMI_PANE".into(), "lead".into()),
                 (TEAM_ENV.into(), board.hand_key("lead").unwrap()),
             ];
             let mut lead = Chat::start("claude", &dir.join("lead"), env);
@@ -321,7 +321,7 @@ mod play {
                     Act::Stop { chat } => {
                         let c = chats.get_mut(&chat).unwrap();
                         c.session.stop();
-                        for e in wraithgrid_chat::interrupted_events() {
+                        for e in beekumi_chat::interrupted_events() {
                             c.thread.update(&e, now());
                         }
                     }

@@ -2,9 +2,9 @@
 //! the thread reducer, the saved view, the turn bookkeeping and attachments. (The markdown
 //! cases belong to the view and are not ported here.)
 
+use beekumi_chat::thread::{valid_thumbs, ChatItem, ChatStatus, ChatThread, ItemLevel};
+use beekumi_chat::*;
 use serde_json::{json, Value};
-use wraithgrid_chat::thread::{valid_thumbs, ChatItem, ChatStatus, ChatThread, ItemLevel};
-use wraithgrid_chat::*;
 
 fn lines(name: &str) -> Vec<Value> {
     let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -352,7 +352,7 @@ fn refuses_control_requests_meant_for_an_sdk_host() {
         out.replies,
         vec![json!({
             "type": "control_response",
-            "response": { "subtype": "error", "request_id": "r1", "error": "Not supported by Wraithgrid" }
+            "response": { "subtype": "error", "request_id": "r1", "error": "Not supported by Beekumi" }
         })]
     );
 }

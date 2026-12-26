@@ -4,12 +4,12 @@
 
 use std::collections::HashMap;
 
+use beekumi_i18n::t;
+use beekumi_plugins::{Action, Installed, Node, State};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
-use wraithgrid_i18n::t;
-use wraithgrid_plugins::{Action, Installed, Node, State};
 
 use crate::a11y::A11y as _;
 use crate::page::{btn, field, icon_btn, pal, z, Btn, Pal};

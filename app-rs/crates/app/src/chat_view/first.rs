@@ -10,17 +10,17 @@
 //! send fades the rows where they were while the box glides down.
 
 use crate::tokens::cpx;
+use beekumi_i18n::{mark, t, tn, tr};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::{mark, t, tn, tr};
 
+use beekumi_git::{FolderFacts, GitCli};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_git::{FolderFacts, GitCli};
 
 use super::working::{icon, Icon};
 use super::{ChatView, ChatViewEvent};
@@ -127,7 +127,7 @@ pub fn chat_slug(text: &str) -> String {
         .take(5)
         .collect::<Vec<_>>()
         .join(" ");
-    let s: String = wraithgrid_core::paths::slugify(&words)
+    let s: String = beekumi_core::paths::slugify(&words)
         .replace('_', "-")
         .chars()
         .take(24)
@@ -370,7 +370,7 @@ impl ChatView {
                         timeout: Duration::from_secs(2),
                         ..GitCli::default()
                     };
-                    wraithgrid_git::folder_facts(&run, &quick, &dir)
+                    beekumi_git::folder_facts(&run, &quick, &dir)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -749,12 +749,12 @@ impl ChatView {
     /// Over the box: the folder (its parent dim, its name bright) and branch (`fs-where`).
     fn first_where(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let home = wraithgrid_core::paths::home_dir();
-        let label = wraithgrid_core::paths::contract_home(
+        let home = beekumi_core::paths::home_dir();
+        let label = beekumi_core::paths::contract_home(
             &self.setup.cwd.to_string_lossy(),
             &home.to_string_lossy(),
         );
-        let name = wraithgrid_core::paths::base_name(&label);
+        let name = beekumi_core::paths::base_name(&label);
         let parent = label[..label.len() - name.len()].to_string();
         // Moved here: its parent part goes back where the chat came from.
         let back = self
@@ -762,7 +762,7 @@ impl ChatView {
             .ctx
             .back
             .clone()
-            .filter(|b| wraithgrid_core::paths::resolve_user_path(b, &home) != self.setup.cwd);
+            .filter(|b| beekumi_core::paths::resolve_user_path(b, &home) != self.setup.cwd);
         let branch = self
             .first
             .facts
@@ -796,7 +796,7 @@ impl ChatView {
                     .map(|d| match back {
                         Some(b) => {
                             let to = b.clone();
-                            let short = wraithgrid_core::paths::base_name(&b);
+                            let short = beekumi_core::paths::base_name(&b);
                             d.child(
                                 div()
                                     .id("fs-back")
@@ -1127,7 +1127,7 @@ impl ChatView {
                 )
         };
         if let Some(stop) = self.exit.as_ref().filter(|s| s.spawn_error) {
-            let name = wraithgrid_core::agent_cli::AgentCli::parse(&self.setup.cli)
+            let name = beekumi_core::agent_cli::AgentCli::parse(&self.setup.cli)
                 .map_or(t!("The agent"), |c| c.spec().label);
             let why = stop
                 .message
@@ -1194,7 +1194,7 @@ impl ChatView {
                 false,
                 typing,
                 cx,
-                |this, window, cx| this.queue(wraithgrid_schedule::SendLater::Reset, window, cx),
+                |this, window, cx| this.queue(beekumi_schedule::SendLater::Reset, window, cx),
             );
             let mut acts = vec![send];
             if let Some((id, name, _)) = l.to {
@@ -1290,7 +1290,7 @@ impl ChatView {
     fn first_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let pal = crate::page::pal(cx);
-        let now = wraithgrid_usage::now_ms();
+        let now = beekumi_usage::now_ms();
         // The keyboard's places: which has the focus, counted again as they are drawn.
         if !self.first.ghost {
             let n = self.first.keys.get().min(self.first.focus.borrow().len());

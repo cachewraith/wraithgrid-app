@@ -1,21 +1,21 @@
 //! "Write message" and "Write with agent" (#275): an agent drafts the commit message, or the
 //! pull request's title and description, into the footer's fields. It runs apart from the chat
-//! (`wraithgrid_chat::one_off`), Stop ends it, nothing is committed or opened by it, and typed
+//! (`beekumi_chat::one_off`), Stop ends it, nothing is committed or opened by it, and typed
 //! text is replaced only after a yes, with Undo to bring it back.
 
+use beekumi_i18n::t;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use wraithgrid_i18n::t;
 
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
-use wraithgrid_chat::one_off::{self, OneOffError};
-use wraithgrid_chat::TurnUsage;
-use wraithgrid_git::draft::{
+use beekumi_chat::one_off::{self, OneOffError};
+use beekumi_chat::TurnUsage;
+use beekumi_git::draft::{
     commit_input, draft_prompt, pr_input, read_draft, DraftField, DraftKind, DraftText,
 };
-use wraithgrid_git::GitCli;
+use beekumi_git::GitCli;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
 
 use super::ui::{self, z, Btn, Pal};
 use super::ChangesPanel;

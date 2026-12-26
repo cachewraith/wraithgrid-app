@@ -1,4 +1,4 @@
-//! Wraithgrid's core: everything the app does that isn't drawing (#166, ADR 0005). Ported
+//! Beekumi's core: everything the app does that isn't drawing (#166, ADR 0005). Ported
 //! from the Electron main process and `src/shared`, so both apps read the same files and
 //! talk to the same background pane host.
 

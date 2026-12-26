@@ -6,15 +6,15 @@
 //! force-stopped (SIGTERM, then SIGKILL, to its process group) without ending the shell.
 
 use crate::tokens::cpx;
+use beekumi_i18n::t;
 use std::time::{Duration, Instant};
-use wraithgrid_i18n::t;
 
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
-use wraithgrid_core::config::{
+use beekumi_core::config::{
     drawer_pane_id, Pane, PaneDrawer, DRAWER_HEIGHT_MIN, DRAWER_HEIGHT_SAVED_MAX,
 };
-use wraithgrid_core::types::PaneView;
+use beekumi_core::types::PaneView;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
 
 use super::icons::{small, z, Glyph};
 use super::sidebar::pal;
@@ -140,7 +140,7 @@ impl Shell {
     pub(super) fn show_drawer(&mut self, chat: &Pane, window: &mut Window, cx: &mut Context<Self>) {
         self.set_drawer_open(&chat.id, true, cx);
         let pty = drawer_pane_id(&chat.id);
-        // A shell that ended (exit, or it ended while Wraithgrid was closed) starts anew.
+        // A shell that ended (exit, or it ended while Beekumi was closed) starts anew.
         if self
             .terminals
             .get(&pty)
@@ -345,7 +345,7 @@ impl Shell {
         // Where it can be told, Stop shows only while a job runs in it.
         let can_stop = !ended && (job || remote || !CAN_TELL);
         let force = !ended && !remote && CAN_TELL && self.force_due(&pty, job);
-        let hide_hint = self.hint(wraithgrid_core::types::ShortcutId::DrawerAlt);
+        let hide_hint = self.hint(beekumi_core::types::ShortcutId::DrawerAlt);
         let bar_btn = |bid: String, g: Glyph, tip: String| {
             div()
                 .id(SharedString::from(bid))

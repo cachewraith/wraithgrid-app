@@ -1036,8 +1036,8 @@ pub fn write(mut lay: Layout, title: &str) -> Vec<u8> {
     pdf.catalog(catalog).pages(tree);
     pdf.document_info(info)
         .title(TextStr(title))
-        .creator(TextStr("Wraithgrid"))
-        .producer(TextStr("Wraithgrid"));
+        .creator(TextStr("Beekumi"))
+        .producer(TextStr("Beekumi"));
     pdf.finish()
 }
 

@@ -8,10 +8,10 @@
 //! it, SIGINT is ignored: its process is ended) and can't switch model or mode: the view
 //! restarts it for those, resuming by `--conversation <id>` (the `controls` event says so).
 
+use beekumi_i18n::t;
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{LazyLock, Mutex, PoisonError};
-use wraithgrid_i18n::t;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};

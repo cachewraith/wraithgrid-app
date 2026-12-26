@@ -1,13 +1,13 @@
 //! How long the tree takes on a repository of 50,000 files (#277). Makes one, so run by hand:
-//! `cargo test --release -p wraithgrid-files --test big_repo -- --ignored --nocapture`, with
+//! `cargo test --release -p beekumi-files --test big_repo -- --ignored --nocapture`, with
 //! `BIG_REPO=<dir>` to keep it for a look in the window.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-use wraithgrid_files::{dir, state, tree::Tree};
-use wraithgrid_git::GitCli;
+use beekumi_files::{dir, state, tree::Tree};
+use beekumi_git::GitCli;
 
 fn git(root: &Path, args: &[&str]) {
     let ok = Command::new("git")
@@ -95,7 +95,7 @@ fn fifty_thousand_files() {
 #[test]
 #[ignore = "a measurement"]
 fn colours_of_a_long_file() {
-    use wraithgrid_files::syntax::{colour, Lang};
+    use beekumi_files::syntax::{colour, Lang};
     let text = include_str!("../src/doc.rs").repeat(20);
     let stop = std::sync::atomic::AtomicBool::new(false);
     for (name, text) in [("a.rs", text.as_str()), ("a.rs", &text), ("a.ts", &text)] {
